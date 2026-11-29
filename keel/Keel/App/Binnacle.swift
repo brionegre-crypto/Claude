@@ -38,7 +38,9 @@ struct BinnacleShell: View {
                 if built.contains(id) || id == sel {
                     // The screen itself, not TabBarConfig.content: that wrapper waits until the tab is selected,
                     // which undid the build-ahead below. `built` already decides when each tab is made.
-                    TabBarConfig.screen(id)
+                    // TabPage only depends on its id, so the bar's own changes (pushed, keyboard, focus, the tab
+                    // switch itself) no longer rebuild every tab's screen: that was the lag on each tab switch.
+                    TabPage(id: id).equatable()
                         .opacity(id == sel ? 1 : 0)
                         .allowsHitTesting(id == sel)
                         .accessibilityHidden(id != sel)
@@ -72,7 +74,15 @@ struct BinnacleShell: View {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
-        .onAppear { built.insert(sel) }
+        .onAppear {
+            built.insert(sel)
+            // The Focus bar's switch used to sync from the Mac (where it's off), which hid it on iPhone. Now it's per
+            // device; bring it back once.
+            if !UserDefaults.standard.bool(forKey: "focus.bar.perDevice") {
+                UserDefaults.standard.set(true, forKey: "focus.bar.perDevice")
+                focusBarOn = true
+            }
+        }
         // Build the other tabs ahead of time, one at a time while Keel is idle after launch. Each screen's first build
         // (SwiftUI and Swift setting up its view types, the first fetch and layout) took 250–450 ms on the main thread,
         // and it used to happen on your first tap of Inbox, Tasks or Calendar.
@@ -179,4 +189,12 @@ enum NavDepth {
         }
         return true
     }
+}
+
+
+/// One tab's screen. Equatable on its id, so SwiftUI keeps it as is when the bar around it changes.
+struct TabPage: View, Equatable {
+    let id: String
+    var body: some View { TabBarConfig.screen(id) }
+    nonisolated static func == (a: TabPage, b: TabPage) -> Bool { a.id == b.id }
 }

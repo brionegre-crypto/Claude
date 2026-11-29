@@ -7,6 +7,9 @@ import SwiftUI
 final class KeyboardViewController: UIInputViewController {
     private let model = KeyboardModel()
     private let keysView = KeysView()
+    private let emojiView = EmojiView()
+    private let searchStrip = EmojiSearchStrip()
+    private var searchingEmoji = false
     private let assist = TextAssist()
     static let barHeight: CGFloat = 46
 
@@ -43,18 +46,88 @@ final class KeyboardViewController: UIInputViewController {
             keysView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         host.didMove(toParent: self)
+        // Emoji: the grid takes the keys' place; Search Emoji borrows the letter keys and covers the bar.
+        emojiView.isHidden = true
+        searchStrip.isHidden = true
+        searchStrip.backgroundColor = .clear
+        view.addSubview(emojiView)
+        view.addSubview(searchStrip)
+        emojiView.translatesAutoresizingMaskIntoConstraints = false
+        searchStrip.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            emojiView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            emojiView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            emojiView.topAnchor.constraint(equalTo: view.topAnchor),
+            emojiView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            searchStrip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            searchStrip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            searchStrip.topAnchor.constraint(equalTo: view.topAnchor),
+            searchStrip.heightAnchor.constraint(equalToConstant: Self.barHeight),
+        ])
         wireKeys()
+        wireEmoji()
+        // Load the slide-to-type words and the emoji now, off the main thread, so the first slide isn't slow.
+        DispatchQueue.global(qos: .userInitiated).async { SwipeDecoder.shared.preload() }
+        EmojiData.shared.preload()
+        // Your Text Replacements (iPhone Settings → General → Keyboard → Text Replacement).
+        requestSupplementaryLexicon { [weak self] lex in
+            var map: [String: String] = [:]
+            for e in lex.entries where e.userInput.lowercased() != e.documentText.lowercased() { map[e.userInput.lowercased()] = e.documentText }
+            DispatchQueue.main.async { self?.assist.replacements = map }
+        }
+    }
+
+    /// iOS holds touches near the screen's edges for its own gestures; a keyboard's bottom row sits right there,
+    /// so taps on it arrived late. Apple's keyboard isn't held back, and neither is Keel's now.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        var v: UIView? = view
+        while let x = v { x.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }; v = x.superview }
+    }
+
+    private func wireEmoji() {
+        let a = assist, m = model
+        keysView.onEmoji = { [weak self] in self?.showEmoji(true) }
+        emojiView.onABC = { [weak self] in self?.showEmoji(false) }
+        emojiView.onInsert = { e in a.type(e); m.textEdited() }
+        emojiView.onDelete = { a.delete(); m.textEdited() }
+        emojiView.onSearch = { [weak self] in self?.emojiSearch(true) }
+        searchStrip.onClose = { [weak self] in self?.emojiSearch(false); self?.showEmoji(true) }
+        searchStrip.onPick = { [weak self] e in
+            a.type(e); m.textEdited(); EmojiData.shared.used(e)
+            self?.emojiSearch(false); self?.showEmoji(true)
+        }
+    }
+
+    private func showEmoji(_ on: Bool) {
+        if on { emojiView.reload() }
+        emojiView.isHidden = !on
+        keysView.isHidden = on
+        if !on { keysView.setPage(.letters); keysView.autoShift() }
+    }
+
+    private func emojiSearch(_ on: Bool) {
+        searchingEmoji = on
+        searchStrip.reset()
+        searchStrip.isHidden = !on
+        emojiView.isHidden = on
+        keysView.isHidden = !on
+        if on { keysView.setPage(.letters) }
     }
 
     private func wireKeys() {
         let k = keysView, a = assist, m = model
         k.atSentenceStart = { a.atSentenceStart }
-        k.onType = { s in a.type(s); m.textEdited() }
-        k.onPunctuation = { s in a.punctuation(s); m.textEdited() }
-        k.onSpace = { a.space(); m.textEdited() }
-        k.onReturn = { a.newline(); m.textEdited() }
-        k.onDelete = { a.delete(); m.textEdited() }
-        k.onDeleteWord = { a.deleteWord(); m.textEdited() }
+        let strip = searchStrip
+        k.atWordStart = { a.currentWord.isEmpty }
+        // While searching emoji, the keys type into the search instead of the app.
+        k.onType = { [weak self] s in if self?.searchingEmoji == true { strip.type(s) } else { a.type(s); m.textEdited() } }
+        k.onPunctuation = { [weak self] s in if self?.searchingEmoji == true { strip.type(s) } else { a.punctuation(s); m.textEdited() } }
+        k.onSpace = { [weak self] in if self?.searchingEmoji == true { strip.type(" ") } else { a.space(); m.textEdited() } }
+        k.onReturn = { [weak self] in if self?.searchingEmoji == true { self?.emojiSearch(false); self?.showEmoji(true) } else { a.newline(); m.textEdited() } }
+        k.onDelete = { [weak self] in if self?.searchingEmoji == true { strip.delete() } else { a.delete(); m.textEdited() } }
+        k.onDeleteWord = { [weak self] in if self?.searchingEmoji == true { strip.delete() } else { a.deleteWord(); m.textEdited() } }
         k.onMoveCursor = { [weak self] n in self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: n) }
         k.onGlobe = { [weak self] view, event in
             guard let self, let event else { return }
@@ -73,6 +146,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         model.appeared()
         refreshReturnKey()
+        applyFieldSettings()
         keysView.showsGlobe = needsInputModeSwitchKey
         keysView.autoShift()
     }
@@ -81,8 +155,30 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         refreshReturnKey()
+        applyFieldSettings()
         keysView.autoShift()
-        model.textEdited()
+        model.textEdited()                   // coalesced with the key's own update: suggestions are worked out once
+    }
+
+    /// What the app's field wants: number pad, email or link keys, capitals, autocorrect, smart quotes, no
+    /// suggestions in password fields.
+    private func applyFieldSettings() {
+        let t = textDocumentProxy
+        switch t.keyboardType ?? .default {
+        case .numberPad, .asciiCapableNumberPad: keysView.layout = .numberPad
+        case .decimalPad: keysView.layout = .decimalPad
+        case .phonePad, .namePhonePad: keysView.layout = t.keyboardType == .namePhonePad ? .standard : .phonePad
+        case .emailAddress: keysView.layout = .email
+        case .URL: keysView.layout = .url
+        case .webSearch: keysView.layout = .web
+        case .numbersAndPunctuation: keysView.layout = .standard; if keysView.page == .letters { keysView.setPage(.numbers) }
+        default: keysView.layout = .standard
+        }
+        keysView.capsMode = t.autocapitalizationType ?? .sentences
+        let secure = t.isSecureTextEntry ?? false
+        assist.autocorrects = !secure && t.autocorrectionType != .no && t.keyboardType != .emailAddress && t.keyboardType != .URL
+        assist.suggests = !secure
+        assist.smartQuotes = t.smartQuotesType != .no && !secure
     }
 
     /// The return key says what the app wants ("Send", "Search", "Go"…), blue like Apple's when it's an action.
@@ -148,7 +244,8 @@ final class KeyboardModel {
             VoiceBridge.observe(.state) { [weak self] in self?.refresh() }
         }
         poll?.invalidate()
-        poll = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        // Darwin notifications bring most changes at once; this only catches a missed one and the heartbeat.
+        poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
     }
@@ -156,10 +253,13 @@ final class KeyboardModel {
     func disappeared() { poll?.invalidate(); poll = nil }
 
     private func refresh() {
-        guard hasFullAccess else { alive = false; state = .off; return }
-        alive = VoiceBridge.sessionAlive
-        state = VoiceBridge.state
-        partial = state == .listening ? VoiceBridge.partial : ""
+        // Only assign what changed: every assignment redraws the bar, and this runs several times a second.
+        guard hasFullAccess else { if alive { alive = false }; if state != .off { state = .off }; return }
+        let a = VoiceBridge.sessionAlive, st = VoiceBridge.state
+        if a != alive { alive = a }
+        if st != state { state = st }
+        let p = st == .listening ? VoiceBridge.partial : ""
+        if p != partial { partial = p }
         if alive, note == "Opening Keel…" { note = nil }
         if let r = VoiceBridge.result, r.id != handled, sent.contains(r.request) {
             handled = r.id
@@ -208,14 +308,26 @@ final class KeyboardModel {
     }
 
     // Suggestions
+    /// Suggestions wait until the key's letter is on screen and typing pauses for a moment, then run once (they
+    /// used to run twice per key, before the letter even appeared, which made fast typing lag).
+    private var pendingSuggest: DispatchWorkItem?
     func textEdited() {
+        pendingSuggest?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.updateSuggestions() } }
+        pendingSuggest = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+    }
+
+    private func updateSuggestions() {
         guard let a = assist else { return }
+        let next: [String]
         if let sw = lastSwipe, (controller?.textDocumentProxy.documentContextBeforeInput ?? "").hasSuffix(sw.word) {
-            suggestions = Array(([sw.word] + sw.alternatives).prefix(3))
+            next = Array(([sw.word] + sw.alternatives).prefix(3))
         } else {
             lastSwipe = nil
-            suggestions = a.suggestions()
+            next = a.suggestions()
         }
+        if next != suggestions { suggestions = next }
     }
 
     func swiped(_ word: String, alternatives: [String], capitalised: Bool) {

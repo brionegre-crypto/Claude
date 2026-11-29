@@ -5,6 +5,8 @@ import EventKit
 
 /// Home screen. ADHD rule: ONE focal point. The "Just One Thing" card dominates; everything else is quieter.
 struct TodayView: View {
+    /// Set: draw just these cards (Home shows them among its own), inside Home's navigation.
+    var only: [TodayCard]? = nil
     @Environment(\.modelContext) private var ctx
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multiWindow
@@ -66,6 +68,52 @@ struct TodayView: View {
     private var upNextEvents: [EKEvent] { events.filter { !$0.isAllDay } }
 
     var body: some View {
+        if let only { cardsOnly(only) } else { fullToday }
+    }
+
+    /// A few of Today's cards, for Home (one Today screen: the theme's top part, then any cards you choose).
+    private func cardsOnly(_ cards: [TodayCard]) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(cards) { c in
+                if c == .upNext { if !upNextEvents.isEmpty { upNext } } else { card(c) }
+            }
+        }
+        .sheet(isPresented: $showRitual) { ShutdownRitualView() }
+        .navigationDestination(item: $dest) { d in destination(d) }
+        .task {
+            guard cards.contains(.energy), sleepHours == nil else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            sleepHours = await HealthService.shared.lastNightSleepHours()
+            let today = Date().formatted(.iso8601.year().month().day())
+            if energyDay != today, let tide = BodyScores.today()?.tide {
+                energyRaw = BodyEngine.energy(forTide: tide).rawValue
+                tideForEnergy = tide
+            } else if let h = sleepHours, energyDay != today {
+                energyRaw = HealthService.energy(forSleep: h).rawValue
+            }
+        }
+    }
+
+    @ViewBuilder private func destination(_ d: TodayDest) -> some View {
+        switch d {
+        case .compass: HubView()
+        case .quickWins: QuickWinsView()
+        case .timer: VisualTimerView()
+        case .customize: CustomizeTodayView()
+        case .focusRoom: FocusRoomView()
+        case .forecast: FocusForecastView()
+        case .savePoints: SavePointsView()
+        case .dopamine: DopamineMenuView()
+        case .breathe: BreatheView()
+        case .dread: DreadRadarView()
+        case .dayReview: DayReviewView()
+        case .ask: AssistantView()
+        case .coach: CoachView()
+        case .help: HelpCenterView()
+        }
+    }
+
+    private var fullToday: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
@@ -149,24 +197,7 @@ struct TodayView: View {
             .sheet(isPresented: $showBrainDump) { BrainDumpView() }
             .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
             .sheet(isPresented: $showRitual) { ShutdownRitualView() }
-            .navigationDestination(item: $dest) { d in
-                switch d {
-                case .compass: HubView()
-                case .quickWins: QuickWinsView()
-                case .timer: VisualTimerView()
-                case .customize: CustomizeTodayView()
-                case .focusRoom: FocusRoomView()
-                case .forecast: FocusForecastView()
-                case .savePoints: SavePointsView()
-                case .dopamine: DopamineMenuView()
-                case .breathe: BreatheView()
-                case .dread: DreadRadarView()
-                case .dayReview: DayReviewView()
-                case .ask: AssistantView()
-                case .coach: CoachView()
-                case .help: HelpCenterView()
-                }
-            }
+            .navigationDestination(item: $dest) { d in destination(d) }
         }
     }
 

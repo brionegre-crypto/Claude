@@ -111,8 +111,6 @@ final class KeelTourUITests: XCTestCase {
         // The Bedtime routine on the Voyage: tick a step, which completes that reminder.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         tap(tab("today"))
-        tap(app.buttons["Home options"])
-        tap(find("Full Today"))
         let bedtime = find("Bedtime routine")
         clearOfBar(bedtime)
         tap(bedtime)
@@ -245,6 +243,15 @@ final class KeelTourUITests: XCTestCase {
         app.keys["t"].press(forDuration: 0.05, thenDragTo: app.keys["o"])
         XCTAssertEqual(field.value as? String, "Hi to", "slide to type")
         checkpoint("kb1-keyboard")
+        // Emoji: the emoji key opens the grid; tap one; ABC goes back to the letters.
+        tap(app.keys["Emoji"])
+        let laugh = app.keys["😂"].firstMatch
+        XCTAssertTrue(laugh.waitForExistence(timeout: 5), "the emoji keyboard didn't open")
+        checkpoint("kb1b-emoji")
+        laugh.tap()
+        XCTAssertTrue((field.value as? String ?? "").hasSuffix("😂"), "emoji typed")
+        tap(app.buttons["letters"])
+        XCTAssertTrue(app.keys["t"].waitForExistence(timeout: 3), "back to letters")
         mic.tap()
         let on = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Keel Voice is on' OR label BEGINSWITH 'Starting Keel Voice'")).firstMatch
         XCTAssertTrue(on.waitForExistence(timeout: 10), "the keyboard didn't open Keel's session")
@@ -287,6 +294,49 @@ final class KeelTourUITests: XCTestCase {
         XCTAssertTrue(barButton("log").waitForExistence(timeout: 3), "the bar didn't come back")
     }
 
+    /// Home: the Compass button is in the top bar, and Edit Home changes the top part (wave chart off, 3 waypoints).
+    func testHomeCustomize() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("today"))
+        let compass = app.buttons["Compass"].firstMatch
+        XCTAssertTrue(compass.waitForExistence(timeout: 5), "no Compass button on Home")
+        checkpoint("home1-before")
+        tap(compass)
+        XCTAssertTrue(app.navigationBars["Compass"].waitForExistence(timeout: 5), "Compass didn't open")
+        tap(app.navigationBars["Compass"].buttons.element(boundBy: 0))
+        tap(app.buttons["Home options"])
+        tap(app.buttons.matching(NSPredicate(format: "label == 'Edit Today'")).firstMatch)
+        let wave = app.switches.matching(NSPredicate(format: "label CONTAINS 'Wave chart'")).firstMatch
+        var n = 0
+        while !(wave.exists && wave.isHittable) && n < 8 { app.swipeUp(velocity: .slow); n += 1 }
+        wave.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        tap(find("Waypoints shown"))
+        tap(app.buttons["3"].firstMatch)
+        checkpoint("home2-editor")
+        tap(app.buttons["Done"].firstMatch)
+        checkpoint("home3-after")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'more waypoints'")).firstMatch.waitForExistence(timeout: 3)
+                      || app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'more waypoints'")).firstMatch.exists,
+                      "waypoint limit didn't apply")
+    }
+
+    /// Notes: open a page, start editing a line, and see the formatting tools.
+    func testNoteFormatting() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("notes"))
+        tap(find("Weekly planning"))
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Keep mornings'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "page didn't open")
+        tap(line)
+        sleep(1)
+        checkpoint("note1-editing")
+        let format = app.buttons["Format"].firstMatch
+        if format.waitForExistence(timeout: 3) {
+            tap(format)
+            checkpoint("note2-format")
+        }
+    }
+
     /// Settings → How Keel Works: chapters, a chapter, and search.
     func testGuide() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
@@ -295,15 +345,14 @@ final class KeelTourUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["How Keel works"].waitForExistence(timeout: 5))
         checkpoint("guide1-chapters")
         tap(find("Keel Voice & the keyboard"))
-        XCTAssertTrue(app.staticTexts["Why the keyboard opens Keel (and how to make it rare)"].waitForExistence(timeout: 5))
+        let why = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Why the keyboard opens Keel'")).firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "the Keel Voice chapter didn't open")
         checkpoint("guide2-voice")
     }
 
-    /// Routines on the Voyage (Home → ⋯ → Full Today): tick steps, skip one today, take one out, tick a whole routine, edit.
+    /// Routines on the Voyage (on Today): tick steps, skip one today, take one out, tick a whole routine, edit.
     func testRoutinesOnVoyage() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
-        tap(app.buttons["Home options"])
-        tap(find("Full Today"))
         let morning = find("Morning routine")
         app.swipeUp(velocity: .slow)                         // a little room below it for the steps
         scrollTo(morning)

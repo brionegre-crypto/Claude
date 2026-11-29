@@ -215,45 +215,18 @@ struct BodyView: View {
     }
 
     @ViewBuilder private var todayPage: some View {
+        BodyQuickLog(open: { logDest = $0 }, dose: { logDose = true })     // one tap for the things you log most
         if live {
             BodyDayStrip(days: engine.days, selected: $selectedDay)
             BodyDials(day: t, days: engine.days)          // Tide · Swell · Anchor, one big dial at a time
-            if PaletteCache.look == .chart && isToday {
-                ConditionWaypoint(text: BodyEngine.advice(t?.tide))                       // today's one most useful move
-                GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } }     // food, right under your readings
-            }
             if engine.loading { ProgressView("Reading Apple Health…").font(DS.Font.caption).frame(maxWidth: .infinity) }
             if t?.calibrating ?? true {
                 Label("Learning your normal: Tide gets accurate after about 5 nights with your Apple Watch.", systemImage: "hourglass")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
             if !engine.loading, engine.days.suffix(3).allSatisfy({ !$0.hasSleep && $0.hrv == nil && $0.swell == 0 }) { noDataCard }
-            if isToday { IllnessWarningCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "illness").padding(6) } }
-            if isToday { adviceCard }
-            if isToday {
-                StressNowCard(rhr: BodyDash.average(.rhr, days: engine.days, count: 30), hrvNormal: BodyDash.average(.hrv, days: engine.days, count: 30))
-                RecoveryPlanCard(tide: t?.tide)                 // book a workout on a good day; lighten the load on a low one
-                LifeEventsCard(day: Date())                     // "not a normal day": kept out of your baselines
-            }
-            EnergyBankCard(day: t, days: engine.days)
-            BodyMetricsGrid(day: t, days: engine.days)
-            BodyTimelineCard(day: t, date: t?.day ?? Date())
-            NavigationLink { LazyView(AskBodyView()) } label: {
-                Label("Ask about my body", systemImage: "sparkles").font(DS.Font.headline).frame(maxWidth: .infinity, alignment: .leading).bodyCard()
-            }
-            .buttonStyle(.plain)
-            if isToday {
-                stressCard
-                NapAdvisorCard(tide: t?.tide).overlay(alignment: .topTrailing) { MetricInfoButton(id: "sleepDebt").padding(6) }
-                WorkoutPickCard(tide: t?.tide, swell: t?.swell ?? 0)
-            } else {
-                stressCard
-            }
-            BodyWeekCard(days: engine.days)
-            NavigationLink { LazyView(MonthlyBodyReportView()) } label: { linkTile("Monthly report", "calendar.badge.clock", BodyStyle.tide) }
-                .buttonStyle(.plain)
-            RecoveryDriversCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "tide").padding(6) }
-            BodyGoalsCard(days: engine.days)
+            // Your cards, in your order (Body → ⋯ → Customize Body). Each is built only as it scrolls into view.
+            ForEach(BodyPageCard.current) { c in todayCard(c) }
         } else if BodyHealth.available {
             connectCard
             if PaletteCache.look == .chart && isToday { GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } } }
@@ -261,6 +234,38 @@ struct BodyView: View {
         EnergyCheckCard()
         if !live { DrinksCard() }
         HealthTilesSection(extras: extras)          // every Body tool, one tap away
+        NavigationLink { LazyView(BodyCustomizeView()) } label: {
+            Label("Customize Body", systemImage: "slider.horizontal.3").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func todayCard(_ c: BodyPageCard) -> some View {
+        switch c {
+        case .move: if PaletteCache.look == .chart && isToday { ConditionWaypoint(text: BodyEngine.advice(t?.tide)) }
+        case .food: if isToday { GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } } }
+        case .illness: if isToday { IllnessWarningCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "illness").padding(6) } }
+        case .advice: if isToday { adviceCard }
+        case .stressNow: if isToday { StressNowCard(rhr: BodyDash.average(.rhr, days: engine.days, count: 30), hrvNormal: BodyDash.average(.hrv, days: engine.days, count: 30)) }
+        case .recoveryPlan: if isToday { RecoveryPlanCard(tide: t?.tide) }
+        case .lifeEvents: if isToday { LifeEventsCard(day: Date()) }
+        case .energyBank: EnergyBankCard(day: t, days: engine.days)
+        case .metrics: BodyMetricsGrid(day: t, days: engine.days)
+        case .timeline: BodyTimelineCard(day: t, date: t?.day ?? Date())
+        case .ask:
+            NavigationLink { LazyView(AskBodyView()) } label: {
+                Label("Ask about my body", systemImage: "sparkles").font(DS.Font.headline).frame(maxWidth: .infinity, alignment: .leading).bodyCard()
+            }
+            .buttonStyle(.plain)
+        case .stress: stressCard
+        case .nap: if isToday { NapAdvisorCard(tide: t?.tide).overlay(alignment: .topTrailing) { MetricInfoButton(id: "sleepDebt").padding(6) } }
+        case .workout: if isToday { WorkoutPickCard(tide: t?.tide, swell: t?.swell ?? 0) }
+        case .week: BodyWeekCard(days: engine.days)
+        case .monthly: NavigationLink { LazyView(MonthlyBodyReportView()) } label: { linkTile("Monthly report", "calendar.badge.clock", BodyStyle.tide) }.buttonStyle(.plain)
+        case .drivers: RecoveryDriversCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "tide").padding(6) }
+        case .goals: BodyGoalsCard(days: engine.days)
+        case .drinks: DrinksCard()
+        }
     }
 
     @ViewBuilder private var sleepPage: some View {
@@ -674,4 +679,110 @@ struct BodyView: View {
         return "\(m / 60)h \(String(format: "%02d", m % 60))m"
     }
     private func hourLabel(_ h: Int) -> String { h == 12 ? "12p" : h > 12 ? "\(h - 12)p" : "\(h)a" }
+}
+
+
+/// The cards on Body → Today, in the order you choose, any of them hidden (Customize Body).
+enum BodyPageCard: String, CaseIterable, Identifiable {
+    case move, food, illness, advice, stressNow, recoveryPlan, lifeEvents, energyBank, metrics, timeline, ask, stress, nap,
+         workout, week, monthly, drivers, goals, drinks
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .move: "Today's one move"; case .food: "Food (Galley)"; case .illness: "Getting-sick warning"; case .advice: "Advice for today"
+        case .stressNow: "Stress right now"; case .recoveryPlan: "Recovery plan"; case .lifeEvents: "Not a normal day"
+        case .energyBank: "Energy bank"; case .metrics: "Your numbers"; case .timeline: "Today's timeline"; case .ask: "Ask about my body"
+        case .stress: "Stress through the day"; case .nap: "Nap advisor"; case .workout: "Today's workout"; case .week: "This week"
+        case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .move: "scope"; case .food: "fork.knife"; case .illness: "allergens"; case .advice: "lightbulb"; case .stressNow: "waveform.path.ecg"
+        case .recoveryPlan: "calendar.badge.checkmark"; case .lifeEvents: "airplane"; case .energyBank: "battery.75"; case .metrics: "square.grid.2x2"
+        case .timeline: "clock"; case .ask: "sparkles"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
+        case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"
+        }
+    }
+
+    static let orderKey = "body.today.order", hiddenKey = "body.today.hidden"
+    /// Out of the box: everything except the water card (the quick-log row covers it), in Keel's order.
+    static let defaultHidden: Set<String> = ["drinks"]
+
+    static var saved: [BodyPageCard] {
+        let order = (UserDefaults.standard.string(forKey: orderKey) ?? "").split(separator: ",").compactMap { BodyPageCard(rawValue: String($0)) }
+        return order + allCases.filter { !order.contains($0) }
+    }
+    static var hidden: Set<String> {
+        guard let raw = UserDefaults.standard.string(forKey: hiddenKey) else { return defaultHidden }
+        return Set(raw.split(separator: ",").map(String.init))
+    }
+    static var current: [BodyPageCard] { let h = hidden; return saved.filter { !h.contains($0.rawValue) } }
+}
+
+/// One tap for what you log most: water, coffee, how you feel, a symptom, as-needed medicine, blood pressure.
+struct BodyQuickLog: View {
+    var open: (BodyView.BodyLogDest) -> Void
+    var dose: () -> Void
+    @State private var tick = 0
+    var body: some View {
+        let water = Drinks.today.reduce(0) { $0 + $1.water }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("Water", "drop.fill", .cyan, detail: "\(water) ml") { if let p = Drinks.presets.first(where: { $0.kind == "water" }) { Drinks.add(p); tick += 1; Haptics.success() } }
+                chip("Coffee", "cup.and.saucer.fill", .brown) { if let p = Drinks.presets.first(where: { $0.kind == "coffee" }) { Drinks.add(p); tick += 1; Haptics.success() } }
+                chip("Meds", "pills.fill", .mint) { dose() }
+                chip("Symptom", "thermometer.medium", .orange) { open(.symptoms) }
+                chip("As needed", "cross.case.fill", .pink) { open(.prn) }
+                chip("Blood pressure", "heart.text.square.fill", .red) { open(.bp) }
+                chip("Sore spot", "figure.stand", .purple) { open(.sore) }
+            }
+            .padding(.vertical, 2)
+        }
+        .id(tick)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Quick log")
+    }
+
+    private func chip(_ title: String, _ icon: String, _ color: Color, detail: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).foregroundStyle(color)
+                Text(title).font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.ink)
+                if let detail { Text(detail).font(.caption2.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(DS.Palette.elevated, in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.Palette.ink.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Customize Body → Today's cards: drag to reorder, switch off what you don't need.
+struct BodyPageCardsEditor: View {
+    @State private var order = BodyPageCard.saved
+    @State private var hidden = BodyPageCard.hidden
+    var body: some View {
+        List {
+            Section {
+                ForEach(order) { c in
+                    Toggle(isOn: Binding(get: { !hidden.contains(c.rawValue) }, set: { on in
+                        if on { hidden.remove(c.rawValue) } else { hidden.insert(c.rawValue) }
+                        UserDefaults.standard.set(hidden.sorted().joined(separator: ","), forKey: BodyPageCard.hiddenKey)
+                    })) { Label(c.title, systemImage: c.icon) }
+                }
+                .onMove { order.move(fromOffsets: $0, toOffset: $1); UserDefaults.standard.set(order.map(\.rawValue).joined(separator: ","), forKey: BodyPageCard.orderKey) }
+            } footer: { Text("Drag to reorder. Your readings (Tide, Swell, Anchor) and the quick-log row always stay at the top.") }
+            Section {
+                Button("Reset to Keel's order", role: .destructive) {
+                    UserDefaults.standard.removeObject(forKey: BodyPageCard.orderKey)
+                    UserDefaults.standard.removeObject(forKey: BodyPageCard.hiddenKey)
+                    order = BodyPageCard.saved; hidden = BodyPageCard.hidden
+                }
+            }
+        }
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Body Today cards")
+    }
 }

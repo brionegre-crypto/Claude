@@ -130,7 +130,7 @@ struct TodayCustomizeView: View {
     var body: some View {
         Form {
             Section {
-                NavigationLink { LazyView(CustomizeTodayView()) } label: { Label("Cards and their order", systemImage: "rectangle.stack") }
+                NavigationLink { LazyView(TodayEditor()) } label: { Label("Cards and their order", systemImage: "rectangle.stack") }
                 Toggle("Calm mode (fewer cards, softer colors)", isOn: $calm)
             }
             Section("At the top") {
@@ -298,6 +298,7 @@ struct BodyCustomizeView: View {
                     ForEach(BodyPage.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
             }
+            Section { NavigationLink { LazyView(BodyPageCardsEditor()) } label: { Label("Today's cards and their order", systemImage: "rectangle.stack") } }
             Section { NavigationLink { LazyView(NutritionSettingsView()) } label: { Label("Food goals & Apple Health", systemImage: "fork.knife") } }
         }
         .navigationTitle("Body")

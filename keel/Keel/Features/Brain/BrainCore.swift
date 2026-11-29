@@ -359,10 +359,36 @@ enum BrainBackup {
         return d
     }
 
+    /// The daily backup, made off the main thread in its own context (reading every note and task on the main
+    /// thread froze Keel for about a third of a second right after launch).
     static func backupIfDue(ctx: ModelContext) {
         let last = UserDefaults.standard.object(forKey: lastKey) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) > 20 * 3600 else { return }
-        _ = make(ctx: ctx)
+        let container = ctx.container
+        Task.detached(priority: .background) {
+            let bg = ModelContext(container)
+            await MainActor.run { UserDefaults.standard.set(Date(), forKey: lastKey) }   // no second run while this one works
+            _ = await BrainBackup.makeOffMain(ctx: bg)
+        }
+    }
+
+    nonisolated static func makeOffMain(ctx: ModelContext) async -> URL? {
+        let notes = ((try? ctx.fetch(FetchDescriptor<Note>())) ?? []).map(NoteSnapshot.init)
+        let tasks = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []).map {
+            TaskSnapshot(id: $0.id, title: $0.title, notes: $0.notes, dueDate: $0.dueDate, isDone: $0.isDone, completedAt: $0.completedAt,
+                         priority: $0.priority.rawValue, tags: $0.tags, listName: $0.listName, createdAt: $0.createdAt, recurrence: $0.recurrence)
+        }
+        let people = ((try? ctx.fetch(FetchDescriptor<Person>())) ?? []).map {
+            PersonSnapshot(id: $0.id, name: $0.name, email: $0.email, phone: $0.phone, cadenceDays: $0.cadenceDays, lastContact: $0.lastContact, notes: $0.notes)
+        }
+        let file = BrainBackupFile(made: Date(), notes: notes, tasks: tasks, people: people)
+        guard let data = try? JSONEncoder().encode(file) else { return nil }
+        return await MainActor.run {
+            let url = folder.appendingPathComponent("Keel backup \(Date().formatted(.iso8601.year().month().day())).keelbackup")
+            guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+            for old in backups.dropFirst(7) { try? FileManager.default.removeItem(at: old) }
+            return url
+        }
     }
 
     @discardableResult

@@ -6,7 +6,7 @@ import EventKit
 //
 // The first screen, redesigned per theme to match its mockup (Chart Table, Helm, Living Tide, Logbook, Signal Flags,
 // Lighthouse, Instrument Panel). Under the theme's own hero sit the modules you choose: add, reorder or remove them
-// (Home → Edit). Everything the classic Today had is still one tap away ("Full Today"), so nothing is lost.
+// (Edit Today). Every classic Today card can be added here too, so this is the one Today screen.
 
 /// What Home knows about your day, worked out once per update.
 struct HomeDay {
@@ -84,8 +84,9 @@ struct HomeView: View {
     @Query(TodayView.recentlyDoneQuery) private var recentlyDone: [TaskItem]
     @State private var engine = BodyEngine.shared
     @AppStorage(HomeModules.key) private var modulesRaw = ""
+    @AppStorage(HomeHero.showKey) private var showHero = true
+    @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
     @State private var editing = false
-    @State private var fullToday = false
     @State private var showSOS = false
     @State private var showBrainDump = false
     /// Worked out when tasks change or the minute turns, not on every redraw (redraws were re-reading the
@@ -110,12 +111,13 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    hero(day)
-                    ForEach(HomeModules.current(modulesRaw)) { m in m.view }
+                    if showHero && !cardsFirst { hero(day) }
+                    HomeModule.stack(HomeModules.current(modulesRaw))
+                    if showHero && cardsFirst { hero(day) }
                     HStack(spacing: 10) {
-                        Button { editing = true } label: { Label("Add to Home", systemImage: "plus.circle.fill") }
+                        Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
-                        Button { fullToday = true } label: { Label("Full Today", systemImage: "list.bullet.below.rectangle") }
+                        NavigationLink { LazyView(HubView()) } label: { Label("Compass", systemImage: "square.grid.2x2") }
                             .buttonStyle(.bordered).tint(DS.Palette.inkSoft)
                     }
                     .font(DS.Font.caption.weight(.semibold))
@@ -131,6 +133,7 @@ struct HomeView: View {
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
             .task(id: dayKey) { rebuild() }
+            .onAppear { HomeModules.addVoyageOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
                     try? await Task.sleep(for: .seconds(60))
@@ -140,7 +143,6 @@ struct HomeView: View {
             .sheet(isPresented: $showBrainDump) { BrainDumpView() }
             .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
             .sheet(isPresented: $editing) { HomeModulesEditor() }
-            .sheet(isPresented: $fullToday) { TodayView().overlay(alignment: .bottom) { UndoToast() } }   // every classic Today card, as before (Undo shows over the sheet too)
             .task { await engine.refresh() }
         }
     }
@@ -157,9 +159,12 @@ struct HomeView: View {
             NavigationLink { LazyView(SearchView()) } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search everything")
         }
         ToolbarItem(placement: .topBarTrailing) {
+            NavigationLink { LazyView(HubView()) } label: { Image(systemName: "square.grid.2x2") }.accessibilityLabel("Compass")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button { editing = true } label: { Label("Edit Home", systemImage: "square.grid.2x2") }
-                Button { fullToday = true } label: { Label("Full Today", systemImage: "list.bullet.below.rectangle") }
+                NavigationLink { LazyView(HubView()) } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
+                Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
             } label: { Image(systemName: "ellipsis.circle") }
             .accessibilityLabel("Home options")
         }
@@ -208,27 +213,40 @@ private struct HomeEntryLink<Content: View>: View {
 private struct ChartHome: View {
     let day: HomeDay
     @Environment(\.modelContext) private var ctx
+    @AppStorage(HomeHero.dateKey) private var showDate = true
+    @AppStorage(HomeHero.chartKey) private var showChart = true
+    @AppStorage(HomeHero.eventsKey) private var showEventsLine = true
+    @AppStorage(HomeHero.planKey) private var showPlan = true
+    @AppStorage(HomeHero.doneKey) private var showDone = true
+    @AppStorage(HomeHero.countKey) private var count = 7
+    @AppStorage(HomeHero.titleKey) private var title = ""
     @State private var showEvents = false
     @State private var showAll = false
     @State private var planning = false
 
     var body: some View {
         let points = day.waypoints
-        let shown = showAll ? points : Array(points.prefix(7))
+        let limit = count > 0 ? count : Int.max
+        let shown = showAll ? points : Array(points.prefix(limit))
         VStack(alignment: .leading, spacing: 6) {
-            Text(day.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased() + " · " + day.time(day.now) + " · DAY \(day.dayOfYear)")
-                .font(DS.Font.mono).tracking(0.8).foregroundStyle(DS.Palette.inkSoft)
-            Text("Today's passage").font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(DS.Palette.ink)
-            WaypointChart(day: day).frame(height: 128).padding(.vertical, 4)
-            if !day.events.isEmpty { eventsLine }
-            // Drag your waypoints onto free hours (the day planner); they land on your calendar.
-            Button { planning = true; Haptics.tap() } label: {
-                Label("Plan the day: drag tasks onto open water", systemImage: "calendar.day.timeline.left")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Nautical.chartRed)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if showDate {
+                Text(day.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased() + " · " + day.time(day.now) + " · DAY \(day.dayOfYear)")
+                    .font(DS.Font.mono).tracking(0.8).foregroundStyle(DS.Palette.inkSoft)
             }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
+            let heading = title.trimmingCharacters(in: .whitespaces)
+            Text(heading.isEmpty ? HomeHero.defaultTitle : heading).font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(DS.Palette.ink)
+            if showChart { WaypointChart(day: day).frame(height: 128).padding(.vertical, 4) }
+            if showEventsLine && !day.events.isEmpty { eventsLine }
+            if showPlan {
+                // Drag your waypoints onto free hours (the day planner); they land on your calendar.
+                Button { planning = true; Haptics.tap() } label: {
+                    Label("Plan the day: drag tasks onto open water", systemImage: "calendar.day.timeline.left")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Nautical.chartRed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
             HStack {
                 ThemedSectionHeader(title: "Waypoints · \(points.count) left · \(day.doneToday) done")
                 Spacer()
@@ -238,14 +256,14 @@ private struct ChartHome: View {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
                     if let t = e.task { WaypointRow(number: i + 1, isNext: i == 0, task: t, time: e.time) }
                 }
-                if points.count > 7 {
+                if points.count > limit {
                     Button { withAnimation(DS.spring) { showAll.toggle() } } label: {
-                        Text(showAll ? "Show fewer" : "\(points.count - 7) more waypoints").font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
+                        Text(showAll ? "Show fewer" : "\(points.count - limit) more waypoints").font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(day.doneTasks.prefix(3)) { t in
+                ForEach(showDone ? Array(day.doneTasks.prefix(3)) : []) { t in
                     HStack(spacing: 12) {
                         Button { _ = TaskActions.setDone(t, false); try? ctx.save(); Haptics.tap() } label: {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(DS.Palette.canvas)
@@ -257,7 +275,7 @@ private struct ChartHome: View {
                     }
                     .padding(.vertical, 10)
                 }
-                if points.isEmpty && day.doneTasks.isEmpty {
+                if points.isEmpty && (day.doneTasks.isEmpty || !showDone) {
                     Text("Open water: no tasks charted for today.").font(.system(.body, design: .serif).italic()).foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 12)
                 }
             }
@@ -844,8 +862,19 @@ struct BridgeGauge: View {
 
 enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
-         clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual
+         clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
+         energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared
     var id: String { rawValue }
+
+    /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
+    var classic: TodayCard? {
+        switch self {
+        case .energy: .energy; case .todayPlan: .aiPlan; case .upNext: .upNext; case .countdown: .countdown
+        case .promises: .promises; case .followUps: .followUps; case .keepInTouch: .keepInTouch
+        case .weeklyReview: .weeklyReview; case .dayReview: .dayReview
+        default: nil
+        }
+    }
     var title: String {
         switch self {
         case .body: "Body (Tide, Swell, Anchor)"; case .nextThing: "Next thing & focus"; case .needsYou: "Email that needs you"
@@ -854,6 +883,9 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .clashes: "Calendar clashes"; case .routine: "Upcoming routine"; case .tomorrow: "Tomorrow preview"; case .trips: "Next trip"
         case .deliveries: "Packages & bills"; case .avoided: "Dread radar"; case .affirmation: "Daily affirmation"; case .favoritePages: "Favourite pages"
         case .progress: "Done today"; case .didYouKnow: "Did you know?"; case .planRitual: "Plan your day"
+        case .energy: "Energy level"; case .todayPlan: "Today's plan (AI)"; case .upNext: "Up next (meetings)"; case .countdown: "Countdowns"
+        case .promises: "Promises"; case .followUps: "Awaiting reply"; case .keepInTouch: "Keep in touch"; case .weeklyReview: "Weekly review"
+        case .dayReview: "Day in review (evening)"; case .nextPeople: "Who you're meeting next"; case .shared: "Shared to Keel"
         }
     }
     var icon: String {
@@ -863,6 +895,10 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .autopilot: "sparkles"; case .clashes: "exclamationmark.2"; case .routine: "list.bullet.rectangle"; case .tomorrow: "moon.haze"
         case .trips: "airplane"; case .deliveries: "shippingbox.fill"; case .avoided: "tortoise.fill"; case .affirmation: "quote.opening"
         case .favoritePages: "star.fill"; case .progress: "checkmark.circle"; case .didYouKnow: "lightbulb"; case .planRitual: "list.bullet.clipboard"
+        case .energy: "battery.75"; case .todayPlan: "wand.and.stars"; case .upNext: "calendar"; case .countdown: "hourglass"
+        case .promises: "hand.raised.fill"; case .followUps: "bubble.left.and.exclamationmark.bubble.right"; case .keepInTouch: "person.2.fill"
+        case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
+        case .shared: "square.and.arrow.down"
         }
     }
 
@@ -890,16 +926,55 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .progress: TodayProgressRing()
         case .didYouKnow: DidYouKnowCard()
         case .planRitual: PlanRitualPrompt()
+        case .nextPeople: NextMeetingPeopleCard()
+        case .shared: SharedToKeelCard()
+        case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
+            if let c = classic { TodayView(only: [c]) }
         }
     }
+
+    /// Cards in order, with neighbouring classic Today cards drawn by one TodayView.
+    @MainActor @ViewBuilder static func stack(_ modules: [HomeModule]) -> some View {
+        ForEach(Array(runs(modules).enumerated()), id: \.offset) { _, run in
+            if run.first?.classic != nil { TodayView(only: run.compactMap(\.classic)) } else { ForEach(run) { $0.view } }
+        }
+    }
+
+    static func runs(_ modules: [HomeModule]) -> [[HomeModule]] {
+        var out: [[HomeModule]] = []
+        for m in modules {
+            if let last = out.last?.last, (last.classic != nil) == (m.classic != nil), m.classic != nil { out[out.count - 1].append(m) }
+            else { out.append([m]) }
+        }
+        return out
+    }
+}
+
+/// The theme's own top part of Home: what shows, and where it sits.
+enum HomeHero {
+    static let showKey = "home.hero.show", cardsFirstKey = "home.hero.cardsFirst"
+    static let dateKey = "home.chart.date", chartKey = "home.chart.wave", eventsKey = "home.chart.events"
+    static let planKey = "home.chart.plan", doneKey = "home.chart.done", countKey = "home.chart.count", titleKey = "home.chart.title"
+    static let defaultTitle = "Today's passage"
+    static let all = [showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey]
 }
 
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.needsYou, .meds, .body, .didYouKnow]
+    static let defaults: [HomeModule] = [.voyage, .needsYou, .meds, .body, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
+    }
+
+    /// Full Today is gone, and it was where your routines were ticked off: put the Voyage on Today once for anyone
+    /// who had already chosen their cards (they can remove it in Edit Today).
+    static func addVoyageOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.voyage.added") else { return }
+        d.set(true, forKey: "home.voyage.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.split(separator: ",").contains("voyage") else { return }
+        d.set("voyage," + raw, forKey: key)
     }
 }
 
@@ -927,32 +1002,82 @@ private struct NextThingModule: View {
 
 /// Home → Add to Home: pick, order and remove what sits under the theme's layout.
 struct HomeModulesEditor: View {
+    /// Pushed from Settings or Compass (already in a navigation stack) rather than shown as a sheet.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(FocusBarSetting.key) private var focusBar = !ProcessInfo.processInfo.isMacCatalystApp
     @AppStorage(HomeModules.key) private var raw = ""
     @State private var chosen: [HomeModule] = []
+    @AppStorage(HomeHero.showKey) private var showHero = true
+    @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
+    @AppStorage(HomeHero.dateKey) private var showDate = true
+    @AppStorage(HomeHero.chartKey) private var showChart = true
+    @AppStorage(HomeHero.eventsKey) private var showEvents = true
+    @AppStorage(HomeHero.planKey) private var showPlan = true
+    @AppStorage(HomeHero.doneKey) private var showDone = true
+    @AppStorage(HomeHero.countKey) private var count = 7
+    @AppStorage(HomeHero.titleKey) private var title = ""
+    private var isChart: Bool { ![.helm, .tide, .logbook, .flags, .lighthouse, .panel].contains(PaletteCache.look) }
 
     var body: some View {
-        NavigationStack {
+        if embedded { editor } else { NavigationStack { editor.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } } }
+    }
+
+    private var editor: some View {
             List {
                 Section {
                     ForEach(chosen) { m in Label(m.title, systemImage: m.icon) }
                         .onMove { chosen.move(fromOffsets: $0, toOffset: $1); save() }
                         .onDelete { chosen.remove(atOffsets: $0); save() }
-                } header: { Text("On your Home") } footer: { Text("Drag to reorder; swipe to remove. Your theme's own layout always sits at the top.") }
-                Section("Add") {
+                } header: { Text("Cards") } footer: { Text("Drag to reorder; swipe to remove.") }
+                Section {
+                    Toggle(isOn: $showHero) { Label("Show the top part", systemImage: "rectangle.topthird.inset.filled") }
+                    if showHero {
+                        Picker(selection: $cardsFirst) {
+                            Text("Above the cards").tag(false)
+                            Text("Below the cards").tag(true)
+                        } label: { Label("Put it", systemImage: "arrow.up.arrow.down") }
+                        if isChart {
+                            Toggle(isOn: $showDate) { Label("Date and time line", systemImage: "clock") }
+                            HStack {
+                                Label("Heading", systemImage: "textformat")
+                                TextField(HomeHero.defaultTitle, text: $title).multilineTextAlignment(.trailing).foregroundStyle(DS.Palette.inkSoft)
+                            }
+                            Toggle(isOn: $showChart) { Label("Wave chart", systemImage: "chart.xyaxis.line") }
+                            Toggle(isOn: $showEvents) { Label("Events line", systemImage: "calendar") }
+                            Toggle(isOn: $showPlan) { Label("Plan the day button", systemImage: "calendar.day.timeline.left") }
+                            Picker(selection: $count) {
+                                ForEach([3, 5, 7, 10], id: \.self) { Text("\($0)").tag($0) }
+                                Text("All").tag(0)
+                            } label: { Label("Waypoints shown", systemImage: "list.number") }
+                            Toggle(isOn: $showDone) { Label("Done tasks", systemImage: "checkmark.circle") }
+                        }
+                    }
+                } header: { Text("Top of Today") } footer: {
+                    Text(isChart ? "The passage at the top of Home. Clear the heading to get “\(HomeHero.defaultTitle)” back." : "Your look's own layout at the top of Home. Switch to Chart Table (Settings → Appearance) for more options here.")
+                }
+                Section {
+                    Toggle(isOn: $focusBar) { Label("Focus bar above the tabs", systemImage: "moon.zzz") }
+                } footer: { Text("One tap to start focus, with the live timer while it runs. This iPhone only.") }
+                Section("Add a card") {
                     ForEach(HomeModule.allCases.filter { !chosen.contains($0) }) { m in
                         Button { chosen.append(m); save(); Haptics.tap() } label: {
                             HStack { Label(m.title, systemImage: m.icon).foregroundStyle(DS.Palette.ink); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(DS.Palette.accent) }
                         }
                     }
                 }
+                Section {
+                    Button("Reset Today to default", role: .destructive) {
+                        raw = ""; chosen = HomeModules.defaults
+                        HomeHero.all.forEach { UserDefaults.standard.removeObject(forKey: $0) }
+                        Haptics.tap()
+                    }
+                }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Your Home")
+            .navigationTitle("Edit Today")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { chosen = HomeModules.current(raw) }
-        }
     }
 
     private func save() { raw = chosen.map(\.rawValue).joined(separator: ",") }

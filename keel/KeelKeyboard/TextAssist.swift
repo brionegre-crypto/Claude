@@ -15,6 +15,22 @@ final class TextAssist {
     private(set) var afterSwipe = false
     private var lastSpaceAt = Date.distantPast
 
+    // What the field allows (set from the app's text settings each time it changes).
+    var autocorrects = true          // off in fields that ask for no autocorrection (codes, usernames)
+    var suggests = true              // off in password fields
+    var smartQuotes = true
+    /// Your Text Replacements from iPhone Settings → Keyboard (shortcut → phrase), like Apple's keyboard.
+    var replacements: [String: String] = [:]
+
+    private static let contractions: [String: String] = [
+        "i": "I", "im": "I'm", "ive": "I've", "dont": "don't", "cant": "can't", "wont": "won't", "didnt": "didn't",
+        "doesnt": "doesn't", "isnt": "isn't", "wasnt": "wasn't", "arent": "aren't", "werent": "weren't", "couldnt": "couldn't",
+        "shouldnt": "shouldn't", "wouldnt": "wouldn't", "havent": "haven't", "hasnt": "hasn't", "youre": "you're",
+        "theyre": "they're", "thats": "that's", "whats": "what's", "theres": "there's", "youve": "you've", "theyve": "they've",
+        "weve": "we've", "youll": "you'll", "itll": "it'll", "hadnt": "hadn't", "mustnt": "mustn't", "aint": "ain't",
+        "yall": "y'all", "lets": "let's", "heres": "here's", "wheres": "where's", "whos": "who's", "hows": "how's",
+    ]
+
     private var before: String { proxy?.documentContextBeforeInput ?? "" }
 
     /// The letters just before the cursor (the word being typed).
@@ -36,7 +52,16 @@ final class TextAssist {
         if afterSwipe, s.first?.isLetter == true, let last = before.last, !last.isWhitespace { proxy?.insertText(" ") }
         afterSwipe = false
         lastCorrection = nil
-        proxy?.insertText(s)
+        proxy?.insertText(smartQuotes ? curl(s) : s)
+    }
+
+    /// Straight quotes become curly ones, opening after a space or bracket and closing otherwise (as Apple does).
+    private func curl(_ s: String) -> String {
+        guard s == "'" || s == "\"" else { return s }
+        let prev = before.last
+        let opening = prev == nil || prev!.isWhitespace || "([{“‘".contains(prev!)
+        if s == "'" { return opening ? "‘" : "’" }
+        return opening ? "“" : "”"
     }
 
     /// Space: finish the word (autocorrect), or a period after a double space.
@@ -69,6 +94,7 @@ final class TextAssist {
         if let c = lastCorrection, before.hasSuffix(c.corrected + " ") {
             for _ in 0..<(c.corrected.count + 1) { proxy?.deleteBackward() }
             proxy?.insertText(c.typed)                         // Delete straight after a correction undoes it
+            if c.typed.count > 1 { UITextChecker.learnWord(c.typed) }   // and Keel stops correcting that word
             lastCorrection = nil
             return
         }
@@ -117,8 +143,24 @@ final class TextAssist {
 
     /// Up to three: what you typed (quoted when it would be corrected), the correction, completions.
     func suggestions() -> [String] {
+        guard suggests else { return [] }
         let w = currentWord
-        guard !w.isEmpty else { return [] }
+        guard !w.isEmpty else {
+            // Before a word, Apple offers common starts; Keel does the same.
+            let b = before
+            if b.isEmpty || b.hasSuffix("\n") { return ["I", "The", "I'm"] }
+            if atSentenceStart { return ["I", "The", "Thanks"] }
+            if b.hasSuffix(" ") { return ["the", "and", "to"] }
+            return []
+        }
+        var list = baseSuggestions(w)
+        if let e = EmojiData.shared.suggestion(for: w) {
+            if list.count >= 3 { list[2] = e } else { list.append(e) }
+        }
+        return list
+    }
+
+    private func baseSuggestions(_ w: String) -> [String] {
         let ns = w as NSString
         var out: [String] = []
         if isMisspelled(w), let fix = correction(for: w) {
@@ -147,7 +189,18 @@ final class TextAssist {
 
     private func autocorrect() {
         let w = currentWord
+        guard !w.isEmpty else { return }
+        // Text Replacements first ("omw" → "On my way!"), then contractions, then spelling.
+        if let r = replacements[w.lowercased()] { swap(w, r); return }
+        guard autocorrects else { return }
+        if let c = Self.contractions[w.lowercased()], w != c, !(w == "i" && before.dropLast(1).last == "-") {
+            swap(w, w.first?.isUppercase == true ? c.prefix(1).uppercased() + c.dropFirst() : c); return
+        }
         guard w.count >= 3, isMisspelled(w), let fix = correction(for: w), fix != w else { return }
+        swap(w, fix)
+    }
+
+    private func swap(_ w: String, _ fix: String) {
         for _ in 0..<w.count { proxy?.deleteBackward() }
         proxy?.insertText(fix)
         lastCorrection = (w, fix)

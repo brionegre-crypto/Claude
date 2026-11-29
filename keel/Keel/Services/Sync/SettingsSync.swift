@@ -27,7 +27,7 @@ final class SettingsSync {
         "health.connected", "nutrition.health.sync", "printableRect", "paperRect", "autopilot.notified",
         "notes.autofile.last", "notes.autofile.seen", "spaces.seen", "batch.revealed",
         // Device-only: calendar ids differ per device; these are about this device's screen, alarms or files.
-        "calendar.roles", "focus.bar.", "focus.live.", "alarms.asked", "tasks.timeZone", "md.mirror.", "health.metrics.asked",
+        "calendar.roles", "focus.live.", "alarms.asked", "tasks.timeZone", "md.mirror.", "health.metrics.asked",
         "reminders.failed", "hub.tab.", "notes.search.recents", "routine.alarms",
     ]
 
@@ -195,12 +195,15 @@ enum MailAccountSync {
             ctx.insert(a)
             added += 1
         }
+        var removedAny = false
         for a in local where gone.contains(a.id) && !hasSignIn(a.id) {
             let id = a.id
             for m in (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.accountId == id }))) ?? [] { ctx.delete(m) }
             ctx.delete(a)
+            removedAny = true
         }
-        try? ctx.save()
+        // Save only when something changed: a save wakes every screen that lists mail, tasks or notes.
+        if added > 0 || removedAny { try? ctx.save() }
         if added > 0 { UndoCenter.shared.notify("Added \(added) mail account\(added == 1 ? "" : "s") from your other devices") }
     }
 

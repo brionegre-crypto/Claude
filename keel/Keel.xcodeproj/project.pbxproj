@@ -65,6 +65,7 @@
 		282F1904CC270F67AFA1B981 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D02FDBC427DF0317C4A4E9 /* TasksView.swift */; };
 		293C99CCD0B0746217E704CA /* KitLife.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CB5BB9E477CC348FBD76775 /* KitLife.swift */; };
 		2956B11E5D66BB1D08A5B92D /* words-en.txt in Resources */ = {isa = PBXBuildFile; fileRef = 0517693AFD10583CFEBCCC56 /* words-en.txt */; };
+		2AB9E75071839B7C8B18C7DC /* emoji-en.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8F58A7CABCE18C3328BF90EA /* emoji-en.txt */; };
 		2B8C7757E5BE109815BFE519 /* BodyInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A817F186EA36E9416B5A90F /* BodyInsights.swift */; };
 		2C6CBAF044E966ABBB73E086 /* CloudAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035015EE8266684EFC26E2B0 /* CloudAI.swift */; };
 		2C98DA54F29AF387F3DDA14D /* TasksElite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BBC3D9FD6DDEF00FFCCAF32 /* TasksElite.swift */; };
@@ -85,6 +86,7 @@
 		37DED23C27B7FD0D653C7617 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23ADF7A72D12A070C5F39979 /* RoutinesView.swift */; };
 		396EE8501C287D21B3405C18 /* ToolHubs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 942DCCFA062979FF14515813 /* ToolHubs.swift */; };
 		3A891E525241317051D27D67 /* HabitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 430FEBA07DBE819D0BEA460D /* HabitsView.swift */; };
+		3A9A7786BA316A415F8C105E /* EmojiView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 091E1F8F5E3639120C476BAF /* EmojiView.swift */; };
 		3AA81895D50289A4D058F06E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EB9F51008F5680B7967B16CD /* Assets.xcassets */; };
 		3CB5B9A1D5A136FAF71FB60B /* MacWindows.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6DA31B1269D064E20C25AD4 /* MacWindows.swift */; };
 		3D5A47E4040041315D9E5E27 /* KeelTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACA18C3CC9814DF20FF8298 /* KeelTips.swift */; };
@@ -443,6 +445,7 @@
 		06C951ACD04238D8F08B934B /* BodyStrength.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyStrength.swift; sourceTree = "<group>"; };
 		07A4180CF18DE3A6E51DFF5F /* TransitionAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitionAlerts.swift; sourceTree = "<group>"; };
 		08DAAF230C545886C24E439C /* PlanAndBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanAndBook.swift; sourceTree = "<group>"; };
+		091E1F8F5E3639120C476BAF /* EmojiView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiView.swift; sourceTree = "<group>"; };
 		0A817F186EA36E9416B5A90F /* BodyInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyInsights.swift; sourceTree = "<group>"; };
 		0AFFF4EF2CEEC4C6D73C2F2B /* ScreenshotTasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTasksView.swift; sourceTree = "<group>"; };
 		0CB5BB9E477CC348FBD76775 /* KitLife.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KitLife.swift; sourceTree = "<group>"; };
@@ -622,6 +625,7 @@
 		8DF811CE33148A8C868866BD /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		8F2B871E95739B31F6282566 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
 		8F48A0156B90EFF5641E2D68 /* KeelWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KeelWidgets.entitlements; sourceTree = "<group>"; };
+		8F58A7CABCE18C3328BF90EA /* emoji-en.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "emoji-en.txt"; sourceTree = "<group>"; };
 		915D4918FBB3E81B06F64BFF /* InboxDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxDesign.swift; sourceTree = "<group>"; };
 		91B3627F7121ED345CEFE710 /* TasksPower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksPower.swift; sourceTree = "<group>"; };
 		92F183D63F239DC7FF9366C4 /* BodyDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDashboard.swift; sourceTree = "<group>"; };
@@ -1340,6 +1344,8 @@
 		B55A6C20C68B34BD215F269D /* KeelKeyboard */ = {
 			isa = PBXGroup;
 			children = (
+				8F58A7CABCE18C3328BF90EA /* emoji-en.txt */,
+				091E1F8F5E3639120C476BAF /* EmojiView.swift */,
 				85ABD456897CFC1ECD136636 /* Info.plist */,
 				3C7BA8DD887586217E12E6EB /* KeelKeyboard.entitlements */,
 				E683FD8BDF0A3C665F9A52EB /* KeyboardViewController.swift */,
@@ -1946,6 +1952,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2AB9E75071839B7C8B18C7DC /* emoji-en.txt in Resources */,
 				2956B11E5D66BB1D08A5B92D /* words-en.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2253,6 +2260,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3A9A7786BA316A415F8C105E /* EmojiView.swift in Sources */,
 				E12932E0A7C3C9E59B737D54 /* KeyboardViewController.swift in Sources */,
 				82E61FCD42CDF06C5B26B562 /* KeysView.swift in Sources */,
 				557050F4DE5FA4C9819493E7 /* SwipeDecoder.swift in Sources */,

@@ -139,16 +139,61 @@ enum RichText {
         return UUID(uuidString: url.lastPathComponent)
     }
 
-    /// Wraps the selected range in markers, or inserts an empty pair at the end.
+    /// Formats the selection; with nothing selected, the whole line. Formatting that's already there comes off
+    /// (tap Bold on a bold line to un-bold it), like a word processor.
     static func wrap(_ text: inout String, selection: TextSelection?, left: String, right: String) {
         if case .selection(let range)? = selection?.indices, !range.isEmpty,
            range.lowerBound >= text.startIndex, range.upperBound <= text.endIndex {
             let inner = String(text[range])
-            text.replaceSubrange(range, with: left + inner + right)
+            if inner.hasPrefix(left), inner.hasSuffix(right), inner.count >= left.count + right.count {
+                text.replaceSubrange(range, with: String(inner.dropFirst(left.count).dropLast(right.count)))
+            } else {
+                text.replaceSubrange(range, with: left + inner + right)
+            }
+            return
+        }
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { text += left + right; return }
+        if t.hasPrefix(left), t.hasSuffix(right), t.count >= left.count + right.count {
+            text = String(t.dropFirst(left.count).dropLast(right.count))
         } else {
-            text += left + right
+            text = left + t + right
         }
     }
+
+    /// All formatting off: bold, italic, underline, strikethrough, highlight, colours and code marks.
+    static func clearFormatting(_ text: String) -> String {
+        var t = plain(text)
+        for m in ["**", "~~", "==", "`"] { t = t.replacingOccurrences(of: m, with: "") }
+        t = t.replacingOccurrences(of: #"(?<![\w*])\*(?!\s)([^*]+?)\*"#, with: "$1", options: .regularExpression)
+        return t
+    }
+}
+
+/// A page's own look: font, text size and background (More → Page style).
+struct PageStyle: Equatable {
+    var font = "default"        // default | serif | mono | rounded
+    var size = "default"        // small | default | large
+    var bg: String?             // a BlockColor name
+
+    init(_ raw: String?) {
+        for pair in (raw ?? "").split(separator: ";") {
+            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard kv.count == 2 else { continue }
+            switch kv[0] { case "font": font = kv[1]; case "size": size = kv[1]; case "bg": bg = kv[1]; default: break }
+        }
+    }
+    var raw: String? {
+        let parts = [font != "default" ? "font=\(font)" : nil, size != "default" ? "size=\(size)" : nil, bg.map { "bg=\($0)" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ";")
+    }
+    var design: Font.Design {
+        switch font { case "serif": .serif; case "mono": .monospaced; case "rounded": .rounded; default: .default }
+    }
+    var typeSize: DynamicTypeSize? {
+        switch size { case "small": .small; case "large": .xLarge; default: nil }
+    }
+    var tint: Color? { bg.flatMap { BlockColor(rawValue: $0)?.color } }
 }
 
 // MARK: - Table block

@@ -79,8 +79,43 @@ struct NoteEditor: View {
     @Environment(\.supportsMultipleWindows) private var multiWindow
 
     var body: some View {
+        let style = PageStyle(note.pageStyle)
         editorBody.savePoint { SavePoints.note(note, focusedBlock: focused ?? editing) }
             .keelVoiceHost()                       // Keel Voice's listening bar
+            .fontDesign(style.design)
+            .modifier(PageTypeSize(size: style.typeSize))
+            .background { if let t = style.tint { t.opacity(0.10).ignoresSafeArea() } }
+    }
+
+    /// More → Page style: font, text size and background for this page.
+    private var pageStyleMenu: some View {
+        let style = PageStyle(note.pageStyle)
+        func set(_ change: (inout PageStyle) -> Void) { var s = style; change(&s); note.pageStyle = s.raw; Haptics.tap() }
+        return Menu("Page style", systemImage: "textformat") {
+            Picker("Font", selection: Binding(get: { style.font }, set: { v in set { $0.font = v } })) {
+                Label("Default", systemImage: "textformat").tag("default")
+                Label("Serif", systemImage: "character.book.closed").tag("serif")
+                Label("Mono", systemImage: "chevron.left.forwardslash.chevron.right").tag("mono")
+                Label("Rounded", systemImage: "circle.dashed").tag("rounded")
+            }
+            .pickerStyle(.menu)
+            Picker("Text size", selection: Binding(get: { style.size }, set: { v in set { $0.size = v } })) {
+                Text("Small").tag("small"); Text("Default").tag("default"); Text("Large").tag("large")
+            }
+            .pickerStyle(.menu)
+            Menu("Background", systemImage: "paintpalette") {
+                Button("None") { set { $0.bg = nil } }
+                ForEach(BlockColor.allCases, id: \.self) { c in Button(c.rawValue.capitalized) { set { $0.bg = c.rawValue } } }
+            }
+        }
+    }
+
+    /// Bold, italic, underline…: the selection, or the whole line when nothing is selected (tap again to undo).
+    private func format(_ i: Int, _ left: String, _ right: String) {
+        let sel = buffer.flushed()
+        guard note.blocks.indices.contains(i) else { return }
+        RichText.wrap(&note.blocks[i].text, selection: sel, left: left, right: right)
+        Haptics.tap()
     }
 
     // MARK: Keel Voice
@@ -1199,6 +1234,7 @@ struct NoteEditor: View {
                 if NotePublisher.url(note) != nil {
                     Button("Unpublish", systemImage: "eye.slash") { Task { try? await NotePublisher.unpublish(note) } }
                 }
+                pageStyleMenu
                 Button("Save as template", systemImage: "doc.on.doc") {
                     let t = Note(title: note.title, blocks: note.blocks.map { var b = $0; b.id = UUID(); b.checked = false; return b })
                     t.isTemplate = true; t.icon = note.icon
@@ -1214,26 +1250,46 @@ struct NoteEditor: View {
         }
         ToolbarItemGroup(placement: .keyboard) {
             if let id = focused, let i = note.blocks.firstIndex(where: { $0.id == id }) {
-                Button { let sel = buffer.flushed(); RichText.wrap(&note.blocks[i].text, selection: sel, left: "**", right: "**") } label: { Image(systemName: "bold") }.accessibilityLabel("Bold")
-                Button { let sel = buffer.flushed(); RichText.wrap(&note.blocks[i].text, selection: sel, left: "*", right: "*") } label: { Image(systemName: "italic") }.accessibilityLabel("Italic")
-                Button { let sel = buffer.flushed(); RichText.wrap(&note.blocks[i].text, selection: sel, left: "==", right: "==") } label: { Image(systemName: "highlighter") }.accessibilityLabel("Highlight")
-                Button { let sel = buffer.flushed(); RichText.wrap(&note.blocks[i].text, selection: sel, left: "`", right: "`") } label: { Image(systemName: "chevron.left.forwardslash.chevron.right") }.accessibilityLabel("Code")
-                Button { let sel = buffer.flushed(); RichText.wrap(&note.blocks[i].text, selection: sel, left: "[", right: "](https://)") } label: { Image(systemName: "link") }.accessibilityLabel("Add link")
-                Button { buffer.flush?(); note.blocks[i].text += (note.blocks[i].text.isEmpty || note.blocks[i].text.hasSuffix(" ") ? "@" : " @"); mentionFor = id; mentionQuery = "" } label: { Image(systemName: "at") }.accessibilityLabel("Mention")
-                Button { buffer.flush?(); if note.blocks[i].text.isEmpty { note.blocks[i].text = "/"; slashFor = id; slashQuery = "" } else { insertBlock(after: id, kind: .text, text: "/"); slashFor = editing; slashQuery = "" } } label: { Image(systemName: "plus.square") }.accessibilityLabel("Insert block")
-                Button { buffer.flush?(); setIndent(i, by: -1) } label: { Image(systemName: "decrease.indent") }.accessibilityLabel("Outdent")
-                    .disabled((note.blocks[i].indent ?? 0) == 0)
-                Button { buffer.flush?(); setIndent(i, by: 1) } label: { Image(systemName: "increase.indent") }.accessibilityLabel("Indent")
-                Button { pasteFromClipboard() } label: { Image(systemName: "doc.on.clipboard") }.accessibilityLabel("Paste with formatting")
+                // Few enough buttons that none get folded away: the three everyone reaches for, then Aa for the rest.
+                Button { format(i, "**", "**") } label: { Image(systemName: "bold") }.accessibilityLabel("Bold")
+                Button { format(i, "*", "*") } label: { Image(systemName: "italic") }.accessibilityLabel("Italic")
+                Button { format(i, "{u}", "{/}") } label: { Image(systemName: "underline") }.accessibilityLabel("Underline")
                 Menu {
-                    Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: id) }
+                    Button("Strikethrough", systemImage: "strikethrough") { format(i, "~~", "~~") }
+                    Button("Code", systemImage: "chevron.left.forwardslash.chevron.right") { format(i, "`", "`") }
+                    Button("Link", systemImage: "link") { format(i, "[", "](https://)") }
+                    Menu("Highlight", systemImage: "highlighter") {
+                        Button("Yellow") { format(i, "==", "==") }
+                        ForEach(BlockColor.allCases.filter { $0 != .yellow }, id: \.self) { c in Button(c.rawValue.capitalized) { format(i, "{b:\(c.rawValue)}", "{/}") } }
+                    }
+                    Menu("Text color", systemImage: "paintbrush") {
+                        ForEach(BlockColor.allCases, id: \.self) { c in Button(c.rawValue.capitalized) { format(i, "{c:\(c.rawValue)}", "{/}") } }
+                    }
+                    Menu("Turn into", systemImage: "arrow.triangle.2.circlepath") {
+                        ForEach([("Text", BlockKind.text, "text.alignleft"), ("Heading 1", .heading, "textformat.size.larger"), ("Heading 2", .heading2, "textformat.size"),
+                                 ("Heading 3", .heading3, "textformat.size.smaller"), ("Bulleted list", .bullet, "list.bullet"), ("Numbered list", .numbered, "list.number"),
+                                 ("To-do", .todo, "checklist"), ("Quote", .quote, "text.quote"), ("Callout", .callout, "lightbulb"), ("Code", .code, "curlybraces")], id: \.0) { t in
+                            Button(t.0, systemImage: t.2) { buffer.flush?(); note.blocks[i].kind = t.1; if t.1 == .callout && note.blocks[i].icon == nil { note.blocks[i].icon = "💡" } }
+                        }
+                    }
                     Divider()
+                    Button("Indent", systemImage: "increase.indent") { buffer.flush?(); setIndent(i, by: 1) }
+                    Button("Outdent", systemImage: "decrease.indent") { buffer.flush?(); setIndent(i, by: -1) }.disabled((note.blocks[i].indent ?? 0) == 0)
+                    Button("Paste with formatting", systemImage: "doc.on.clipboard") { pasteFromClipboard() }
+                    Button("Clear formatting", systemImage: "eraser") { buffer.flush?(); note.blocks[i].text = RichText.clearFormatting(note.blocks[i].text) }
+                } label: { Image(systemName: "textformat") }
+                .accessibilityLabel("Format")
+                Button { buffer.flush?(); if note.blocks[i].text.isEmpty { note.blocks[i].text = "/"; slashFor = id; slashQuery = "" } else { insertBlock(after: id, kind: .text, text: "/"); slashFor = editing; slashQuery = "" } } label: { Image(systemName: "plus.square") }.accessibilityLabel("Insert block")
+                Menu {
+                    Button("Mention a page, person or date", systemImage: "at") { buffer.flush?(); note.blocks[i].text += (note.blocks[i].text.isEmpty || note.blocks[i].text.hasSuffix(" ") ? "@" : " @"); mentionFor = id; mentionQuery = "" }
+                    Divider()
+                    Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: id) }
                     ForEach(AIAction.edits) { a in
                         Button(a.title, systemImage: a.icon) { editWithAI(i, preset: a) }
                     }
                     Button("Tell AI what to change…", systemImage: "text.cursor") { editWithAI(i, preset: nil) }
                 } label: { Image(systemName: "sparkles") }
-                .accessibilityLabel("AI")
+                .accessibilityLabel("AI and mentions")
                 .disabled(note.isLocked)
             }
             Spacer()
@@ -1484,5 +1540,13 @@ private struct PublishedSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// The page's text size (Page style), leaving the system size alone when it's "Default".
+private struct PageTypeSize: ViewModifier {
+    let size: DynamicTypeSize?
+    func body(content: Content) -> some View {
+        if let size { content.dynamicTypeSize(size) } else { content }
     }
 }

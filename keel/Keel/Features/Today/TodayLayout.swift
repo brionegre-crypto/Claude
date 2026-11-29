@@ -95,3 +95,10 @@ struct CustomizeTodayView: View {
         }
     }
 }
+
+/// The one place to edit Today, whichever look you use.
+struct TodayEditor: View {
+    var body: some View {
+        if PaletteCache.look.isNautical { HomeModulesEditor(embedded: true) } else { CustomizeTodayView() }
+    }
+}

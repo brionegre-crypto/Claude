@@ -10,6 +10,10 @@ final class SwipeDecoder {
 
     private var byFirst: [Character: [(word: String, rank: Int)]] = [:]
     private var loaded = false
+    private let lock = NSLock()
+
+    /// Load the word list now (off the main thread) so the first slide is instant.
+    func preload() { lock.lock(); load(); lock.unlock() }
 
     private func load() {
         guard !loaded else { return }
@@ -32,7 +36,7 @@ final class SwipeDecoder {
     /// The best words for `path` (best first), or [] if nothing fits.
     /// `centre(c)` gives a letter key's centre; `keyWidth` scales distances.
     func decode(path: [CGPoint], centre: (Character) -> CGPoint?, nearest: (CGPoint, Int) -> [Character], keyWidth: CGFloat, limit: Int = 3) -> [String] {
-        load()
+        lock.lock(); load(); lock.unlock()
         guard path.count >= 3, let start = path.first, let end = path.last else { return [] }
         let starts = Set(nearest(start, 2)), ends = Set(nearest(end, 3))
         let sample = Self.resample(path, 32)

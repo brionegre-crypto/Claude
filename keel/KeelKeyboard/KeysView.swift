@@ -5,8 +5,10 @@ import UIKit
 /// Press shows the letter above your finger; it types on release (slide to a neighbour first and that one types).
 /// Slide across letters to type a word. Hold a letter for accents, hold space to move the cursor, hold delete.
 final class KeysView: UIView {
-    enum Kind: Equatable { case char(String), shift, delete, mode(Page), space, ret, globe }
+    enum Kind: Equatable { case char(String), shift, delete, mode(Page), space, ret, globe, emoji }
     enum Page: Equatable { case letters, numbers, symbols }
+    /// What the app's text field asked for (Apple swaps the bottom row, or shows a number pad).
+    enum Layout: Equatable { case standard, email, url, web, numberPad, decimalPad, phonePad }
     enum Shift { case off, once, locked }
 
     struct Key { let kind: Kind; var frame: CGRect; let view: UIView; let label: UILabel; let icon: UIImageView }
@@ -21,11 +23,18 @@ final class KeysView: UIView {
     var onSwipe: (([CGPoint], KeysView) -> Void)?
     var onMoveCursor: ((Int) -> Void)?
     var onGlobe: ((UIView, UIEvent?) -> Void)?
+    var onEmoji: (() -> Void)?
     var atSentenceStart: () -> Bool = { true }
+    var atWordStart: () -> Bool = { true }
+    /// The field's capitalisation (none for email addresses and links, words for names…).
+    var capsMode: UITextAutocapitalizationType = .sentences
 
+    // Changing these only rebuilds when they really change: iOS reports a text change after every key, and
+    // rebuilding all the keys each time was the main cause of slow typing.
     var showsGlobe = false { didSet { if oldValue != showsGlobe { rebuild() } } }
-    var returnTitle: String? { didSet { rebuild() } }        // nil = the return arrow
-    var returnIsBlue = false { didSet { rebuild() } }
+    var returnTitle: String? { didSet { if oldValue != returnTitle { refreshLabels() } } }        // nil = the return arrow
+    var returnIsBlue = false { didSet { if oldValue != returnIsBlue { refreshLabels() } } }
+    var layout: Layout = .standard { didSet { if oldValue != layout { page = .letters; rebuild() } } }
     private(set) var page: Page = .letters
     private(set) var shift: Shift = .off
     private var lastShiftTap = Date.distantPast
@@ -46,6 +55,10 @@ final class KeysView: UIView {
         "a": ["à", "á", "â", "ä", "æ", "ã", "å", "ā"], "e": ["è", "é", "ê", "ë", "ē", "ė", "ę"], "i": ["î", "ï", "í", "ī", "į", "ì"],
         "o": ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"], "u": ["û", "ü", "ù", "ú", "ū"], "n": ["ñ", "ń"], "c": ["ç", "ć", "č"],
         "s": ["ß", "ś", "š"], "y": ["ÿ"], "z": ["ž", "ź", "ż"], "l": ["ł"],
+        // Numbers and punctuation, as on Apple's keyboard.
+        "-": ["–", "—", "•"], "$": ["₽", "¥", "€", "¢", "£", "₩"], "&": ["§"], ".": ["…"], "?": ["¿"], "!": ["¡"],
+        "'": ["‘", "’", "`"], "\"": ["„", "“", "”", "«", "»"], "0": ["°"], "/": ["\\"], "%": ["‰"],
+        ".com": [".com", ".net", ".org", ".edu", ".us", ".co"],
     ]
 
     override init(frame: CGRect) {
@@ -76,7 +89,13 @@ final class KeysView: UIView {
     func setPage(_ p: Page) { page = p; rebuild() }
     func autoShift() {
         guard page == .letters, shift != .locked else { return }
-        let s: Shift = atSentenceStart() ? .once : .off
+        let s: Shift
+        switch capsMode {
+        case .none: s = .off
+        case .allCharacters: s = .once
+        case .words: s = atWordStart() ? .once : .off
+        default: s = atSentenceStart() ? .once : .off
+        }
         if s != shift { shift = s; refreshLabels(); buildAccessibility() }
     }
 
@@ -86,6 +105,7 @@ final class KeysView: UIView {
         let W = bounds.width
         guard W > 0 else { return }
         lastWidth = W
+        if [.numberPad, .decimalPad, .phonePad].contains(layout) { buildNumberPad(W); return }
         let keyW = (W - 2 * side - 9 * gap) / 10
         let rows: [[String]] = page == .letters ? Self.letters : page == .numbers ? Self.numbers : Self.symbols
         var y = top
@@ -118,19 +138,54 @@ final class KeysView: UIView {
             for c in rows[2] { add(.char(c), CGRect(x: x, y: y, width: w5, height: keyH)); x += w5 + gap }
         }
         y += keyH + rowGap
-        // Row 4: 123 / ABC, (globe), space, return
+        // Row 4: 123 / ABC, (globe), emoji, space (or the field's own keys), return
         let quarter = (W - 2 * side - 2 * gap) * 0.2385
         x = side
-        let modeW = showsGlobe ? (quarter - gap) / 2 : quarter
-        add(.mode(page == .letters ? .numbers : .letters), CGRect(x: x, y: y, width: modeW, height: keyH)); x += modeW + gap
-        if showsGlobe { add(.globe, CGRect(x: x, y: y, width: modeW, height: keyH)); x += modeW + gap }
-        let spaceW = W - side - quarter - gap - x
-        add(.space, CGRect(x: x, y: y, width: spaceW, height: keyH))
-        add(.ret, CGRect(x: W - side - quarter, y: y, width: quarter, height: keyH))
+        let small = keyW * 1.18
+        add(.mode(page == .letters ? .numbers : .letters), CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap
+        if showsGlobe { add(.globe, CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap }
+        add(.emoji, CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap
+        let retX = W - side - quarter
+        // Email: space, @ and . (Apple's email keyboard). Links: . / .com instead of space. Search: space and .
+        let extras: [String] = layout == .email ? ["@", "."] : layout == .url ? [".", "/", ".com"] : layout == .web ? ["."] : []
+        let extraW = keyW * (layout == .url ? 1.3 : 1.15)
+        var extrasW = CGFloat(extras.count) * (extraW + gap)
+        if layout == .url { extrasW = retX - gap - x }
+        if layout != .url {
+            add(.space, CGRect(x: x, y: y, width: retX - gap - x - extrasW, height: keyH))
+            x += retX - gap - x - extrasW + gap
+        }
+        let each = layout == .url ? (extrasW - CGFloat(extras.count - 1) * gap) / CGFloat(extras.count) : extraW
+        for e in extras { add(.char(e), CGRect(x: x, y: y, width: each, height: keyH)); x += each + gap }
+        add(.ret, CGRect(x: retX, y: y, width: quarter, height: keyH))
         refreshLabels()
         bringSubviewToFront(popup)
         buildAccessibility()
     }
+
+    /// Apple's number pad: 1–9 with their letters, then (. or +*#), 0, delete.
+    private func buildNumberPad(_ W: CGFloat) {
+        let colW = (W - 2 * side - 2 * gap) / 3
+        let h = (Self.height - top - 6 - 3 * gap) / 4
+        let rows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"],
+                                [layout == .decimalPad ? (Locale.current.decimalSeparator ?? ".") : layout == .phonePad ? "+" : "", "0", "⌫"]]
+        var y = top
+        for r in rows {
+            var x = side
+            for c in r {
+                let f = CGRect(x: x, y: y, width: colW, height: h)
+                if c == "⌫" { add(.delete, f) } else if !c.isEmpty { add(.char(c), f) }
+                x += colW + gap
+            }
+            y += h + gap
+        }
+        refreshLabels()
+        bringSubviewToFront(popup)
+        buildAccessibility()
+    }
+
+    private static let padLetters = ["2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"]
+    private var isPad: Bool { [.numberPad, .decimalPad, .phonePad].contains(layout) }
 
     /// Each key is a VoiceOver key (and findable by UI tests), named like Apple's.
     private func buildAccessibility() {
@@ -146,6 +201,7 @@ final class KeysView: UIView {
             case .space: e.accessibilityLabel = "space"
             case .ret: e.accessibilityLabel = returnTitle ?? "return"
             case .globe: e.accessibilityLabel = "Next keyboard"
+            case .emoji: e.accessibilityLabel = "Emoji"
             }
             let kind = k.kind
             e.activate = { [weak self] in self?.activate(kind) }
@@ -166,6 +222,7 @@ final class KeysView: UIView {
         case .space: onSpace?(); autoShift()
         case .ret: onReturn?()
         case .globe: break
+        case .emoji: onEmoji?()
         }
     }
 
@@ -197,9 +254,16 @@ final class KeysView: UIView {
             k.icon.tintColor = ink
             k.label.text = nil; k.icon.image = nil
             switch k.kind {
+            case .char(let c) where isPad:
+                k.label.numberOfLines = 2
+                let a = NSMutableAttributedString(string: c, attributes: [.font: UIFont.systemFont(ofSize: 26), .foregroundColor: ink])
+                if let sub = Self.padLetters[c] {
+                    a.append(NSAttributedString(string: "\n" + sub, attributes: [.font: UIFont.systemFont(ofSize: 10, weight: .semibold), .kern: 2, .foregroundColor: ink]))
+                }
+                k.label.attributedText = a
             case .char(let c):
-                k.label.font = .systemFont(ofSize: page == .letters ? 25 : 24, weight: .regular)
-                k.label.text = page == .letters && shift != .off ? c.uppercased() : c
+                k.label.font = .systemFont(ofSize: c.count > 1 ? 17 : page == .letters ? 25 : 24, weight: .regular)
+                k.label.text = page == .letters && shift != .off && c.count == 1 ? c.uppercased() : c
             case .shift:
                 k.icon.image = UIImage(systemName: shift == .locked ? "capslock.fill" : shift == .once ? "shift.fill" : "shift", withConfiguration: sym)
             case .delete:
@@ -215,6 +279,8 @@ final class KeysView: UIView {
                 if returnIsBlue { k.view.backgroundColor = .systemBlue; k.label.textColor = .white; k.icon.tintColor = .white }
             case .globe:
                 k.icon.image = UIImage(systemName: "globe", withConfiguration: sym)
+            case .emoji:
+                k.icon.image = UIImage(systemName: "face.smiling", withConfiguration: sym)
             }
         }
     }
@@ -266,12 +332,13 @@ final class KeysView: UIView {
             let tr = Track(key: k, start: p)
             tracks[ObjectIdentifier(t)] = tr
             haptic.impactOccurred(intensity: 0.6)
+            haptic.prepare()                                    // ready for the next tap (no warm-up delay)
             UIDevice.current.playInputClick()
             highlight(k, true)
             switch k.kind {
             case .char(let c):
-                popup.show(over: k.frame, text: k.label.text ?? c, in: self)
-                if let acc = Self.accents[c.lowercased()] {
+                if !isPad && c.count == 1 { popup.show(over: k.frame, text: k.label.text ?? c, in: self) } else { highlightChar(k, true) }
+                if !isPad, let acc = Self.accents[c.lowercased()] {
                     tr.timer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self, weak tr] _ in
                         MainActor.assumeIsolated { guard let self, let tr, !tr.swiping else { return }; self.openAccents(tr, acc) }
                     }
@@ -296,6 +363,12 @@ final class KeysView: UIView {
             default: break
             }
         }
+    }
+
+    /// Wide keys (.com, number pad) darken while held instead of showing the balloon.
+    private func highlightChar(_ k: Key, _ on: Bool) {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        k.view.backgroundColor = on ? (dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0.82, alpha: 1)) : (dark ? UIColor(white: 1, alpha: 0.30) : .white)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -377,13 +450,14 @@ final class KeysView: UIView {
         if let acc = tr.accents {
             popup.closeAccents()
             let s = acc[min(max(tr.accentIndex, 0), acc.count - 1)]
-            onType?(shift != .off ? s.uppercased() : s)
+            onType?(page == .letters && shift != .off ? s.uppercased() : s)
             afterLetter()
             return
         }
+        if case .char(let c) = tr.key.kind, isPad || c.count > 1 { highlightChar(tr.key, false) }
         switch tr.key.kind {
         case .char(let c):
-            let s = page == .letters && shift != .off ? c.uppercased() : c
+            let s = page == .letters && shift != .off && c.count == 1 ? c.uppercased() : c
             if [".", ",", "?", "!"].contains(s) { onPunctuation?(s) } else { onType?(s) }
             if page == .letters { afterLetter() }
             else if s == "'" { setPage(.letters) }                  // like Apple: apostrophe goes back to letters
@@ -394,12 +468,13 @@ final class KeysView: UIView {
         case .ret: onReturn?(); autoShift()
         case .mode(let p): setPage(p); if p == .letters { autoShift() }
         case .delete: autoShift()
+        case .emoji: onEmoji?()
         default: break
         }
     }
 
     private func afterLetter() {
-        if shift == .once { shift = .off; refreshLabels(); buildAccessibility() }
+        if shift == .once && capsMode != .allCharacters { shift = .off; refreshLabels(); buildAccessibility() }
     }
 
     private func startRepeat(_ tr: Track) {
@@ -413,7 +488,7 @@ final class KeysView: UIView {
     }
 
     private func openAccents(_ tr: Track, _ acc: [String]) {
-        let list = shift != .off ? acc.map { $0.uppercased() } : acc
+        let list = page == .letters && shift != .off ? acc.map { $0.uppercased() } : acc
         tr.accents = list
         popup.openAccents(list, over: tr.key.frame, in: self)
         haptic.impactOccurred(intensity: 0.8)
@@ -437,6 +512,7 @@ final class KeysView: UIView {
 final class KeyPopup: UIView {
     private let label = UILabel()
     private var accentLabels: [UILabel] = []
+    private var cell: CGFloat = 36
     private let shape = CAShapeLayer()
 
     override init(frame: CGRect) {
@@ -477,7 +553,8 @@ final class KeyPopup: UIView {
     func openAccents(_ list: [String], over key: CGRect, in host: UIView) {
         closeAccents()
         label.text = nil
-        let cell: CGFloat = 36, w = cell * CGFloat(list.count) + 12, h: CGFloat = 54
+        cell = (list.map(\.count).max() ?? 1) > 1 ? 58 : 36
+        let w = cell * CGFloat(list.count) + 12, h: CGFloat = 54
         let x = max(2, min(host.bounds.width - w - 2, key.midX - cell / 2 - 6))
         frame = CGRect(x: x, y: key.minY - h - 4, width: w, height: h + key.height + 4)
         let p = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerRadius: 10)
@@ -486,7 +563,7 @@ final class KeyPopup: UIView {
         shape.fillColor = fill.cgColor
         for (i, s) in list.enumerated() {
             let l = UILabel(frame: CGRect(x: 6 + CGFloat(i) * cell, y: 6, width: cell, height: h - 12))
-            l.text = s; l.textAlignment = .center; l.font = .systemFont(ofSize: 24)
+            l.text = s; l.textAlignment = .center; l.font = .systemFont(ofSize: s.count > 1 ? 18 : 24)
             l.layer.cornerRadius = 7; l.clipsToBounds = true
             addSubview(l); accentLabels.append(l)
         }
@@ -495,7 +572,7 @@ final class KeyPopup: UIView {
     }
 
     func accentIndex(at p: CGPoint, count: Int) -> Int {
-        let i = Int((p.x - 6) / 36)
+        let i = Int((p.x - 6) / cell)
         let c = min(max(i, 0), count - 1)
         highlightAccent(c)
         return c

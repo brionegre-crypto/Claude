@@ -300,6 +300,7 @@ struct DBProperty: Codable, Identifiable, Hashable {
     var isLocked: Bool = false                  // needs Face ID to open; hidden from search, Spotlight and AI
     // Workspace
     var icon: String?                           // page emoji
+    var pageStyle: String?                      // "font=serif;size=large;bg=yellow" (Page style menu)
     @Attribute(.externalStorage) var cover: Data?
     var createdAt: Date = Date()
     var sortIndex: Double = 0                   // order among sibling pages

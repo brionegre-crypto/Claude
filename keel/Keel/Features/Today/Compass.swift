@@ -210,7 +210,7 @@ struct HubView: View {
             HStack(spacing: 10) {
                 Toggle(isOn: $calm) { Label("Calm mode", systemImage: "leaf") }
                     .toggleStyle(.button).buttonStyle(.bordered).tint(DS.Palette.calm)
-                NavigationLink { LazyView(CustomizeTodayView()) } label: { Label("Customize Today", systemImage: "slider.horizontal.3") }
+                NavigationLink { LazyView(TodayEditor()) } label: { Label("Customize Today", systemImage: "slider.horizontal.3") }
                     .buttonStyle(.bordered)
                 NavigationLink { LazyView(CompassCustomizeView()) } label: { Label("Groups", systemImage: "square.grid.2x2") }
                     .buttonStyle(.bordered)
