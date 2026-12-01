@@ -116,7 +116,11 @@ struct FocusView: View {
                         Label(reason, systemImage: "info.circle")
                             .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     } else {
-                        Button("Choose apps to block") {
+                        if !shutdown.hasBlockList {
+                            Label("Pick the apps to block first, or Shield has nothing to block.", systemImage: "exclamationmark.triangle")
+                                .font(DS.Font.caption).foregroundStyle(.orange)
+                        }
+                        Button(shutdown.hasBlockList ? "Change blocked apps" : "Choose apps to block") {
                             Task {
                                 if !shutdown.isAuthorized { await shutdown.authorize() }
                                 if shutdown.isAuthorized { showPicker = true }

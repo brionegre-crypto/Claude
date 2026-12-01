@@ -296,7 +296,8 @@ struct NoteEditor: View {
     }
 
     private var pageList: some View {
-        List {
+        let _ = blockIndex.rebuild(note.blocks)          // one pass per redraw; rows look up "has children" in O(1)
+        return List {
             header
                 .buttonStyle(.borderless)
                 .listRowSeparator(.hidden)
@@ -521,7 +522,7 @@ struct NoteEditor: View {
         .buttonStyle(.borderless)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
-        .contextMenu { blockMenu(b) }
+        .contextMenu { DeferredMenu { blockMenu(b) } }      // built when you hold the line, not on every redraw
     }
 
     @ViewBuilder
@@ -750,10 +751,14 @@ struct NoteEditor: View {
         return hidden
     }
 
+    /// Whether the line has lines nested under it. Uses the index built once per redraw: scanning the page for
+    /// every line made long pages slow (300 lines = 90,000 checks per redraw).
     private func hasChildren(_ b: NoteBlock) -> Bool {
+        if blockIndex.count == note.blocks.count { return blockIndex.parents.contains(b.id) }
         guard let i = note.blocks.firstIndex(where: { $0.id == b.id }), i + 1 < note.blocks.count else { return false }
         return (note.blocks[i + 1].indent ?? 0) > (b.indent ?? 0)
     }
+    @State private var blockIndex = BlockIndex()
 
     private func setIndent(_ i: Int, by delta: Int) {
         let current = note.blocks[i].indent ?? 0
@@ -1549,4 +1554,26 @@ private struct PageTypeSize: ViewModifier {
     func body(content: Content) -> some View {
         if let size { content.dynamicTypeSize(size) } else { content }
     }
+}
+
+
+/// Which lines have lines nested under them, worked out in one pass.
+final class BlockIndex {
+    private(set) var parents: Set<UUID> = []
+    private(set) var count = -1
+    @discardableResult func rebuild(_ blocks: [NoteBlock]) -> Bool {
+        var p = Set<UUID>()
+        if blocks.count > 1 {
+            for i in 0..<(blocks.count - 1) where (blocks[i + 1].indent ?? 0) > (blocks[i].indent ?? 0) { p.insert(blocks[i].id) }
+        }
+        parents = p; count = blocks.count
+        return true
+    }
+}
+
+/// A context menu whose items are only built when the menu opens.
+struct DeferredMenu<Content: View>: View {
+    let content: () -> Content
+    init(@ViewBuilder _ content: @escaping () -> Content) { self.content = content }
+    var body: some View { content() }
 }

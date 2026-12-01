@@ -119,6 +119,16 @@ enum DemoData {
                                 NoteBlock(kind: .heading, text: "Places"), NoteBlock(kind: .bullet, text: "Alfama"), NoteBlock(kind: .bullet, text: "LX Factory")], false),
             ("Recipe: lentil soup", [NoteBlock(kind: .numbered, text: "Sweat onion, carrot, celery"), NoteBlock(kind: .numbered, text: "Add lentils and stock"), NoteBlock(kind: .numbered, text: "Simmer 25 min")], false),
         ]
+        // A long page (like a 30-day content plan) to keep long-page editing honest in tests and profiling.
+        var long: [NoteBlock] = []
+        for d in 1...60 {
+            long.append(NoteBlock(kind: .heading3, text: "Day \(d) · shot list"))
+            long.append(NoteBlock(kind: .bullet, text: "Hook: **the first two seconds** decide everything"))
+            long.append(NoteBlock(kind: .bullet, text: "A-roll at the desk, 25 seconds, one idea"))
+            long.append(NoteBlock(kind: .bullet, text: "B-roll: notebook · coffee pour · door closing · calendar"))
+            long.append(NoteBlock(kind: .todo, text: "Filmed and posted"))
+        }
+        ctx.insert(Note(title: "Long plan (demo)", blocks: long))
         for (i, n) in notes.enumerated() {
             let note = Note(title: n.0, blocks: n.1)
             note.isPinned = n.2

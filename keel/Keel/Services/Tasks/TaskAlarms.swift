@@ -31,9 +31,21 @@ enum TaskAlarms {
         }
     }
 
-    static func schedule(_ t: TaskItem, at fire: Date) async {
+    /// Why the last full-screen alarm couldn't be set (shown in Settings → Tasks), or nil when they work.
+    static var problem: String? {
+        get { UserDefaults.standard.string(forKey: "tasks.alarm.problem") }
+        set { UserDefaults.standard.set(newValue, forKey: "tasks.alarm.problem") }
+    }
+
+    /// Sets the full-screen alarm. Returns false if it couldn't (no permission, or the system refused), so the
+    /// caller falls back to a Time Sensitive notification: before, a failed alarm meant nothing rang at all.
+    @discardableResult
+    static func schedule(_ t: TaskItem, at fire: Date) async -> Bool {
         cancel(t)
-        guard await authorize() else { return }
+        guard await authorize() else {
+            problem = "Full-screen alarms are off for Keel. Turn them on in iPhone Settings → Keel → Alarms."
+            return false
+        }
         let alert = AlarmPresentation.Alert(
             title: LocalizedStringResource(stringLiteral: t.title),
             stopButton: AlarmButton(text: "Done", textColor: .white, systemImageName: "checkmark.circle.fill"),
@@ -49,7 +61,14 @@ enum TaskAlarms {
             stopIntent: CompleteTaskFromAlarmIntent(taskId: t.id.uuidString),
             secondaryIntent: SnoozeTaskAlarmIntent(taskId: t.id.uuidString),
             sound: .default)
-        _ = try? await AlarmManager.shared.schedule(id: t.id, configuration: config)
+        do {
+            _ = try await AlarmManager.shared.schedule(id: t.id, configuration: config)
+            problem = nil
+            return true
+        } catch {
+            problem = "iOS didn't accept the alarm (\(error.localizedDescription)). Keel sent a notification instead."
+            return false
+        }
     }
 
     static func cancel(_ t: TaskItem) {
@@ -65,7 +84,8 @@ enum TaskAlarms {
     static var globalOn: Bool { false }
     static func wanted(_ t: TaskItem) -> Bool { false }
     static func authorize() async -> Bool { false }
-    static func schedule(_ t: TaskItem, at fire: Date) async {}
+    static var problem: String? { nil }
+    @discardableResult static func schedule(_ t: TaskItem, at fire: Date) async -> Bool { false }
     static func cancel(_ t: TaskItem) {}
 }
 #endif

@@ -33,9 +33,29 @@ final class ShutdownManager {
 
     #if !targetEnvironment(macCatalyst)
     private let store = ManagedSettingsStore(named: .init("keel.focus"))
-    var selection = FamilyActivitySelection()       // apps/sites picked via FamilyActivityPicker
+    /// The apps and sites you picked to block. Saved, so they're still blocked after Keel restarts (they used
+    /// to be forgotten on every launch, so a later focus session blocked nothing).
+    var selection: FamilyActivitySelection = ShutdownManager.savedSelection() {
+        didSet { if let d = try? JSONEncoder().encode(selection) { UserDefaults.standard.set(d, forKey: Self.selectionKey) } }
+    }
+    private static let selectionKey = "focus.block.selection"
+    private static func savedSelection() -> FamilyActivitySelection {
+        guard let d = UserDefaults.standard.data(forKey: selectionKey), let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: d) else { return FamilyActivitySelection() }
+        return s
+    }
+    var hasBlockList: Bool { !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty || !selection.webDomainTokens.isEmpty }
+    #else
+    var hasBlockList: Bool { false }
     #endif
-    private(set) var isAuthorized = false
+    /// Screen Time permission, read from the system (it used to start as "no" on every launch until you opened
+    /// the app picker again, so focus skipped blocking).
+    private(set) var isAuthorized: Bool = {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        AuthorizationCenter.shared.authorizationStatus == .approved
+        #endif
+    }()
     private(set) var active: FocusSession?
     private(set) var level: Level = .soft
     var endsAt: Date? { active.map { $0.startedAt.addingTimeInterval(Double($0.plannedMinutes * 60)) } }
@@ -101,6 +121,7 @@ final class ShutdownManager {
         BreakReminders.schedule(skipUntil: Date().addingTimeInterval(Double(minutes * 60)))   // no breaks mid-focus
         self.level = level
         #if !targetEnvironment(macCatalyst)
+        isAuthorized = AuthorizationCenter.shared.authorizationStatus == .approved
         if level != .soft, isAuthorized {
             store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
             store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)

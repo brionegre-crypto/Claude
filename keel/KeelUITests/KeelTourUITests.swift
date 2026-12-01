@@ -339,6 +339,21 @@ final class KeelTourUITests: XCTestCase {
         }
     }
 
+    /// Notes speed: open a long page, scroll it, and type into a line (for profiling).
+    func testNoteTypingLongPage() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("notes"))
+        tap(find("Long plan (demo)"))
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A-roll at the desk'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "long page didn't open")
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        let target = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A-roll at the desk'")).element(boundBy: 2)
+        tap(target)
+        app.typeText(" and a second idea typed quickly to measure lag")
+        checkpoint("note-long-typing")
+    }
+
     /// Settings → How Keel Works: chapters, a chapter, and search.
     func testGuide() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")

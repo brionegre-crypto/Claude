@@ -179,7 +179,9 @@ enum TaskAlerts {
         let fire = base.addingTimeInterval(-Double(offset * 60))
         guard fire > Date() else { return }
         if TaskAlarms.wanted(t) && t.hasDueTime {
-            Task { await TaskAlarms.schedule(t, at: fire) }     // full-screen alarm instead of a banner
+            // Full-screen alarm instead of a banner; if it can't be set, the notification still goes out.
+            let alertId = id(t)
+            Task { if !(await TaskAlarms.schedule(t, at: fire)) { add(t, at: fire, id: alertId) } }
         } else {
             add(t, at: fire, id: id(t))
         }

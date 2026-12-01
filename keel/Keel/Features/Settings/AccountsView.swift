@@ -417,6 +417,7 @@ struct NotificationSettings: View {
                     Text("None").tag(-1)
                     ForEach(TaskAlerts.offsets.compactMap { $0.minutes == nil ? nil : $0 }, id: \.label) { Text($0.label).tag($0.minutes ?? 0) }
                 }
+                FullScreenAlarmRow()
                 Toggle("Time Sensitive Reminders", isOn: $timeSensitive)
                 Toggle("Weekly Digest on Sunday", isOn: Binding(get: { WeeklyDigest.isOn }, set: { UserDefaults.standard.set($0, forKey: WeeklyDigest.onKey) }))
                     .onChange(of: timeSensitive) {
@@ -1413,5 +1414,35 @@ private struct SettingsSearchResults: View {
                 }
             }
         }
+    }
+}
+
+
+/// Settings → Tasks & Reminders: full-screen alarms on/off, a 10-second test, and why they aren't working if
+/// they aren't.
+struct FullScreenAlarmRow: View {
+    @AppStorage(TaskAlarms.globalKey) private var on = true
+    @State private var status: String?
+    var body: some View {
+        #if !targetEnvironment(macCatalyst)
+        Toggle("Full-Screen Alarms for Timed Tasks", isOn: $on)
+            .onChange(of: on) { TaskAlerts.rescheduleAll((try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>())) ?? []) }
+        if on {
+            Button("Test alarm (rings in 10 seconds)", systemImage: "alarm") {
+                Task {
+                    let t = TaskItem(title: "Keel test alarm")
+                    let ok = await TaskAlarms.schedule(t, at: Date().addingTimeInterval(10))
+                    status = ok ? "Set. Lock your iPhone: it rings full screen in 10 seconds." : (TaskAlarms.problem ?? "Couldn't set the alarm.")
+                }
+            }
+            if let msg = status ?? TaskAlarms.problem {
+                Label(msg, systemImage: status?.hasPrefix("Set") == true ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(status?.hasPrefix("Set") == true ? Color.green : Color.orange)
+                if TaskAlarms.problem != nil && status?.hasPrefix("Set") != true {
+                    Button("Open Keel's settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                }
+            }
+        }
+        #endif
     }
 }
