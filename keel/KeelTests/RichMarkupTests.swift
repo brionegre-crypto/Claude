@@ -24,4 +24,12 @@ final class RichMarkupTests: XCTestCase {
     func testLink() {
         XCTAssertEqual(roundTrip("see [Keel](https://example.com) now"), "see [Keel](https://example.com) now")
     }
+
+    func testMixedAndNested() {
+        XCTAssertEqual(roundTrip("**bold** and *italic* and ~~gone~~"), "**bold** and *italic* and ~~gone~~")
+        XCTAssertEqual(roundTrip("***both***"), "***both***")
+        XCTAssertEqual(roundTrip("Due **Dec 4, 2026** for [Weekly planning](com.keel.app://note/123)"), "Due **Dec 4, 2026** for [Weekly planning](com.keel.app://note/123)")
+        XCTAssertEqual(roundTrip("#work #urgent call Sam"), "#work #urgent call Sam")
+        XCTAssertEqual(roundTrip("Price: $5 * 3 = $15"), "Price: $5 * 3 = $15")
+    }
 }

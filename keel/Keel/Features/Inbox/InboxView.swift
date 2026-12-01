@@ -775,12 +775,15 @@ struct InboxView: View {
     private func getToZero(days: Int) {
         let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
         let scores = scoreMap
-        let old = mailboxEmails.filter { !$0.isArchived && $0.receivedAt < cutoff && !$0.isStarred && !$0.isPinned && scores[$0.from.lowercased()]?.isVIP != true }
+        let mine = Set(accounts.map { $0.address.lowercased() })
+        // Real people still waiting on your reply stay, however old: clearing the inbox shouldn't bury them.
+        let old = mailboxEmails.filter { !$0.isArchived && $0.receivedAt < cutoff && !$0.isStarred && !$0.isPinned && scores[$0.from.lowercased()]?.isVIP != true
+            && !(MailNoise.needsYou($0, myAddresses: mine) && !$0.isRead) }
         guard !old.isEmpty else { UndoCenter.shared.notify("Nothing older to clear"); return }
         withAnimation(DS.spring) { for m in old { m.isArchived = true; m.snoozedUntil = nil } }
         Haptics.success()
         let jobs = old.compactMap { m in provider(for: m).map { ($0, m.providerMessageId) } }
-        UndoCenter.shared.offer("Archived \(old.count) older email\(old.count == 1 ? "" : "s")",
+        UndoCenter.shared.offer("Archived \(old.count) older email\(old.count == 1 ? "" : "s"). Anything waiting on your reply stayed.",
                                 undo: { withAnimation { for m in old { m.isArchived = false } } },
                                 commit: { Task { for (p, id) in jobs { try? await p.archive(id) } } })
         checkInboxZero()
@@ -1144,6 +1147,7 @@ struct EmailDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.m) {
+                oneKeyShortcuts
                 header
                 if let s = email.aiSummary {
                     GlassCard(tint: DS.Palette.accent) { Label(s, systemImage: "sparkles").font(DS.Font.body) }
@@ -1362,6 +1366,7 @@ struct EmailDetailView: View {
                 }
             }
             TextField("Or say what you want to reply…", text: $intent).textFieldStyle(.roundedBorder)
+                .focused($typing, equals: .intent)
                 .onSubmit { Task { await makeDraft() } }
             if drafting { ProgressView() }
             if !draft.isEmpty {
@@ -1370,6 +1375,7 @@ struct EmailDetailView: View {
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.accent)
                 }
                 TextEditor(text: $draft).frame(minHeight: 140)
+                    .focused($typing, equals: .draft)
                     .padding(DS.Space.s).background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
                 HStack {
                     Button { quickSend() } label: { Label("Send", systemImage: "paperplane.fill").frame(maxWidth: .infinity) }
@@ -1429,6 +1435,23 @@ struct EmailDetailView: View {
     }
 
     @Environment(\.advanceAfterArchive) private var advanceAfterArchive
+    private enum TypingField { case intent, draft }
+    @FocusState private var typing: TypingField?
+
+    /// Superhuman-style single keys on a Mac or iPad keyboard: E archive, R reply, A reply all, F forward, S flag.
+    /// Only while you're not typing in the reply boxes, so letters always type there.
+    @ViewBuilder private var oneKeyShortcuts: some View {
+        if typing == nil {
+            Group {
+                Button("Archive") { archive() }.keyboardShortcut("e", modifiers: [])
+                Button("Reply") { compose = .reply(to: email, all: false, accounts: accounts) }.keyboardShortcut("r", modifiers: [])
+                Button("Reply All") { compose = .reply(to: email, all: true, accounts: accounts) }.keyboardShortcut("a", modifiers: [])
+                Button("Forward") { compose = .forward(email) }.keyboardShortcut("f", modifiers: [])
+                Button("Flag") { toggleStar() }.keyboardShortcut("s", modifiers: [])
+            }
+            .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+        }
+    }
 
     private func archive() {
         email.isArchived = true

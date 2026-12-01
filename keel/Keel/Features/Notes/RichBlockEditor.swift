@@ -40,6 +40,8 @@ struct RichBlockEditor: View {
     let font: Font
     let id: UUID
     var focus: FocusState<UUID?>.Binding
+    /// The page's typing buffer: Bold, AI and other toolbar actions flush pending typing through it first.
+    var buffer: TypingBuffer? = nil
     let commit: (String) -> Void
 
     @State private var text = AttributedString()
@@ -57,6 +59,8 @@ struct RichBlockEditor: View {
                 lastMarkup = committed
                 text = RichMarkup.attributed(committed)
                 focus.wrappedValue = id
+                buffer?.text = committed
+                buffer?.flush = { flushNow() }
             }
             .onChange(of: text) { _, new in
                 let m = RichMarkup.markup(new)
@@ -77,6 +81,14 @@ struct RichBlockEditor: View {
                 lastMarkup = v
                 text = RichMarkup.attributed(v)
             }
-            .onDisappear { pending?.cancel(); let m = RichMarkup.markup(text); if m != lastMarkup { commit(m) } }
+            .onDisappear { flushNow() }
+    }
+
+    /// Saves what's been typed right now (no waiting), so a toolbar action never works on stale text.
+    private func flushNow() {
+        pending?.cancel()
+        let m = RichMarkup.markup(text)
+        buffer?.text = m
+        if m != lastMarkup { lastMarkup = m; commit(m) }
     }
 }

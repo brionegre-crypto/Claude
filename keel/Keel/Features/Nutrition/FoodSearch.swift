@@ -1142,8 +1142,16 @@ enum FoodUSDA {
     private static func food(from f: [String: Any]) -> CatalogFood? {
         guard let name = f["description"] as? String, let id = f["fdcId"] else { return nil }
         var n: [Int: Double] = [:]
+        var everything: [String: Double] = [:]
         for x in (f["foodNutrients"] as? [[String: Any]]) ?? [] {
-            if let num = x["nutrientNumber"] as? String, let i = Int(num), let v = x["value"] as? Double { n[i] = v }
+            if let num = x["nutrientNumber"] as? String, let i = Int(num), let v = x["value"] as? Double {
+                n[i] = v
+                // Every nutrient USDA measured, kept for the full breakdown (amino acids, each fatty acid, all vitamins).
+                if let name = x["nutrientName"] as? String, let unit = x["unitName"] as? String, v > 0 {
+                    everything["usda:\(i)"] = v
+                    FullNutrients.remember(number: i, name: name, unit: unit)
+                }
+            }
             else if let i = x["nutrientId"] as? Int, let v = x["value"] as? Double { n[i] = v }
         }
         // USDA nutrient numbers (energy, protein, carbs, fat, fiber, sugars, sodium, caffeine, magnesium, zinc, iron).
@@ -1152,6 +1160,11 @@ enum FoodUSDA {
         facts.calories = v(208, 1008); facts.protein = v(203, 1003); facts.carbs = v(205, 1005); facts.fat = v(204, 1004)
         facts.fiber = v(291, 1079); facts.sugar = v(269, 2000); facts.sodiumMg = v(307, 1093); facts.caffeineMg = v(262, 1057)
         facts.magnesiumMg = v(304, 1090); facts.zincMg = v(309, 1095); facts.ironMg = v(303, 1089)
+        var micros: [String: Double] = [:]
+        for m in MicroNutrient.all where m.usda > 0 { if let x = n[m.usda] { micros[m.id] = x } }
+        if let epa = n[629], let dha = n[621] { micros["omega3"] = epa + dha }
+        micros.merge(everything) { a, _ in a }
+        if !micros.isEmpty { facts.micros = micros }
         facts.servingLabel = "per 100 g"
         guard facts.calories != nil else { return nil }
         let pretty = name.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
@@ -1160,5 +1173,51 @@ enum FoodUSDA {
         food.brand = "USDA verified"
         food.source = .web
         return food
+    }
+}
+
+
+/// Names and units of every USDA nutrient Keel has seen (filled as foods arrive), for the full breakdown.
+enum FullNutrients {
+    private static let key = "food.usda.names.v1"
+    nonisolated(unsafe) private static var names: [Int: (String, String)] = {
+        guard let d = UserDefaults.standard.dictionary(forKey: key) as? [String: [String]] else { return [:] }
+        var out: [Int: (String, String)] = [:]
+        for (k, v) in d where v.count == 2 { if let i = Int(k) { out[i] = (v[0], v[1]) } }
+        return out
+    }()
+
+    static func remember(number: Int, name: String, unit: String) {
+        guard names[number] == nil else { return }
+        names[number] = (name, unit.lowercased() == "ug" ? "µg" : unit.lowercased())
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: names.map { ("\($0.key)", [$0.value.0, $0.value.1]) }), forKey: key)
+    }
+
+    /// Today's totals of every nutrient, by name, for foods that carry the USDA breakdown.
+    static func rows(_ facts: NutritionFacts) -> [(name: String, value: Double, unit: String)] {
+        (facts.micros ?? [:]).compactMap { k, v -> (String, Double, String)? in
+            guard k.hasPrefix("usda:"), let i = Int(k.dropFirst(5)), let n = names[i] else { return nil }
+            return (n.0, v, n.1)
+        }
+        .sorted { $0.0 < $1.0 }
+    }
+}
+
+/// Food → Vitamins & minerals → Full breakdown: every nutrient measured in what you ate today.
+struct FullNutrientsView: View {
+    let facts: NutritionFacts
+    var body: some View {
+        let rows = FullNutrients.rows(facts)
+        List {
+            Section {
+                Text("Every nutrient USDA measured in the verified foods you logged today: \(rows.count) so far. Foods without USDA data (most packaged products) add only their label values.")
+                    .font(.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
+            ForEach(rows, id: \.name) { r in
+                LabeledContent(r.name) { Text("\(r.value < 10 ? String(format: "%.2f", r.value) : "\(Int(r.value))") \(r.unit)").monospacedDigit() }
+                    .font(.subheadline)
+            }
+        }
+        .navigationTitle("Full breakdown")
     }
 }

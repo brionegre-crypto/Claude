@@ -548,44 +548,62 @@ struct NetEnergyCard: View {
 struct MicronutrientsCard: View {
     let keel: NutritionFacts
     @State private var health: [String: Double] = [:]
+    @State private var showAll = false
 
-    private struct Nutrient { let id: String; let name: String; let type: HKQuantityTypeIdentifier; let unit: HKUnit; let goal: Double; let u: String }
-    private static let list: [Nutrient] = [
-        .init(id: "mg", name: "Magnesium", type: .dietaryMagnesium, unit: .gramUnit(with: .milli), goal: 400, u: "mg"),
-        .init(id: "zn", name: "Zinc", type: .dietaryZinc, unit: .gramUnit(with: .milli), goal: 11, u: "mg"),
-        .init(id: "fe", name: "Iron", type: .dietaryIron, unit: .gramUnit(with: .milli), goal: 8, u: "mg"),
-        .init(id: "k", name: "Potassium", type: .dietaryPotassium, unit: .gramUnit(with: .milli), goal: 3400, u: "mg"),
-        .init(id: "ca", name: "Calcium", type: .dietaryCalcium, unit: .gramUnit(with: .milli), goal: 1000, u: "mg"),
-        .init(id: "d", name: "Vitamin D", type: .dietaryVitaminD, unit: .gramUnit(with: .micro), goal: 15, u: "µg"),
-        .init(id: "c", name: "Vitamin C", type: .dietaryVitaminC, unit: .gramUnit(with: .milli), goal: 90, u: "mg"),
-        .init(id: "b12", name: "Vitamin B12", type: .dietaryVitaminB12, unit: .gramUnit(with: .micro), goal: 2.4, u: "µg"),
-        .init(id: "fol", name: "Folate", type: .dietaryFolate, unit: .gramUnit(with: .micro), goal: 400, u: "µg"),
+    /// Apple Health types for the nutrients other apps may log too (Keel shows whichever is higher).
+    private static let healthTypes: [String: (HKQuantityTypeIdentifier, HKUnit)] = [
+        "vitA": (.dietaryVitaminA, .gramUnit(with: .micro)), "vitC": (.dietaryVitaminC, .gramUnit(with: .milli)),
+        "vitD": (.dietaryVitaminD, .gramUnit(with: .micro)), "vitE": (.dietaryVitaminE, .gramUnit(with: .milli)),
+        "vitK": (.dietaryVitaminK, .gramUnit(with: .micro)), "b1": (.dietaryThiamin, .gramUnit(with: .milli)),
+        "b2": (.dietaryRiboflavin, .gramUnit(with: .milli)), "b3": (.dietaryNiacin, .gramUnit(with: .milli)),
+        "b6": (.dietaryVitaminB6, .gramUnit(with: .milli)), "folate": (.dietaryFolate, .gramUnit(with: .micro)),
+        "b12": (.dietaryVitaminB12, .gramUnit(with: .micro)), "calcium": (.dietaryCalcium, .gramUnit(with: .milli)),
+        "potassium": (.dietaryPotassium, .gramUnit(with: .milli)), "phosphorus": (.dietaryPhosphorus, .gramUnit(with: .milli)),
+        "selenium": (.dietarySelenium, .gramUnit(with: .micro)), "copper": (.dietaryCopper, .gramUnit(with: .milli)),
+        "manganese": (.dietaryManganese, .gramUnit(with: .milli)), "satFat": (.dietaryFatSaturated, .gram()),
+        "cholesterol": (.dietaryCholesterol, .gramUnit(with: .milli)),
+        "magnesium": (.dietaryMagnesium, .gramUnit(with: .milli)), "zinc": (.dietaryZinc, .gramUnit(with: .milli)), "iron": (.dietaryIron, .gramUnit(with: .milli)),
     ]
+    private static let basics: [MicroNutrient] = [
+        .init(id: "magnesium", name: "Magnesium", unit: "mg", goal: 400, usda: 0), .init(id: "zinc", name: "Zinc", unit: "mg", goal: 11, usda: 0),
+        .init(id: "iron", name: "Iron", unit: "mg", goal: 8, usda: 0),
+    ]
+    private var rows: [MicroNutrient] { Self.basics + MicroNutrient.all }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Vitamins & minerals", systemImage: "leaf.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
-            ForEach(Self.list, id: \.id) { n in
+            Label("Vitamins & minerals · \(rows.count) tracked", systemImage: "leaf.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
+            ForEach(showAll ? rows : Array(rows.prefix(8)), id: \.id) { n in
                 let v = value(n)
+                let ceiling = n.id == "satFat" || n.id == "cholesterol"          // a limit, not a goal
                 HStack {
-                    Text(n.name).font(.subheadline).frame(width: 100, alignment: .leading)
-                    ProgressView(value: min(1, v / n.goal)).tint(v >= n.goal ? DS.Palette.calm : .orange)
-                    Text("\(v < 10 ? String(format: "%.1f", v) : "\(Int(v))") \(n.u)").font(.caption).monospacedDigit().frame(width: 70, alignment: .trailing)
+                    Text(n.name).font(.subheadline).lineLimit(1).frame(width: 130, alignment: .leading)
+                    ProgressView(value: min(1, v / n.goal)).tint(ceiling ? (v > n.goal ? .orange : DS.Palette.calm) : (v >= n.goal ? DS.Palette.calm : .orange))
+                    Text("\(v < 10 ? String(format: "%.1f", v) : "\(Int(v))") \(n.unit)").font(.caption).monospacedDigit().frame(width: 70, alignment: .trailing)
                 }
             }
-            Text("From what you log in Keel and food other apps save to Apple Health. Goals are typical adult amounts.")
+            HStack {
+                Button(showAll ? "Show fewer" : "Show all \(rows.count)") { withAnimation { showAll.toggle() } }
+                Spacer()
+                NavigationLink { FullNutrientsView(facts: keel) } label: { Text("Full breakdown (\(FullNutrients.rows(keel).count))") }
+            }
+            .font(.caption.weight(.semibold))
+            Text("From what you log in Keel (USDA-verified foods carry the full breakdown) and food other apps save to Apple Health. Targets are typical adult amounts.")
                 .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
         }
         .bodyCard()
         .task {
             var out: [String: Double] = [:]
-            for n in Self.list { if let v = await StressNowCard.sumToday(n.type, unit: n.unit) { out[n.id] = v } }
+            for (id, t) in Self.healthTypes { if let v = await StressNowCard.sumToday(t.0, unit: t.1) { out[id] = v } }
             health = out
         }
     }
 
-    private func value(_ n: Nutrient) -> Double {
-        let mine: Double = switch n.id { case "mg": keel.magnesiumMg ?? 0; case "zn": keel.zincMg ?? 0; case "fe": keel.ironMg ?? 0; default: 0 }
+    private func value(_ n: MicroNutrient) -> Double {
+        let mine: Double = switch n.id {
+        case "magnesium": keel.magnesiumMg ?? 0; case "zinc": keel.zincMg ?? 0; case "iron": keel.ironMg ?? 0
+        default: keel.micros?[n.id] ?? 0
+        }
         return max(mine, health[n.id] ?? 0)
     }
 }

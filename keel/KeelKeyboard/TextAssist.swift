@@ -38,6 +38,8 @@ final class TextAssist {
         detected = Self.myLanguages.first { $0.hasPrefix(lang.rawValue) } ?? detected
     }
     private var isEnglish: Bool { language.hasPrefix("en") }
+    /// The language you're typing in, for slide to type.
+    var currentLanguage: String { language }
 
     /// The correction just made, so Delete right after can undo it.
     private var lastCorrection: (typed: String, corrected: String)?

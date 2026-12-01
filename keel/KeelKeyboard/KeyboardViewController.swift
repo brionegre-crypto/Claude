@@ -135,7 +135,8 @@ final class KeyboardViewController: UIInputViewController {
             self.handleInputModeList(from: view, with: event)
         }
         k.onSwipe = { path, keys in
-            let words = SwipeDecoder.shared.decode(path: path, centre: { keys.centre(of: $0) }, nearest: { keys.nearestLetters($0, $1) }, keyWidth: keys.keyWidth)
+            // Slide to type in the language you're writing (Spanish, French, German, Portuguese, Italian or English).
+            let words = SwipeDecoder.forLanguage(a.currentLanguage).decode(path: path, centre: { keys.centre(of: $0) }, nearest: { keys.nearestLetters($0, $1) }, keyWidth: keys.keyWidth)
             guard let first = words.first else { return }
             let cap = keys.shift != .off || a.atSentenceStart
             a.insertSwiped(first, capitalise: cap)
@@ -381,6 +382,42 @@ final class KeyboardModel {
     }
 
     func dismissNote() { note = nil }
+
+    // MARK: Writing tools (Apple Intelligence, in the keyboard)
+
+    private(set) var rewriting = false
+    /// What was there before a rewrite, so Undo can put it back.
+    private var undoRewrite: (original: String, replacement: String)?
+    private(set) var canUndoRewrite = false
+
+    func rewrite(_ mode: KeyboardAI.Mode) {
+        guard let proxy = controller?.textDocumentProxy, !rewriting else { return }
+        guard KeyboardAI.available else { note = "Writing tools need Apple Intelligence (Settings → Apple Intelligence & Siri)."; return }
+        let selected = proxy.selectedText ?? ""
+        let target = selected.isEmpty ? KeyboardModel.lastParagraph(proxy.documentContextBeforeInput ?? "") : selected
+        guard !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { note = "Type or select something first."; return }
+        rewriting = true; note = "Rewriting…"
+        Task { @MainActor in
+            defer { rewriting = false }
+            guard let out = await KeyboardAI.rewrite(target, mode) else { note = "Couldn't rewrite that. Try again."; return }
+            if selected.isEmpty { for _ in 0..<target.count { proxy.deleteBackward() } }
+            proxy.insertText(out)                                   // replaces the selection when there is one
+            undoRewrite = (target, out); canUndoRewrite = true; note = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.canUndoRewrite = false }
+        }
+    }
+
+    func undoLastRewrite() {
+        guard let u = undoRewrite, let proxy = controller?.textDocumentProxy, (proxy.documentContextBeforeInput ?? "").hasSuffix(u.replacement) else { canUndoRewrite = false; return }
+        for _ in 0..<u.replacement.count { proxy.deleteBackward() }
+        proxy.insertText(u.original)
+        undoRewrite = nil; canUndoRewrite = false
+    }
+
+    static func lastParagraph(_ before: String) -> String {
+        guard let r = before.range(of: "\n", options: .backwards) else { return before }
+        return String(before[r.upperBound...])
+    }
     /// Bumped when the text around the cursor changes, so the keys can update the automatic capital.
     private(set) var contextVersion = 0
     func contextChanged() { contextVersion += 1 }
@@ -430,6 +467,23 @@ struct KeyboardBar: View {
                     }
                     if model.suggestions.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
                 }
+            }
+            if model.canUndoRewrite {
+                Button("Undo") { model.undoLastRewrite() }.font(.subheadline.weight(.semibold))
+            }
+            if !model.listening {
+                Menu {
+                    ForEach([KeyboardAI.Mode.fix, .shorter, .friendlier, .professional], id: \.self) { m in
+                        Button(m.title, systemImage: m.icon) { model.rewrite(m) }
+                    }
+                    Menu("Translate", systemImage: "globe") {
+                        ForEach(KeyboardAI.languages, id: \.self) { l in Button(l) { model.rewrite(.translate(l)) } }
+                    }
+                } label: {
+                    Image(systemName: model.rewriting ? "ellipsis" : "sparkles").font(.system(size: 18, weight: .semibold))
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Writing tools")
             }
             ZStack {
                 Capsule().fill(model.listening ? Color.red : Color.accentColor).frame(width: 56, height: 36)

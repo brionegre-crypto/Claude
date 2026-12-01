@@ -74,13 +74,18 @@ struct VoiceGuideView: View {
     }
 
     @ViewBuilder private var typing: some View {
-        Section("Typing like Apple's keyboard") {
+        Section {
+            Text("Typing like Apple's keyboard, and more").font(DS.Font.headline)
             step(1, "Slide to type", "Slide across the letters of a word without lifting. Wrong word? Tap another one in the bar.", "scribble")
             step(2, "Emoji", "Tap 😀. Search at the top, Frequently Used first, hold an emoji for skin tones, ABC to go back.", "face.smiling")
             step(3, "Suggestions", "Tap a word in the bar to use it. Type “love” or “pizza” and the emoji appears there too.", "text.badge.checkmark")
             step(4, "Autocorrect", "Fixes typos when you press space. Press Delete right after to undo it, and Keel learns the word.", "delete.left")
             step(5, "Shortcuts", "Two spaces = period. Double-tap shift = caps lock. Hold space to move the cursor. Hold a letter for accents, - for dashes, $ for currencies.", "hand.tap")
             step(6, "Your Text Replacements work", "The ones in iPhone Settings → Keyboard → Text Replacement (“omw” → “On my way!”).", "text.insert")
+            step(7, "Writing tools", "Tap ✨ next to the mic: fix grammar, shorter, friendlier, professional, or translate what you wrote (or selected). Undo puts it back.", "sparkles")
+            step(8, "Your languages", "Suggestions, autocorrect and slide to type follow the language you're writing: English, Spanish, French, German, Portuguese or Italian (from your iPhone's languages).", "character.bubble")
+        } footer: {
+            Text("Slide-to-type word lists for Spanish, French, German, Portuguese and Italian: FrequencyWords by Hermit Dave, CC BY-SA 4.0.")
         }
     }
 

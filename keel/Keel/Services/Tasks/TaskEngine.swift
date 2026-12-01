@@ -364,6 +364,12 @@ struct QuickAddResult {
 }
 
 enum QuickAdd {
+    /// True when a parsed date carries a time of day (not just the day).
+    static func hasTime(_ d: Date) -> Bool {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return !(c.hour == 0 && c.minute == 0)
+    }
+
     static let weekdayNames: [String: Int] = [
         "sunday": 1, "monday": 2, "tuesday": 3, "wednesday": 4, "thursday": 5, "friday": 6, "saturday": 7,
         "sun": 1, "mon": 2, "tue": 3, "tues": 3, "wed": 4, "thu": 5, "thur": 5, "thurs": 5, "fri": 6, "sat": 7,

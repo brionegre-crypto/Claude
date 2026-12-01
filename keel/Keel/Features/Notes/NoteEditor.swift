@@ -104,7 +104,7 @@ struct NoteEditor: View {
             }
             .pickerStyle(.menu)
             Toggle(isOn: Binding(get: { style.rich }, set: { v in set { $0.rich = v } })) {
-                Label("Rich text editing (beta)", systemImage: "bold.italic.underline")
+                Label("Formatting shows as I type", systemImage: "bold.italic.underline")
             }
             Menu("Background", systemImage: "paintpalette") {
                 Button("None") { set { $0.bg = nil } }
@@ -676,7 +676,7 @@ struct NoteEditor: View {
             VStack(alignment: .leading, spacing: 4) {
                 if PageStyle(note.pageStyle).rich && blk.kind != .code {
                     // Rich text (beta): formatting shows as you type, in the line itself.
-                    RichBlockEditor(committed: blk.text, font: font, id: blk.id, focus: $focused) { new in
+                    RichBlockEditor(committed: blk.text, font: font, id: blk.id, focus: $focused, buffer: buffer) { new in
                         let old = b.wrappedValue.text
                         b.wrappedValue.text = new
                         handleTyping(b, old: old, new: new)

@@ -154,13 +154,15 @@ struct NutritionFacts: Codable, Hashable {
     var magnesiumMg: Double?
     var zincMg: Double?
     var ironMg: Double?
+    /// More vitamins, minerals and fats (from USDA lab data), keyed like "vitC" (units in MicroNutrient.all).
+    var micros: [String: Double]? = nil
     var servingLabel: String = "per serving"
 
     func scaled(_ x: Double) -> NutritionFacts {
         func s(_ v: Double?) -> Double? { v.map { $0 * x } }
         return NutritionFacts(calories: s(calories), protein: s(protein), carbs: s(carbs), fat: s(fat), fiber: s(fiber),
                               sugar: s(sugar), addedSugar: s(addedSugar), sodiumMg: s(sodiumMg), caffeineMg: s(caffeineMg),
-                              magnesiumMg: s(magnesiumMg), zincMg: s(zincMg), ironMg: s(ironMg), servingLabel: servingLabel)
+                              magnesiumMg: s(magnesiumMg), zincMg: s(zincMg), ironMg: s(ironMg), micros: micros?.mapValues { $0 * x }, servingLabel: servingLabel)
     }
 }
 
@@ -350,4 +352,34 @@ enum DietChecker {
     static func checkWords(_ text: String) -> DietResult {
         check(name: text, ingredientsText: text, facts: nil)
     }
+}
+
+
+/// The extra nutrients Keel tracks beyond the basics, with typical adult daily targets (NIH reference intakes).
+struct MicroNutrient {
+    let id: String, name: String, unit: String, goal: Double, usda: Int
+    static let all: [MicroNutrient] = [
+        .init(id: "vitA", name: "Vitamin A", unit: "µg", goal: 900, usda: 320),
+        .init(id: "vitC", name: "Vitamin C", unit: "mg", goal: 90, usda: 401),
+        .init(id: "vitD", name: "Vitamin D", unit: "µg", goal: 15, usda: 328),
+        .init(id: "vitE", name: "Vitamin E", unit: "mg", goal: 15, usda: 323),
+        .init(id: "vitK", name: "Vitamin K", unit: "µg", goal: 120, usda: 430),
+        .init(id: "b1", name: "Thiamin (B1)", unit: "mg", goal: 1.2, usda: 404),
+        .init(id: "b2", name: "Riboflavin (B2)", unit: "mg", goal: 1.3, usda: 405),
+        .init(id: "b3", name: "Niacin (B3)", unit: "mg", goal: 16, usda: 406),
+        .init(id: "b6", name: "Vitamin B6", unit: "mg", goal: 1.3, usda: 415),
+        .init(id: "folate", name: "Folate", unit: "µg", goal: 400, usda: 435),
+        .init(id: "b12", name: "Vitamin B12", unit: "µg", goal: 2.4, usda: 418),
+        .init(id: "choline", name: "Choline", unit: "mg", goal: 550, usda: 421),
+        .init(id: "calcium", name: "Calcium", unit: "mg", goal: 1000, usda: 301),
+        .init(id: "potassium", name: "Potassium", unit: "mg", goal: 3400, usda: 306),
+        .init(id: "phosphorus", name: "Phosphorus", unit: "mg", goal: 700, usda: 305),
+        .init(id: "selenium", name: "Selenium", unit: "µg", goal: 55, usda: 317),
+        .init(id: "copper", name: "Copper", unit: "mg", goal: 0.9, usda: 312),
+        .init(id: "manganese", name: "Manganese", unit: "mg", goal: 2.3, usda: 315),
+        .init(id: "omega3", name: "Omega-3 (EPA+DHA)", unit: "g", goal: 0.5, usda: 0),
+        .init(id: "ala", name: "Omega-3 (ALA)", unit: "g", goal: 1.6, usda: 851),
+        .init(id: "satFat", name: "Saturated fat", unit: "g", goal: 20, usda: 606),
+        .init(id: "cholesterol", name: "Cholesterol", unit: "mg", goal: 300, usda: 601),
+    ]
 }

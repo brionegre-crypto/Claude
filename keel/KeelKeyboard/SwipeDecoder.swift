@@ -6,7 +6,28 @@ import UIKit
 /// last keys, so the word list (most common first, built from the system dictionary) only needs to rank words
 /// against others that start the same way.
 final class SwipeDecoder {
-    static let shared = SwipeDecoder()
+    static let shared = SwipeDecoder()          // English
+
+    /// One decoder per language (Spanish, French, German, Portuguese, Italian), loaded the first time you slide in it.
+    private static var byLanguage: [String: SwipeDecoder] = [:]
+    private static let languageLock = NSLock()
+    static func forLanguage(_ code: String) -> SwipeDecoder {
+        let l = String(code.prefix(2))
+        guard ["es", "fr", "de", "pt", "it"].contains(l) else { return shared }
+        languageLock.lock(); defer { languageLock.unlock() }
+        if let d = byLanguage[l] { return d }
+        let d = SwipeDecoder(resource: "words-\(l)")
+        byLanguage[l] = d
+        return d
+    }
+
+    private let resource: String
+    init(resource: String = "words-en") { self.resource = resource }
+
+    /// "é" and "ñ" have no keys of their own: a slide over e and n finds them.
+    private static func folded(_ w: String) -> String {
+        w.lowercased().folding(options: .diacriticInsensitive, locale: nil).replacingOccurrences(of: "ß", with: "ss")
+    }
 
     private var byFirst: [Character: [(word: String, rank: Int)]] = [:]
     private var loaded = false
@@ -17,7 +38,7 @@ final class SwipeDecoder {
 
     private func load() {
         guard !loaded else { return }
-        guard let url = Bundle(for: SwipeDecoder.self).url(forResource: "words-en", withExtension: "txt"),
+        guard let url = Bundle(for: SwipeDecoder.self).url(forResource: resource, withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { loaded = true; return }
         use(text)
     }
@@ -28,7 +49,7 @@ final class SwipeDecoder {
         byFirst = [:]
         for (rank, line) in text.split(separator: "\n").enumerated() {
             let w = String(line)
-            guard let f = w.lowercased().first, w.count >= 1 else { continue }
+            guard let f = Self.folded(w).first, w.count >= 1 else { continue }
             byFirst[f, default: []].append((w, rank))
         }
     }
@@ -44,7 +65,7 @@ final class SwipeDecoder {
         var scored: [(String, Double)] = []
         for s in starts {
             for (word, rank) in byFirst[s] ?? [] {
-                let lw = word.lowercased().filter(\.isLetter)
+                let lw = Self.folded(word).filter(\.isLetter)
                 guard lw.count >= 2, let last = lw.last, ends.contains(last) else { continue }
                 // Consecutive repeated letters are one key ("hello" → h e l o).
                 var keys: [CGPoint] = []

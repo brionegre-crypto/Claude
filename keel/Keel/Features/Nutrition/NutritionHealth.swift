@@ -123,6 +123,8 @@ extension NutritionFacts {
         return NutritionFacts(calories: s(a.calories, b.calories), protein: s(a.protein, b.protein), carbs: s(a.carbs, b.carbs),
                               fat: s(a.fat, b.fat), fiber: s(a.fiber, b.fiber), sugar: s(a.sugar, b.sugar), addedSugar: s(a.addedSugar, b.addedSugar),
                               sodiumMg: s(a.sodiumMg, b.sodiumMg), caffeineMg: s(a.caffeineMg, b.caffeineMg), magnesiumMg: s(a.magnesiumMg, b.magnesiumMg),
-                              zincMg: s(a.zincMg, b.zincMg), ironMg: s(a.ironMg, b.ironMg), servingLabel: "total")
+                              zincMg: s(a.zincMg, b.zincMg), ironMg: s(a.ironMg, b.ironMg),
+                              micros: (a.micros == nil && b.micros == nil) ? nil : (a.micros ?? [:]).merging(b.micros ?? [:], uniquingKeysWith: +),
+                              servingLabel: "total")
     }
 }

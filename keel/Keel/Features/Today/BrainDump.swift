@@ -140,17 +140,51 @@ struct BrainDumpView: View {
 
     private var dumpStep: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text("Everything in your head, in any order. Ramble, it's fine. Tap the 🎙 on the keyboard to talk.")
-                .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft)
+            HStack(alignment: .top) {
+                Text("Everything in your head, in any order. Ramble, it's fine: tap the mic and talk.")
+                    .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft)
+                Spacer()
+                KeelMicButton(text: $text, context: .task, separator: ". ", size: 22)
+            }
             TextEditor(text: $text)
                 .focused($focused)
                 .scrollContentBackground(.hidden)
                 .padding(DS.Space.s)
                 .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
+            // Live: each thing you mention shows up as a task with its date while you're still talking.
+            let live = Self.liveTasks(text)
+            if !live.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("As you talk · \(live.count) \(live.count == 1 ? "task" : "tasks")").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.accent)
+                    ForEach(Array(live.suffix(6).enumerated()), id: \.offset) { _, t in
+                        HStack(spacing: 8) {
+                            Image(systemName: "circle").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                            Text(t.title).font(DS.Font.caption).lineLimit(1)
+                            Spacer()
+                            if let d = t.dueDate {
+                                Text(QuickAdd.hasTime(d) ? d.formatted(.dateTime.weekday(.abbreviated).hour().minute()) : d.formatted(.dateTime.weekday(.abbreviated).month().day()))
+                                    .font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.accent)
+                            }
+                        }
+                    }
+                }
+                .padding(DS.Space.s)
+                .background(DS.Palette.accent.opacity(0.06), in: .rect(cornerRadius: DS.Radius.chip))
+                .animation(.easeOut(duration: 0.2), value: live.count)
+            }
             if sorting { ProgressView("Sorting tasks, events, notes and worries…").frame(maxWidth: .infinity) }
         }
         .padding()
         .onAppear { focused = true }
+    }
+
+    /// Splits a ramble into the things you mentioned ("call the bank tomorrow at 10, and also email Sam") and reads
+    /// each one's date, instantly, on the iPhone. "Sort it" then does the full sorting into tasks, events and notes.
+    static func liveTasks(_ text: String) -> [QuickAddResult] {
+        var t = " " + text + " "
+        for sep in [" and then ", " and also ", " also ", " then ", " plus "] { t = t.replacingOccurrences(of: sep, with: ". ", options: .caseInsensitive) }
+        let parts = t.components(separatedBy: CharacterSet(charactersIn: ".!?;\n")).map { $0.trimmingCharacters(in: .whitespaces) }
+        return parts.filter { $0.split(separator: " ").count >= 2 }.map { QuickAdd.parse($0) }.filter { !$0.title.isEmpty }
     }
 
     private var reviewStep: some View {
