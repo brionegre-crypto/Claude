@@ -440,6 +440,7 @@ private struct RouterSheets: ViewModifier {
             .modifier(MoreRouterSheets(router: router))
             .fullScreenCover(isPresented: $router.showVoiceSession) { NavigationStack { VoiceSessionView() } }
             .sheet(isPresented: $router.showQuickReplies) { NavigationStack { QuickRepliesView() } }
+            .sheet(isPresented: $router.showCaptain) { NavigationStack { AssistantView(fromWheel: true) } }
             .fullScreenCover(item: Binding(get: { router.pauseApp.map { PauseItem(app: $0) } }, set: { router.pauseApp = $0?.app })) { p in PauseView(app: p.app) }
     }
 }

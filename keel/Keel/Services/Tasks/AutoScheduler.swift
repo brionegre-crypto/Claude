@@ -38,6 +38,7 @@ enum AutoScheduler {
                 let end = cursor.addingTimeInterval(Double(minutes * 60))
                 if end <= slot.end {
                     try? CalendarService.shared.timeBlock(task, start: cursor, minutes: minutes)
+                    ScheduledBlocks.focusBlock(id: task.id, start: cursor, minutes: minutes)   // block apps then (if on)
                     task.dueDate = cursor
                     task.updatedAt = Date()
                     cursor = end.addingTimeInterval(10 * 60)        // 10-minute buffer between blocks

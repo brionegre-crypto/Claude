@@ -129,6 +129,12 @@ struct FocusView: View {
                     }
                 }
             }
+            if level == .locked {
+                Toggle(isOn: Binding(get: { UserDefaults.standard.bool(forKey: "focus.commit") }, set: { UserDefaults.standard.set($0, forKey: "focus.commit") })) {
+                    Label("Commit: no ending early", systemImage: "lock.fill")
+                }
+                .font(DS.Font.caption)
+            }
             NavigationLink { ScheduledBlocksView() } label: {
                 Label("Scheduled blocks: apps blocked at set times, every week", systemImage: "calendar.badge.clock").font(DS.Font.caption)
             }
@@ -161,6 +167,10 @@ struct FocusView: View {
             ParkingLotField()
             if left == 0 {
                 Button("I'm done — log it") { finish(early: false) }.buttonStyle(.borderedProminent).tint(DS.Palette.calm)
+            } else if shutdown.level == .locked && UserDefaults.standard.bool(forKey: "focus.commit") {
+                // Commit mode (like Opal's Deep Focus): no way to end early from Keel.
+                Label("Committed until \((shutdown.endsAt ?? Date()).formatted(date: .omitted, time: .shortened)). You've got this.", systemImage: "lock.fill")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             } else if shutdown.level == .locked {
                 Button(coolDownLeft > 0 ? "Breathe… \(coolDownLeft)s" : (confirmQuit ? "End anyway" : "End early")) {
                     if confirmQuit && coolDownLeft == 0 { finish(early: true) } else if !confirmQuit { confirmQuit = true; coolDownLeft = 60 }

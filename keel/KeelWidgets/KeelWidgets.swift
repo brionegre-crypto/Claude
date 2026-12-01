@@ -30,6 +30,7 @@ struct KeelWidgetBundle: WidgetBundle {
         FocusControl()
         StartNowControl()
         VoiceNoteControl()
+        CaptainControl()
         #endif
     }
 }
@@ -411,6 +412,17 @@ struct VoiceNoteControl: ControlWidget {
         }
         .displayName("Keel Voice Note")
         .description("Talk and it becomes a tidy note.")
+    }
+}
+
+/// The Captain from anywhere: Control Center, the Lock Screen, or the Action button.
+struct CaptainControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "KeelCaptain") {
+            ControlWidgetButton(action: OpenURLIntent(URL(string: "com.keel.app://captain")!)) { Label("The Captain", systemImage: "steeringwheel") }
+        }
+        .displayName("Ask the Captain")
+        .description("Your plan, your next step, or anything on your mind, from anywhere.")
     }
 }
 

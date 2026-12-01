@@ -330,12 +330,13 @@ struct RoutinePlayer: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Stop") { cancelStepEnd(); dismiss() } } }
         }
         .onAppear {
+            ScheduledBlocks.routine(running: true)           // block your chosen apps while the routine runs (if on)
             steps = routine.steps
             stepStarted = Date()
             scheduleStepEnd()
             UIApplication.shared.isIdleTimerDisabled = true      // keep the screen on while you follow along
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; cancelStepEnd() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; cancelStepEnd(); ScheduledBlocks.routine(running: false) }
         .onReceive(tick) { t in
             now = t
             if current != nil, left == 0, !buzzed { buzzed = true; Haptics.milestone() }

@@ -1,6 +1,7 @@
 import SwiftUI
 #if !targetEnvironment(macCatalyst)
 import DeviceActivity
+import ManagedSettings
 import FamilyControls
 #endif
 
@@ -40,11 +41,54 @@ enum ScheduledBlocks {
         #endif
     }
 
+    // Automatic blocks: while a routine plays, and during the focus time blocks Keel puts on your calendar.
+    static var duringRoutines: Bool {
+        get { group?.bool(forKey: "focus.block.routines") ?? false }
+        set { group?.set(newValue, forKey: "focus.block.routines") }
+    }
+    static var duringFocusBlocks: Bool {
+        get { group?.bool(forKey: "focus.block.timeblocks") ?? false }
+        set { group?.set(newValue, forKey: "focus.block.timeblocks") }
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    private static let routineStore = ManagedSettingsStore(named: .init("keel.routine"))
+    #endif
+
+    /// A routine started or finished: block or unblock your chosen apps (Keel is open, so no helper needed).
+    @MainActor static func routine(running: Bool) {
+        #if !targetEnvironment(macCatalyst)
+        guard duringRoutines, ShutdownManager.shared.isAuthorized else { return }
+        if running {
+            let sel = ShutdownManager.shared.selection
+            routineStore.shield.applications = sel.applicationTokens.isEmpty ? nil : sel.applicationTokens
+            routineStore.shield.applicationCategories = sel.categoryTokens.isEmpty ? nil : .specific(sel.categoryTokens)
+            routineStore.shield.webDomains = sel.webDomainTokens.isEmpty ? nil : sel.webDomainTokens
+        } else {
+            routineStore.clearAllSettings()
+        }
+        #endif
+    }
+
+    /// A focus time block was put on your calendar: the helper blocks your apps for exactly that window.
+    @MainActor static func focusBlock(id: UUID, start: Date, minutes: Int) {
+        #if !targetEnvironment(macCatalyst)
+        guard duringFocusBlocks, available, start > Date() else { return }
+        shareSelection()
+        let cal = Calendar.current
+        let end = start.addingTimeInterval(Double(minutes * 60))
+        let comps: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
+        let sched = DeviceActivitySchedule(intervalStart: cal.dateComponents(comps, from: start), intervalEnd: cal.dateComponents(comps, from: end), repeats: false)
+        try? DeviceActivityCenter().startMonitoring(DeviceActivityName("keel.block.\(id.uuidString)"), during: sched)
+        #endif
+    }
+
     /// One repeating window per weekday per schedule.
     static func apply(_ schedules: [BlockSchedule]) {
         #if !targetEnvironment(macCatalyst)
         let center = DeviceActivityCenter()
-        center.stopMonitoring()
+        // Only the weekly schedules are replaced here; one-off focus-block windows keep running.
+        center.stopMonitoring(center.activities.filter { !$0.rawValue.hasPrefix("keel.block.") })
         for s in schedules where s.on && s.end > s.start {
             for day in s.weekdays {
                 let name = DeviceActivityName("keel.\(s.id.uuidString).\(day)")
@@ -93,6 +137,10 @@ struct ScheduledBlocksView: View {
                     }
                 }
                 .onDelete { schedules.remove(atOffsets: $0) }
+                Section {
+                    Toggle("Also block while a routine is running", isOn: Binding(get: { ScheduledBlocks.duringRoutines }, set: { ScheduledBlocks.duringRoutines = $0 }))
+                    Toggle("Also block during my focus blocks on the calendar", isOn: Binding(get: { ScheduledBlocks.duringFocusBlocks }, set: { ScheduledBlocks.duringFocusBlocks = $0 }))
+                } footer: { Text("Focus blocks are the time blocks Keel puts on your calendar when it plans your day.") }
                 Section {
                     Button("Add a schedule", systemImage: "plus.circle.fill") { schedules.append(BlockSchedule(name: "Evenings", start: 20 * 60, end: 22 * 60, weekdays: Set(1...7))) }
                 }

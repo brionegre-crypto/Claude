@@ -103,6 +103,9 @@ struct NoteEditor: View {
                 Text("Small").tag("small"); Text("Default").tag("default"); Text("Large").tag("large")
             }
             .pickerStyle(.menu)
+            Toggle(isOn: Binding(get: { style.rich }, set: { v in set { $0.rich = v } })) {
+                Label("Rich text editing (beta)", systemImage: "bold.italic.underline")
+            }
             Menu("Background", systemImage: "paintpalette") {
                 Button("None") { set { $0.bg = nil } }
                 ForEach(BlockColor.allCases, id: \.self) { c in Button(c.rawValue.capitalized) { set { $0.bg = c.rawValue } } }
@@ -671,15 +674,25 @@ struct NoteEditor: View {
         let blk = b.wrappedValue
         if editing == blk.id {
             VStack(alignment: .leading, spacing: 4) {
-                BlockTextField(placeholder: placeholder(blk.kind), font: font, committed: blk.text, id: blk.id,
-                               focus: $focused, buffer: buffer) { new in
-                    let old = b.wrappedValue.text
-                    b.wrappedValue.text = new
-                    handleTyping(b, old: old, new: new)
+                if PageStyle(note.pageStyle).rich && blk.kind != .code {
+                    // Rich text (beta): formatting shows as you type, in the line itself.
+                    RichBlockEditor(committed: blk.text, font: font, id: blk.id, focus: $focused) { new in
+                        let old = b.wrappedValue.text
+                        b.wrappedValue.text = new
+                        handleTyping(b, old: old, new: new)
+                    }
+                    .lineSpacing(Custom.notesSpacing)
+                } else {
+                    BlockTextField(placeholder: placeholder(blk.kind), font: font, committed: blk.text, id: blk.id,
+                                   focus: $focused, buffer: buffer) { new in
+                        let old = b.wrappedValue.text
+                        b.wrappedValue.text = new
+                        handleTyping(b, old: old, new: new)
+                    }
+                    .lineSpacing(Custom.notesSpacing)
                 }
-                .lineSpacing(Custom.notesSpacing)
                 // Formatting shows live under the line you're editing (bold, italic, underline, colours…).
-                if Self.hasFormatting(blk.text) {
+                if !PageStyle(note.pageStyle).rich && Self.hasFormatting(blk.text) {
                     Text(RichText.render(blk.text)).font(font).lineSpacing(Custom.notesSpacing)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)

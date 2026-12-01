@@ -164,6 +164,19 @@ enum DemoData {
             e.toLine = acct.address
             ctx.insert(e)
         }
+        // -KeelDemoBigInbox YES: 1,500 more emails, to measure Inbox speed with a real-sized mailbox.
+        if UserDefaults.standard.bool(forKey: "KeelDemoBigInbox") {
+            for i in 0..<1_500 {
+                let m = mail[i % mail.count]
+                let e = EmailMessage(accountId: acct.id, providerMessageId: "big-\(i)", threadId: "big-t\(i / 3)", from: m.1, fromName: m.0,
+                                     subject: m.2 + " #\(i)", snippet: m.3, bodyPlain: m.3, receivedAt: Date().addingTimeInterval(Double(-(i + 20)) * 1800), isRead: i % 4 != 0)
+                e.category = m.4
+                e.priorityScore = Double(i % 10) / 10
+                e.triagedAt = Date()
+                e.toLine = acct.address
+                ctx.insert(e)
+            }
+        }
         try? ctx.save()
     }
 

@@ -250,6 +250,8 @@ struct MailLayoutSettings: View {
                 Stepper("Preview: \(lines == 0 ? "none" : "\(lines) line\(lines == 1 ? "" : "s")")", value: $lines, in: 0...3)
                 Toggle("Sender pictures", isOn: $avatars)
                 Toggle("Show AI summary instead of the first lines", isOn: $summary)
+                Toggle("After archiving, open the next email", isOn: Binding(get: { UserDefaults.standard.object(forKey: "mail.autoAdvance") as? Bool ?? true },
+                                                                           set: { UserDefaults.standard.set($0, forKey: "mail.autoAdvance") }))
             } header: { Text("Email list") }
             Section("Preview") {
                 SampleMailRow(layout: MailLayout(density: MailLayout.Density(rawValue: density) ?? .compact, previewLines: lines, avatars: avatars, aiSummary: summary))

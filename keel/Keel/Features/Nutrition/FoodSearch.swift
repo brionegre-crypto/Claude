@@ -216,10 +216,13 @@ enum FoodWebSearch {
         var req = URLRequest(url: url)
         req.setValue("Keel/1.0 (iOS food search)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 10
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let products = obj["products"] as? [[String: Any]] else { return [] }
-        let foods = products.compactMap(food(from:))
+        // USDA's verified lab data (plain foods) alongside the open database's branded products.
+        async let verified = FoodUSDA.search(q)
+        var foods: [CatalogFood] = []
+        if let (data, _) = try? await URLSession.shared.data(for: req),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let products = obj["products"] as? [[String: Any]] { foods = products.compactMap(food(from:)) }
+        foods = await verified + foods
         cache[q] = foods
         return foods
     }
@@ -957,8 +960,18 @@ struct MealScanView: View {
                             FoodThumb(food: d.food, size: 40)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(d.food.name).lineLimit(1)
-                                Text("\(d.servings.formatted()) × \(d.food.serving) · \(Int(((d.food.facts.calories ?? 0) * d.servings).rounded())) kcal")
-                                    .font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                                // Photo estimates aren't exact: show how sure Keel is, and a range rather than a false precise number.
+                                let kcal = (d.food.facts.calories ?? 0) * d.servings
+                                let spread = d.confidence >= 0.8 ? 0.1 : d.confidence >= 0.55 ? 0.2 : 0.3
+                                HStack(spacing: 6) {
+                                    Text("\(d.servings.formatted()) × \(d.food.serving) · \(Int((kcal * (1 - spread)).rounded()))–\(Int((kcal * (1 + spread)).rounded())) kcal")
+                                        .font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                                    Text(d.confidence >= 0.8 ? "Sure" : d.confidence >= 0.55 ? "Likely" : "Check this")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(d.confidence >= 0.8 ? Color.green : d.confidence >= 0.55 ? Color.orange : Color.red)
+                                        .padding(.horizontal, 6).padding(.vertical, 1)
+                                        .background((d.confidence >= 0.8 ? Color.green : d.confidence >= 0.55 ? Color.orange : Color.red).opacity(0.12), in: Capsule())
+                                }
                                 MacroLine(facts: d.food.facts.scaled(d.servings))
                             }
                             Spacer()
@@ -1100,5 +1113,52 @@ struct CameraCapture: UIViewControllerRepresentable {
             onDone(info[.originalImage] as? UIImage)
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onDone(nil) }
+    }
+}
+
+
+/// USDA FoodData Central: lab-measured nutrition for plain foods (eggs, rice, chicken breast…), the data
+/// Cronometer is known for. Free, public; the shared demo key allows a few searches an hour, so answers are kept.
+enum FoodUSDA {
+    nonisolated(unsafe) private static var cache: [String: [CatalogFood]] = [:]
+    static var key: String { UserDefaults.standard.string(forKey: "food.usda.key").flatMap { $0.isEmpty ? nil : $0 } ?? "DEMO_KEY" }
+
+    static func search(_ q: String) async -> [CatalogFood] {
+        if let c = cache[q] { return c }
+        var comps = URLComponents(string: "https://api.nal.usda.gov/fdc/v1/foods/search")!
+        comps.queryItems = [URLQueryItem(name: "query", value: q), URLQueryItem(name: "dataType", value: "Foundation,SR Legacy"),
+                            URLQueryItem(name: "pageSize", value: "6"), URLQueryItem(name: "api_key", value: key)]
+        guard let url = comps.url else { return [] }
+        var req = URLRequest(url: url); req.timeoutInterval = 8
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let foods = obj["foods"] as? [[String: Any]] else { return [] }
+        let out = foods.compactMap(food(from:))
+        cache[q] = out
+        return out
+    }
+
+    /// USDA values are per 100 g; Keel shows them per 100 g serving.
+    private static func food(from f: [String: Any]) -> CatalogFood? {
+        guard let name = f["description"] as? String, let id = f["fdcId"] else { return nil }
+        var n: [Int: Double] = [:]
+        for x in (f["foodNutrients"] as? [[String: Any]]) ?? [] {
+            if let num = x["nutrientNumber"] as? String, let i = Int(num), let v = x["value"] as? Double { n[i] = v }
+            else if let i = x["nutrientId"] as? Int, let v = x["value"] as? Double { n[i] = v }
+        }
+        // USDA nutrient numbers (energy, protein, carbs, fat, fiber, sugars, sodium, caffeine, magnesium, zinc, iron).
+        func v(_ num: Int, _ id: Int) -> Double? { n[num] ?? n[id] }
+        var facts = NutritionFacts()
+        facts.calories = v(208, 1008); facts.protein = v(203, 1003); facts.carbs = v(205, 1005); facts.fat = v(204, 1004)
+        facts.fiber = v(291, 1079); facts.sugar = v(269, 2000); facts.sodiumMg = v(307, 1093); facts.caffeineMg = v(262, 1057)
+        facts.magnesiumMg = v(304, 1090); facts.zincMg = v(309, 1095); facts.ironMg = v(303, 1089)
+        facts.servingLabel = "per 100 g"
+        guard facts.calories != nil else { return nil }
+        let pretty = name.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
+        var food = CatalogFood(id: "usda:\(id)", emoji: FoodCatalog.emoji(for: pretty), name: pretty.prefix(1).uppercased() + pretty.dropFirst(),
+                               serving: "100 g", grams: 100, facts: facts)
+        food.brand = "USDA verified"
+        food.source = .web
+        return food
     }
 }

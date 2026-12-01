@@ -153,17 +153,6 @@ struct HomeView: View {
 
     /// The same top bar the classic Today has: overwhelmed, brain dump, search, edit Home, settings.
     @ToolbarContentBuilder private var homeToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button { showSOS = true } label: { Image(systemName: "lifepreserver") }.accessibilityLabel("I'm overwhelmed")
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            Button { showBrainDump = true } label: { Image(systemName: "brain.head.profile") }.accessibilityLabel("Brain dump")
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            // Keel Voice, one tap from Today: say a task, event, note, meal or reminder. (On the left: a fifth button
-            // on the right pushed Settings into an overflow menu.)
-            Button { Haptics.capture(); showVoice = true } label: { Image(systemName: "mic.fill") }.accessibilityLabel("Speak to Keel")
-        }
         ToolbarItem(placement: .topBarTrailing) {
             NavigationLink { LazyView(SearchView()) } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search everything")
         }

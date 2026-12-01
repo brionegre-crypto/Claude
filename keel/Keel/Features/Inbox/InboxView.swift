@@ -191,6 +191,8 @@ struct InboxView: View {
         var tabCounts: [InboxTab: Int]?
         var more = false
         func reset() { scores = nil; threads = nil; mailbox = nil; visible = nil; tabCounts = nil; more = false }
+        private var key = ""
+        func resetIfChanged(_ k: String) { if k != key { key = k; reset() } }
     }
     private let memo = Memo()
 
@@ -228,8 +230,16 @@ struct InboxView: View {
         mailbox == .inbox && search.isEmpty ? mailboxEmails.filter(\.isPinned) : []
     }
 
+    /// What the cached lists depend on. Inbox used to clear its caches on every redraw, so with a big mailbox each
+    /// redraw while scrolling re-filtered and re-counted 1,000 emails; now they're only rebuilt when this changes.
+    private var memoKey: String {
+        var unread = 0, archived = 0, pinned = 0, flagged = 0
+        for e in allEmails { if !e.isRead { unread += 1 }; if e.isArchived { archived += 1 }; if e.isPinned { pinned += 1 }; if e.isStarred { flagged += 1 } }
+        return "\(allEmails.count)|\(allEmails.first?.id ?? "")|\(unread)|\(archived)|\(pinned)|\(flagged)|\(mailbox)|\(tabRaw)|\(search)|\(senderScores.count)|\(rules.count)|\(threaded)|\(calm)|\(shownLimit)"
+    }
+
     var body: some View {
-        let _ = memo.reset()
+        let _ = memo.resetIfChanged(memoKey)
         SplitOrStack(placeholder: "Select an email", icon: "envelope.open") {
             Group {
                 if mailbox == .awaiting {
@@ -712,7 +722,7 @@ struct InboxView: View {
     private func row(_ e: EmailMessage) -> some View {
         let count = threaded && mailbox != .sent ? threadCount(e) : 1
         NavigationLink {
-            LazyView(count > 1 ? AnyView(ThreadView(messages: conversation(e))) : AnyView(EmailDetailView(email: e)))
+            LazyView(count > 1 ? AnyView(ThreadView(messages: conversation(e))) : AnyView(EmailPager(start: e, list: { visible })))
         } label: { EmailRow(email: e, count: count, unreadInThread: count > 1 && conversation(e).contains { !$0.isRead }, score: scoreMap[e.from.lowercased()]) }
             .swipeActions(edge: .trailing) {
                 ForEach(MailSwipe.actions(trailingRaw).filter { mailbox != .sent || $0 == "task" }, id: \.self) { swipeButton($0, e) }
@@ -1418,10 +1428,14 @@ struct EmailDetailView: View {
         Task { try? await provider?.setStarred(email.providerMessageId, starred: s) }
     }
 
+    @Environment(\.advanceAfterArchive) private var advanceAfterArchive
+
     private func archive() {
         email.isArchived = true
         Haptics.success()
         Task { try? await provider?.archive(email.providerMessageId) }
+        // Superhuman-style: the next email opens in its place, so you keep going without bouncing to the list.
+        if UserDefaults.standard.object(forKey: "mail.autoAdvance") as? Bool ?? true, advanceAfterArchive?(email) == true { return }
         dismiss()
     }
 
@@ -1439,5 +1453,36 @@ struct EmailDetailView: View {
         ctx.insert(t)
         try? CalendarService.shared.push(t)
         Haptics.success()
+    }
+}
+
+
+/// "After archiving, open the next email": the detail screen swaps to the next email in your list.
+private struct AdvanceAfterArchiveKey: EnvironmentKey { static let defaultValue: ((EmailMessage) -> Bool)? = nil }
+extension EnvironmentValues {
+    var advanceAfterArchive: ((EmailMessage) -> Bool)? {
+        get { self[AdvanceAfterArchiveKey.self] }
+        set { self[AdvanceAfterArchiveKey.self] = newValue }
+    }
+}
+
+/// Shows one email, and moves to the next one in the list when you archive it.
+struct EmailPager: View {
+    let start: EmailMessage
+    let list: () -> [EmailMessage]
+    @State private var current: EmailMessage?
+
+    var body: some View {
+        let e = current ?? start
+        EmailDetailView(email: e)
+            .id(e.id)
+            .transition(.push(from: .trailing))
+            .environment(\.advanceAfterArchive) { archived in
+                let all = list()
+                guard let i = all.firstIndex(where: { $0.id == archived.id }) else { return false }
+                guard let next = all[(i + 1)...].first(where: { !$0.isArchived }) ?? all[..<i].last(where: { !$0.isArchived }) else { return false }
+                withAnimation(.easeOut(duration: 0.2)) { current = next }
+                return true
+            }
     }
 }

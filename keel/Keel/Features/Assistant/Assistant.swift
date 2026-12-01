@@ -326,8 +326,33 @@ final class KeelAssistant {
     }
 
     /// One question in, one answer out (used by the chat screen and by Siri).
+    /// Planning, strategy and "help me think" questions: Claude (when you've connected it) reasons better than the
+    /// small on-device model, so those go to Claude with your day as context. Quick actions stay on the iPhone.
+    private func isHard(_ q: String) -> Bool {
+        let l = q.lowercased()
+        return q.count > 160 || ["plan ", "plan my", "should i", "help me think", "strategy", "prioritize", "priorit", "why ", "how do i", "compare", "decide", "week"].contains { l.contains($0) }
+    }
+
+    private func cloudAnswer(_ question: String) async -> String? {
+        guard AIRouter.shared.cloudEnabled else { return nil }
+        let today = (try? await AgendaTool().call(arguments: .init(dayOffset: 0))) ?? ""
+        let tomorrow = (try? await AgendaTool().call(arguments: .init(dayOffset: 1))) ?? ""
+        let now = Date().formatted(.dateTime.weekday(.wide).month().day().hour().minute())
+        let prompt = """
+        \(Captain.persona)
+        It is \(now). You can't take actions in this reply; suggest exactly what to do, and say "tap the wheel and ask me to add it" for anything to add.
+        \(KeelMemory.shared.context)
+        TODAY: \(today)
+        TOMORROW: \(tomorrow)
+        QUESTION: \(question)
+        """
+        return try? await AIRouter.shared.cloud.answer(prompt)
+    }
+
     func ask(_ question: String) async -> String {
+        if isHard(question), let a = await cloudAnswer(question) { return a }
         guard isAvailable else {
+            if let a = await cloudAnswer(question) { return a }
             return "The Captain needs Apple Intelligence. Turn it on in Settings → Apple Intelligence & Siri (iPhone 15 Pro or newer)."
         }
         if session == nil { session = makeSession() }
@@ -362,6 +387,9 @@ struct AssistantView: View {
     @State private var showLog = false
     @State private var showSpeak = false
     @State private var showDump = false
+    @State private var showSOS = false
+    @State private var showPlan = false
+    @State private var showShutdown = false
     @State private var assistant = KeelAssistant.shared
     @State private var input = ""
     @FocusState private var focused: Bool
@@ -406,6 +434,9 @@ struct AssistantView: View {
         .sheet(isPresented: $showLog) { UniversalCaptureSheet() }
         .sheet(isPresented: $showSpeak) { VoiceNoteView() }
         .sheet(isPresented: $showDump) { BrainDumpView() }
+        .sheet(isPresented: $showPlan) { PlanRitualView() }
+        .sheet(isPresented: $showShutdown) { ShutdownRitualView() }
+        .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
         .toolbar { if fromWheel { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismissView() } } } }
         .toolbar {
             if !assistant.messages.isEmpty {
@@ -432,6 +463,17 @@ struct AssistantView: View {
                         .font(DS.Font.caption).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
+                // The guided rituals, by time of day: a 3-minute plan in the morning, the shutdown in the evening.
+                let hour = Calendar.current.component(.hour, from: Date())
+                HStack(spacing: 10) {
+                    if hour < 14 {
+                        Button { showPlan = true } label: { Label("Plan my day (3 min)", systemImage: "list.bullet.clipboard").frame(maxWidth: .infinity) }
+                    } else {
+                        Button { showShutdown = true } label: { Label("Shut down the day", systemImage: "moon.stars").frame(maxWidth: .infinity) }
+                    }
+                    Button { showSOS = true } label: { Label("I'm overwhelmed", systemImage: "lifepreserver").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.bordered).font(DS.Font.caption.weight(.semibold))
             }
             Text(assistant.isAvailable
                  ? "Runs on Apple Intelligence, on this iPhone. It can check your day, add and complete tasks, create events, find emails and start focus."

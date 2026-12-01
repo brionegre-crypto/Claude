@@ -175,16 +175,17 @@ struct PageStyle: Equatable {
     var font = "default"        // default | serif | mono | rounded
     var size = "default"        // small | default | large
     var bg: String?             // a BlockColor name
+    var rich = false            // rich text editing (beta): formatting shows as you type
 
     init(_ raw: String?) {
         for pair in (raw ?? "").split(separator: ";") {
             let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
             guard kv.count == 2 else { continue }
-            switch kv[0] { case "font": font = kv[1]; case "size": size = kv[1]; case "bg": bg = kv[1]; default: break }
+            switch kv[0] { case "font": font = kv[1]; case "size": size = kv[1]; case "bg": bg = kv[1]; case "rich": rich = kv[1] == "1"; default: break }
         }
     }
     var raw: String? {
-        let parts = [font != "default" ? "font=\(font)" : nil, size != "default" ? "size=\(size)" : nil, bg.map { "bg=\($0)" }].compactMap { $0 }
+        let parts = [font != "default" ? "font=\(font)" : nil, size != "default" ? "size=\(size)" : nil, bg.map { "bg=\($0)" }, rich ? "rich=1" : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ";")
     }
     var design: Font.Design {

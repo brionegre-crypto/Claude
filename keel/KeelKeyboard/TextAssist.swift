@@ -1,4 +1,5 @@
 import UIKit
+import NaturalLanguage
 
 /// The writing help Apple's keyboard gives: suggestions for the word you're typing, autocorrect when you finish a
 /// word (Delete straight after puts back what you typed), a period on double space, capitals at the start of a
@@ -7,7 +8,36 @@ import UIKit
 final class TextAssist {
     weak var proxy: UITextDocumentProxy?
     private let checker = UITextChecker()
-    private var language: String { (Locale.preferredLanguages.first ?? "en_US").replacingOccurrences(of: "-", with: "_") }
+    /// The language you're typing in right now: one of your iPhone's languages, recognised from the sentence you're
+    /// writing (so suggestions and autocorrect follow you between, say, English and Spanish without switching).
+    private var detected: String?
+    private var language: String { detected ?? Self.myLanguages.first ?? "en_US" }
+
+    /// Your iPhone's languages that spell-checking supports (e.g. en_US, es_ES).
+    static let myLanguages: [String] = {
+        let available = Set(UITextChecker.availableLanguages)
+        var out: [String] = []
+        for p in Locale.preferredLanguages {
+            let code = p.replacingOccurrences(of: "-", with: "_")
+            if available.contains(code) { out.append(code); continue }
+            let base = String(code.prefix(2))
+            if let match = UITextChecker.availableLanguages.first(where: { $0.hasPrefix(base) }) { out.append(match) }
+        }
+        return out.isEmpty ? ["en_US"] : out
+    }()
+
+    /// Re-checks the language from the last sentence or so (only matters when you have more than one language).
+    private func updateLanguage() {
+        guard Self.myLanguages.count > 1 else { return }
+        let recent = String(before.suffix(120))
+        guard recent.split(separator: " ").count >= 3 else { return }
+        let r = NLLanguageRecognizer()
+        r.languageHints = Dictionary(uniqueKeysWithValues: Self.myLanguages.map { (NLLanguage(String($0.prefix(2))), 1.0 / Double(Self.myLanguages.count)) })
+        r.processString(recent)
+        guard let (lang, p) = r.languageHypotheses(withMaximum: 1).first, p > 0.6 else { return }
+        detected = Self.myLanguages.first { $0.hasPrefix(lang.rawValue) } ?? detected
+    }
+    private var isEnglish: Bool { language.hasPrefix("en") }
 
     /// The correction just made, so Delete right after can undo it.
     private var lastCorrection: (typed: String, corrected: String)?
@@ -76,6 +106,7 @@ final class TextAssist {
             return
         }
         lastSpaceAt = Date()
+        updateLanguage()
         autocorrect()
         learnLastPair()
         proxy?.insertText(" ")
@@ -160,6 +191,11 @@ final class TextAssist {
         guard !w.isEmpty else {
             // Before a word, Apple offers common starts; Keel does the same.
             let b = before
+            if !isEnglish {
+                // Other languages: your own next words only (no English starters).
+                let prev = b.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+                return b.hasSuffix(" ") ? NextWords.shared.predict(after: prev) : []
+            }
             if b.isEmpty || b.hasSuffix("\n") { return ["I", "The", "I'm"] }
             if atSentenceStart { return ["I", "The", "Thanks"] }
             if b.hasSuffix(" ") {
@@ -211,7 +247,7 @@ final class TextAssist {
         // Text Replacements first ("omw" → "On my way!"), then contractions, then spelling.
         if let r = replacements[w.lowercased()] { swap(w, r); return }
         guard autocorrects else { return }
-        if let c = Self.contractions[w.lowercased()], w != c, !(w == "i" && before.dropLast(1).last == "-") {
+        if isEnglish, let c = Self.contractions[w.lowercased()], w != c, !(w == "i" && before.dropLast(1).last == "-") {
             swap(w, w.first?.isUppercase == true ? c.prefix(1).uppercased() + c.dropFirst() : c); return
         }
         guard w.count >= 3, isMisspelled(w), let fix = correction(for: w), fix != w else { return }

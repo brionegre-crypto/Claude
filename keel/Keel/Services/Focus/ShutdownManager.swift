@@ -128,6 +128,8 @@ final class ShutdownManager {
             store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
             store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
             store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens
+            // Locked: Keel can't be deleted to get around the block until the session ends.
+            if level == .locked { store.application.denyAppRemoval = true }
         }
         #endif
         scheduleTransitionNudges(minutes: minutes)

@@ -386,6 +386,36 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("experiments")
     }
 
+    /// Inbox speed with a big mailbox (profiling): open Inbox, scroll, open an email, come back.
+    func testInboxScrollBig() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("inbox"))
+        sleep(2)
+        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        app.cells.firstMatch.tap()
+        sleep(1)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+    }
+
+    /// Focus: Scheduled blocks and Keel Pause open from the Focus screen.
+    func testFocusBlockingScreens() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        let bar = app.buttons.matching(NSPredicate(format: "label == 'Start a focus session'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5), "no Focus bar")
+        bar.tap()
+        let sched = find("Scheduled blocks")
+        clearOfBar(sched)
+        tap(sched)
+        XCTAssertTrue(app.navigationBars["Scheduled blocks"].waitForExistence(timeout: 5), "Scheduled blocks didn't open")
+        checkpoint("scheduled-blocks")
+        app.navigationBars["Scheduled blocks"].buttons.element(boundBy: 0).tap()
+        tap(find("Keel Pause"))
+        XCTAssertTrue(app.navigationBars["Keel Pause"].waitForExistence(timeout: 5), "Keel Pause setup didn't open")
+        checkpoint("keel-pause")
+    }
+
     /// Settings → How Keel Works: chapters, a chapter, and search.
     func testGuide() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")

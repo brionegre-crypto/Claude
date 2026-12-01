@@ -16,6 +16,7 @@ final class FocusMonitor: DeviceActivityMonitor {
         store.shield.applications = sel.applicationTokens.isEmpty ? nil : sel.applicationTokens
         store.shield.applicationCategories = sel.categoryTokens.isEmpty ? nil : .specific(sel.categoryTokens)
         store.shield.webDomains = sel.webDomainTokens.isEmpty ? nil : sel.webDomainTokens
+        store.application.denyAppRemoval = true          // no deleting Keel to get around a scheduled block
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
