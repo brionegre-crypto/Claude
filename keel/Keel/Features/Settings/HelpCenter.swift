@@ -743,7 +743,7 @@ struct HelpCenterView: View {
                     } description: {
                         Text("Try different words, or ask Keel in your own words.")
                     } actions: {
-                        NavigationLink("Ask Keel") { AssistantView() }.buttonStyle(.borderedProminent)
+                        NavigationLink("Ask the Captain") { AssistantView() }.buttonStyle(.borderedProminent)
                     }
                     .listRowBackground(Color.clear)
                 }

@@ -206,7 +206,7 @@ struct TodayView: View {
         Menu {
             Button("Open Compass: every tool", systemImage: "square.grid.2x2") { dest = .compass }
             Section("Ask & coach") {
-                Button("Ask Keel", systemImage: "bubble.left.and.text.bubble.right.fill") { dest = .ask }
+                Button("Ask the Captain", systemImage: "bubble.left.and.text.bubble.right.fill") { dest = .ask }
                 Button("Coach check-in", systemImage: "figure.mind.and.body") { dest = .coach }
             }
             Section("Start the day") {

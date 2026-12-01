@@ -91,6 +91,9 @@ final class RoutineProgress {
         today.done[routineId, default: []].insert(step.id)
         today.logged.insert(routineId)            // the player writes its own log entry
         save()
+        // The same task on Today's passage is done too (the player used to tick only the Voyage).
+        let list = routines.first { $0.id == routineId }?.sourceList
+        completeMatchingTasks([step.title], list: list, ctx: KeelStore.container.mainContext)
     }
 
     private func logIfFinished(_ r: Routine) {
@@ -105,13 +108,17 @@ final class RoutineProgress {
     /// otherwise only a same-named task due today counts.
     private func completeMatchingTasks(_ titles: [String], list: String? = nil, ctx: ModelContext?) {
         guard let ctx, !titles.isEmpty else { return }
-        let wanted = Set(titles.map(NoteText.fold))
+        let wanted = titles.map(NoteText.fold).filter { !$0.isEmpty }
         let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
-        for t in open where wanted.contains(NoteText.fold(t.title)) && (list.map { t.listName == $0 } ?? ((t.dueDate ?? .distantFuture) < end)) {
-            TaskActions.setDone(t, true)
+        // Same task: the same words, or one inside the other ("Vitamins" step ↔ "Take vitamins" task).
+        func same(_ a: String, _ b: String) -> Bool { a == b || (min(a.count, b.count) >= 5 && (a.contains(b) || b.contains(a))) }
+        var changed = false
+        for t in open where list.map({ t.listName == $0 }) ?? ((t.dueDate ?? .distantFuture) < end) {
+            let f = NoteText.fold(t.title)
+            if wanted.contains(where: { same($0, f) }) { TaskActions.setDone(t, true); changed = true }
         }
-        try? ctx.save()
+        if changed { try? ctx.save() }
     }
 
     /// Removes a step from the routine itself (not just today), with Undo.

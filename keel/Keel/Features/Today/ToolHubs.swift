@@ -19,7 +19,7 @@ struct ToolHubSpec {
 @MainActor
 enum ToolHubs {
     static let specs: [ToolHubSpec] = [
-        .init(id: "askHub", title: "Ask Keel", icon: "bubble.left.and.text.bubble.right.fill",
+        .init(id: "askHub", title: "Ask the Captain", icon: "bubble.left.and.text.bubble.right.fill",
               keywords: "ask question ai chat assistant everything notes inbox email voice talk", group: "ask",
               intro: "Ask anything. Everything searches your notes, mail, tasks and calendar together; Notes and Inbox stick to one; Chat keeps a conversation going; Voice lets you talk.",
               members: [("askAll", "Everything"), ("ask", "Chat"), ("askNotes", "Notes"), ("askInbox", "Inbox"), ("talk", "Voice")]),

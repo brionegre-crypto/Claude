@@ -93,9 +93,33 @@ final class KeyboardVoiceSession {
     private func observe() {
         guard !observing else { return }
         observing = true
+        // A call, Siri or another app taking the microphone stops standby. Say so at once (the keyboard then
+        // reconnects instead of waiting on a session that can't hear), and come back when the interruption ends.
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+            let type = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            Task { @MainActor in await KeyboardVoiceSession.shared.interrupted(began: type == .began) }
+        }
+        nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await KeyboardVoiceSession.shared.interrupted(began: false) }
+        }
         VoiceBridge.observe(.start) { Task { @MainActor in await KeyboardVoiceSession.shared.start() } }
         VoiceBridge.observe(.stop) { Task { @MainActor in await KeyboardVoiceSession.shared.finish() } }
         VoiceBridge.observe(.cancel) { Task { @MainActor in KeyboardVoiceSession.shared.cancel() } }
+    }
+
+    private func interrupted(began: Bool) async {
+        guard active else { return }
+        if began {
+            if voice.isActive { voice.cancel() }
+            VoiceBridge.partial = ""
+            VoiceBridge.state = .off
+            VoiceBridge.post(.state)
+        } else {
+            voice.leaveStandby()
+            if await voice.enterStandby() { VoiceBridge.state = .ready; extend() } else { end() }
+            VoiceBridge.post(.state)
+        }
     }
 
     private var ctx: ModelContext { KeelStore.container.mainContext }

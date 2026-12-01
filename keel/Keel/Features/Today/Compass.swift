@@ -449,7 +449,7 @@ enum HubCatalog {
 
     private static let baseGroups: [HubGroup] = [
         HubGroup(id: "ask", title: "Ask & coach", subtitle: "Your AI: answers, coaching and things done for you", icon: "sparkles", color: .indigo, tools: [
-            t("ask", "Ask Keel", "bubble.left.and.text.bubble.right.fill", "question ai chat assistant") { AssistantView() },
+            t("ask", "Ask the Captain", "bubble.left.and.text.bubble.right.fill", "question ai chat assistant") { AssistantView() },
             t("coach", "Coach", "figure.mind.and.body", "coach goals values weekly check-in reflection") { CoachView() },
             t("askAll", "Ask everything", "sparkle.magnifyingglass", "ask everything question ai search brain") { AskEverythingView() },
             t("talk", "Talk to Keel", "waveform", "voice speak") { TalkView() },

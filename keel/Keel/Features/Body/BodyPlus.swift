@@ -1,3 +1,4 @@
+import HealthKit
 import SwiftUI
 import SwiftData
 import EventKit
@@ -71,13 +72,37 @@ enum Drinks {
     }
     static var today: [Drink] { all.filter { Calendar.current.isDateInToday($0.at) }.sorted { $0.at < $1.at } }
     static var caffeineToday: Int { today.reduce(0) { $0 + $1.caffeine } }
-    static var waterToday: Int { today.reduce(0) { $0 + $1.water } }
+    /// Water today: what you logged in Keel, plus what your Apple Watch and other apps saved to Apple Health.
+    static var waterToday: Int { today.reduce(0) { $0 + $1.water } + WaterHealth.otherAppsToday }
+
+    /// fl oz where people use them (US), ml elsewhere.
+    static var usesOunces: Bool { Locale.current.measurementSystem == .us }
+    static func format(_ ml: Int) -> String {
+        usesOunces ? "\(Int((Double(ml) / 29.5735).rounded())) fl oz" : (ml >= 1000 ? String(format: "%.1f L", Double(ml) / 1000) : "\(ml) ml")
+    }
+    /// The sizes you can log (hold the water button).
+    static var waterSizes: [(label: String, ml: Int)] {
+        usesOunces ? [("8 oz glass", 237), ("12 oz", 355), ("16.9 oz bottle", 500), ("24 oz", 710), ("32 oz", 946)]
+                   : [("Glass 250 ml", 250), ("330 ml", 330), ("Bottle 500 ml", 500), ("750 ml", 750), ("1 L", 1000)]
+    }
+
+    /// Water of any size (the glass, a bottle…), saved to Apple Health too.
+    static func addWater(ml: Int) {
+        let d = Drink(kind: "water", at: Date(), caffeine: 0, water: ml)
+        all = all + [d]
+        Haptics.tap()
+        scheduleWaterNudge()
+        Task { await WaterHealth.save(d) }
+    }
 
     /// Caffeine lasts: stop about 8 hours before tonight's bedtime.
     static func cutoff(bedtime: Date) -> Date { bedtime.addingTimeInterval(-8 * 3600) }
 
     static func add(_ p: Preset) {
-        all = all + [Drink(kind: p.kind, at: Date(), caffeine: p.caffeine, water: p.water)]
+        if p.kind == "water" { addWater(ml: usesOunces ? 237 : p.water); return }
+        let d = Drink(kind: p.kind, at: Date(), caffeine: p.caffeine, water: p.water)
+        all = all + [d]
+        Task { await WaterHealth.save(d) }
         if p.caffeine > 0, Calendar.current.component(.hour, from: Date()) >= 14 {
             let k = BodyMath.dayKey(Date())
             if !(BodyEngine.shared.journal[k] ?? []).contains("Caffeine after 2 PM") { BodyEngine.shared.toggle("Caffeine after 2 PM", on: Date()) }
@@ -88,6 +113,7 @@ enum Drinks {
     static func undoLast() {
         guard let last = today.last else { return }
         all = all.filter { $0.id != last.id }
+        Task { await WaterHealth.remove(last.id) }
         scheduleWaterNudge()
     }
 
@@ -104,7 +130,7 @@ enum Drinks {
         guard Double(waterToday) < pace * 0.8 else { return }
         let c = UNMutableNotificationContent()
         c.title = "Time for some water"
-        c.body = "\(waterToday) of \(goal) ml so far today. Tap + in Keel → Body when you've had a glass."
+        c.body = "\(format(waterToday)) of \(format(goal)) so far today. Tap Water in Keel → Body when you've had a glass."
         c.userInfo = ["deeplink": "com.keel.app://tool/body"]
         center.addKeel(UNNotificationRequest(identifier: "drinks.water", content: c,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
@@ -141,7 +167,7 @@ struct DrinksCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Water").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                     ProgressView(value: min(1, Double(water) / Double(max(1, goal)))).tint(.cyan)
-                    Text("\(water) of \(goal) ml").font(.caption2).monospacedDigit()
+                    Text("\(Drinks.format(water)) of \(Drinks.format(goal))").font(.caption2).monospacedDigit()
                 }
                 Spacer(minLength: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -278,5 +304,56 @@ struct MoodBodyCard: View {
         .padding(DS.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { PremiumSurface() }
+    }
+}
+
+
+/// Water and caffeine in Apple Health: Keel saves what you log there, and counts water other apps saved (your
+/// Apple Watch, a smart bottle, another tracker) so the total matches Health.
+@MainActor
+enum WaterHealth {
+    private static let store = HKHealthStore()
+    private static let water = HKQuantityType(.dietaryWater), caffeine = HKQuantityType(.dietaryCaffeine)
+    /// Water other apps logged today (ml). Refreshed when Body opens.
+    static var otherAppsToday = 0
+
+    private static func authorize() async -> Bool {
+        guard HKHealthStore.isHealthDataAvailable() else { return false }
+        if store.authorizationStatus(for: water) == .notDetermined {
+            try? await store.requestAuthorization(toShare: [water, caffeine], read: [water])
+        }
+        return store.authorizationStatus(for: water) == .sharingAuthorized
+    }
+
+    static func save(_ d: Drink) async {
+        guard await authorize() else { return }
+        let meta: [String: Any] = [HKMetadataKeyExternalUUID: d.id.uuidString]
+        var samples: [HKQuantitySample] = []
+        if d.water > 0 { samples.append(HKQuantitySample(type: water, quantity: HKQuantity(unit: .literUnit(with: .milli), doubleValue: Double(d.water)), start: d.at, end: d.at, metadata: meta)) }
+        if d.caffeine > 0, store.authorizationStatus(for: caffeine) == .sharingAuthorized {
+            samples.append(HKQuantitySample(type: caffeine, quantity: HKQuantity(unit: .gramUnit(with: .milli), doubleValue: Double(d.caffeine)), start: d.at, end: d.at, metadata: meta))
+        }
+        if !samples.isEmpty { try? await store.save(samples) }
+    }
+
+    static func remove(_ id: UUID) async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        let pred = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [id.uuidString])
+        for t in [water, caffeine] where store.authorizationStatus(for: t) == .sharingAuthorized {
+            _ = try? await store.deleteObjects(of: t, predicate: pred)
+        }
+    }
+
+    /// Today's water from other apps (not Keel's own entries, which are already counted).
+    static func refresh() async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        _ = await authorize()
+        let start = Calendar.current.startOfDay(for: Date())
+        let pred = HKQuery.predicateForSamples(withStart: start, end: Date().addingTimeInterval(60))
+        let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
+        guard let found = try? await desc.result(for: store) else { return }
+        let mine = Bundle.main.bundleIdentifier ?? ""
+        otherAppsToday = Int(found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) }
+            .reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
     }
 }

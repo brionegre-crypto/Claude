@@ -89,6 +89,7 @@ final class KeyboardViewController: UIInputViewController {
     private func wireEmoji() {
         let a = assist, m = model
         keysView.onEmoji = { [weak self] in self?.showEmoji(true) }
+        keysView.onMic = { m.mic() }
         emojiView.onABC = { [weak self] in self?.showEmoji(false) }
         emojiView.onInsert = { e in a.type(e); m.textEdited() }
         emojiView.onDelete = { a.delete(); m.textEdited() }
@@ -228,6 +229,14 @@ final class KeyboardModel {
     private var handled: UUID?
     private var sent: Set<UUID> = []
     private var observing = false
+    /// When the mic was tapped and Keel was asked to start (to catch a Keel that iOS has paused).
+    private var askedAt: Date?
+    /// When Keel started tidying (to stop waiting if the words never come back).
+    private var workingSince: Date?
+    /// When listening began (shown as a timer while you talk).
+    private(set) var listeningSince: Date?
+    /// "Added" for a moment after your words go in.
+    private(set) var justAdded = false
 
     var hasFullAccess: Bool { controller?.hasFullAccess ?? false }
     var listening: Bool { alive && state == .listening }
@@ -257,7 +266,24 @@ final class KeyboardModel {
         guard hasFullAccess else { if alive { alive = false }; if state != .off { state = .off }; return }
         let a = VoiceBridge.sessionAlive, st = VoiceBridge.state
         if a != alive { alive = a }
-        if st != state { state = st }
+        if st != state {
+            if st == .listening { listeningSince = Date(); askedAt = nil; if note != nil { note = nil } }
+            if st == .working { workingSince = Date() } else { workingSince = nil }
+            if st != .listening { listeningSince = nil }
+            state = st
+        }
+        // Asked Keel to listen but nothing happened: iOS paused Keel (or a call took the microphone). Reconnect
+        // by opening Keel once, instead of silently doing nothing.
+        if let t = askedAt, state != .listening, Date().timeIntervalSince(t) > 2 {
+            askedAt = nil
+            note = "Reconnecting to Keel…"
+            controller?.openKeel(URL(string: "com.keel.app://voice-session?start=1")!)
+        }
+        // Tidying that never comes back: stop waiting and say so.
+        if let w = workingSince, Date().timeIntervalSince(w) > 12 {
+            workingSince = nil
+            note = "Keel didn't send your words back. Tap the mic to try again."
+        }
         let p = st == .listening ? VoiceBridge.partial : ""
         if p != partial { partial = p }
         if alive, note == "Opening Keel…" { note = nil }
@@ -272,6 +298,9 @@ final class KeyboardModel {
         guard let e = VoiceBridge.edit(for: r, before: proxy.documentContextBeforeInput ?? "") else { return }
         for _ in 0..<e.delete { proxy.deleteBackward() }
         proxy.insertText(e.insert)
+        if note != nil { note = nil }
+        justAdded = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.justAdded = false }
     }
 
     /// Tap: start or finish. Before the session is running, this opens Keel once to turn the microphone on.
@@ -287,6 +316,8 @@ final class KeyboardModel {
         VoiceBridge.request = req
         if alive {
             VoiceBridge.post(.start)
+            askedAt = Date()
+            note = nil
         } else {
             note = "Opening Keel…"
             controller?.openKeel(URL(string: "com.keel.app://voice-session?start=1")!)
@@ -369,8 +400,17 @@ struct KeyboardBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if showStatus {
-                if model.listening { Image(systemName: "waveform").symbolEffect(.variableColor.iterative).foregroundStyle(.red) }
+                if model.listening {
+                    // Recording: a pulsing red dot and how long you've talked, like Voice Memos.
+                    Circle().fill(.red).frame(width: 10, height: 10)
+                        .phaseAnimator([1.0, 0.35]) { c, v in c.opacity(v) } animation: { _ in .easeInOut(duration: 0.6) }
+                    if let since = model.listeningSince {
+                        Text(timerInterval: since...Date.distantFuture, countsDown: false).font(.caption.monospacedDigit()).foregroundStyle(.red)
+                            .frame(width: 38, alignment: .leading)
+                    }
+                }
                 else if model.working { ProgressView().controlSize(.small) }
+                else if model.justAdded { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 Text(status).font(.subheadline).foregroundStyle(model.listening && !model.partial.isEmpty ? .primary : .secondary)
                     .lineLimit(2).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
                     .onTapGesture { model.dismissNote() }
@@ -392,12 +432,13 @@ struct KeyboardBar: View {
             }
             ZStack {
                 Capsule().fill(model.listening ? Color.red : Color.accentColor).frame(width: 56, height: 36)
-                Image(systemName: model.listening ? "stop.fill" : "mic.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                // While recording the button finishes (✓ puts your words in); ✕ on the left throws them away.
+                Image(systemName: model.listening ? "checkmark" : "mic.fill").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
             }
             .contentShape(Capsule())
             .onLongPressGesture(minimumDuration: 0.3, maximumDistance: 60, perform: {}, onPressingChanged: pressing)
             .accessibilityElement()
-            .accessibilityLabel(model.listening ? "Stop dictating" : "Dictate with Keel Voice")
+            .accessibilityLabel(model.listening ? "Finish dictating" : "Dictate with Keel Voice")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { model.mic() }
         }
@@ -405,13 +446,14 @@ struct KeyboardBar: View {
         .frame(maxHeight: .infinity)
     }
 
-    private var showStatus: Bool { model.listening || model.working || model.note != nil || !model.hasFullAccess || model.suggestions.isEmpty }
+    private var showStatus: Bool { model.listening || model.working || model.justAdded || model.note != nil || !model.hasFullAccess || model.suggestions.isEmpty }
 
     private var status: String {
         if let n = model.note { return n }
         if !model.hasFullAccess { return "Turn on Allow Full Access for Keel to dictate." }
         if model.listening { return model.partial.isEmpty ? "Listening…" : model.partial }
         if model.working { return "Tidying up…" }
+        if model.justAdded { return "Added" }
         return model.alive ? "Tap the mic and talk · “Keel, …” edits" : "Tap the mic to talk with Keel Voice"
     }
 

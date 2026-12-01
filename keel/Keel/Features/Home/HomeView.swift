@@ -89,6 +89,8 @@ struct HomeView: View {
     @State private var editing = false
     @State private var showSOS = false
     @State private var showBrainDump = false
+    @State private var showVoice = false
+    @State private var openCompass = false
     /// Worked out when tasks change or the minute turns, not on every redraw (redraws were re-reading the
     /// calendar, the coach and Body each time, which made Home stutter).
     @State private var day: HomeDay?
@@ -141,6 +143,8 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showBrainDump) { BrainDumpView() }
+            .sheet(isPresented: $showVoice) { VoiceNoteView() }
+            .navigationDestination(isPresented: $openCompass) { HubView() }
             .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
             .sheet(isPresented: $editing) { HomeModulesEditor() }
             .task { await engine.refresh() }
@@ -155,18 +159,23 @@ struct HomeView: View {
         ToolbarItem(placement: .topBarLeading) {
             Button { showBrainDump = true } label: { Image(systemName: "brain.head.profile") }.accessibilityLabel("Brain dump")
         }
+        ToolbarItem(placement: .topBarLeading) {
+            // Keel Voice, one tap from Today: say a task, event, note, meal or reminder. (On the left: a fifth button
+            // on the right pushed Settings into an overflow menu.)
+            Button { Haptics.capture(); showVoice = true } label: { Image(systemName: "mic.fill") }.accessibilityLabel("Speak to Keel")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             NavigationLink { LazyView(SearchView()) } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search everything")
         }
         ToolbarItem(placement: .topBarTrailing) {
-            NavigationLink { LazyView(HubView()) } label: { Image(systemName: "square.grid.2x2") }.accessibilityLabel("Compass")
-        }
-        ToolbarItem(placement: .topBarTrailing) {
+            // Tap: Compass. Hold: Edit Today and the rest. (iOS 26 shows only three buttons on the right; a fourth
+            // folded Settings into an overflow menu.)
             Menu {
-                NavigationLink { LazyView(HubView()) } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
+                Button { openCompass = true } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
                 Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
-            } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("Home options")
+            } label: { Image(systemName: "square.grid.2x2") } primaryAction: { openCompass = true }
+            .accessibilityLabel("Compass")
+            .accessibilityHint("Hold for Edit Today")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button { AppRouter.shared.showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")

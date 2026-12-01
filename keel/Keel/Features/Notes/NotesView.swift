@@ -257,14 +257,12 @@ struct NotesView: View {
                             Button("Meeting notes for next event", systemImage: "person.2") { createMeetingNote() }
                             Button("Daily journal", systemImage: "book") { createJournalPage() }
                             Button("Voice note", systemImage: "waveform") { AppRouter.shared.showVoice = true }
+                            NoteTemplateMenu(mine: templates, useMine: { create(fromTemplate: $0) }, useBuiltIn: { t in
+                                let n = t.create(ctx: ctx); Haptics.tap(); AppRouter.shared.openNoteId = n.id
+                            })
                             Menu("More kinds", systemImage: "plus.square.on.square") {
                                 Button("New database", systemImage: "tablecells") { opened = NotesDatabase.create(title: "Untitled database", parent: nil, ctx: ctx) }
                                 Button("New canvas", systemImage: "rectangle.on.rectangle.angled") { opened = KeelCanvas.create(ctx: ctx, folder: nil) }
-                                if !templates.isEmpty {
-                                    Menu("From template", systemImage: "doc.on.doc") {
-                                        ForEach(templates) { t in Button(t.title) { create(fromTemplate: t) } }
-                                    }
-                                }
                             }
                         }
                         Section("Your second brain") {

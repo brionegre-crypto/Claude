@@ -135,7 +135,11 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("fit3-added")
 
         // By hand: Evening wind-down → Edit → Add from your tasks → pick "Water the plants".
-        tap(find("Evening wind-down"))
+        // (Wait for the "Added … Undo" message to go, so it isn't what gets tapped.)
+        let toast = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added '")).firstMatch
+        _ = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: toast)
+        waitForExpectations(timeout: 8)
+        tap(app.staticTexts["Evening wind-down"].firstMatch)          // the name, where a person taps
         tap(find("Add from your tasks"))
         // Pick it from the list (scrolling; typing into the sheet's search was unreliable late in long test runs).
         let plants = app.buttons.matching(NSPredicate(format: "label == 'Water the plants'")).firstMatch
@@ -270,9 +274,6 @@ final class KeelTourUITests: XCTestCase {
         clearOfBar(body)
         tap(body)
         tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Food'")).firstMatch)
-        let more = find("More: your plan")
-        clearOfBar(more)
-        tap(more)
         let snap = find("Snap meal")
         clearOfBar(snap)
         XCTAssertTrue(snap.waitForExistence(timeout: 5), "no food actions")
@@ -304,7 +305,8 @@ final class KeelTourUITests: XCTestCase {
         tap(compass)
         XCTAssertTrue(app.navigationBars["Compass"].waitForExistence(timeout: 5), "Compass didn't open")
         tap(app.navigationBars["Compass"].buttons.element(boundBy: 0))
-        tap(app.buttons["Home options"])
+        XCTAssertTrue(app.buttons["Settings"].exists, "Settings must stay visible on Today")
+        compass.press(forDuration: 0.8)                                   // hold: Edit Today
         tap(app.buttons.matching(NSPredicate(format: "label == 'Edit Today'")).firstMatch)
         let wave = app.switches.matching(NSPredicate(format: "label CONTAINS 'Wave chart'")).firstMatch
         var n = 0
@@ -344,9 +346,11 @@ final class KeelTourUITests: XCTestCase {
         tap(find("How Keel Works"))
         XCTAssertTrue(app.navigationBars["How Keel works"].waitForExistence(timeout: 5))
         checkpoint("guide1-chapters")
-        tap(find("Keel Voice & the keyboard"))
-        let why = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Why the keyboard opens Keel'")).firstMatch
-        XCTAssertTrue(why.waitForExistence(timeout: 5), "the Keel Voice chapter didn't open")
+        let voice = app.descendants(matching: .any)["guide.voice"].firstMatch
+        var tries = 0
+        while !(voice.exists && voice.isHittable) && tries < 12 { app.swipeUp(velocity: .slow); tries += 1 }
+        voice.tap()
+        XCTAssertTrue(app.navigationBars["Keel Voice & the keyboard"].waitForExistence(timeout: 5), "the Keel Voice chapter didn't open")
         checkpoint("guide2-voice")
     }
 

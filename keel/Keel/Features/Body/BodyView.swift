@@ -140,10 +140,6 @@ struct BodyView: View {
             .padding(.bottom, DS.Space.l)
             .animation(.easeOut(duration: 0.16), value: pageRaw)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // Food: one bar to log anything (type, say, snap or scan).
-            if page.wrappedValue == .food { GalleyLogBar().padding(.horizontal, 12).padding(.bottom, 6) }
-        }
         .premiumBackground(BodyStyle.tide)
         .navigationTitle(ChartNames.title("body", fallback: "Body"))
         .navigationBarTitleDisplayMode(.inline)
@@ -265,6 +261,7 @@ struct BodyView: View {
         case .drivers: RecoveryDriversCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "tide").padding(6) }
         case .goals: BodyGoalsCard(days: engine.days)
         case .drinks: DrinksCard()
+        case .experiments: BodyExperimentsCard()
         }
     }
 
@@ -685,7 +682,7 @@ struct BodyView: View {
 /// The cards on Body → Today, in the order you choose, any of them hidden (Customize Body).
 enum BodyPageCard: String, CaseIterable, Identifiable {
     case move, food, illness, advice, stressNow, recoveryPlan, lifeEvents, energyBank, metrics, timeline, ask, stress, nap,
-         workout, week, monthly, drivers, goals, drinks
+         workout, week, monthly, drivers, goals, drinks, experiments
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -693,7 +690,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .stressNow: "Stress right now"; case .recoveryPlan: "Recovery plan"; case .lifeEvents: "Not a normal day"
         case .energyBank: "Energy bank"; case .metrics: "Your numbers"; case .timeline: "Today's timeline"; case .ask: "Ask about my body"
         case .stress: "Stress through the day"; case .nap: "Nap advisor"; case .workout: "Today's workout"; case .week: "This week"
-        case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"
+        case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"; case .experiments: "Experiments"
         }
     }
     var icon: String {
@@ -701,7 +698,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .move: "scope"; case .food: "fork.knife"; case .illness: "allergens"; case .advice: "lightbulb"; case .stressNow: "waveform.path.ecg"
         case .recoveryPlan: "calendar.badge.checkmark"; case .lifeEvents: "airplane"; case .energyBank: "battery.75"; case .metrics: "square.grid.2x2"
         case .timeline: "clock"; case .ask: "sparkles"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
-        case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"
+        case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"; case .experiments: "flask.fill"
         }
     }
 
@@ -711,6 +708,12 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
 
     static var saved: [BodyPageCard] {
         let order = (UserDefaults.standard.string(forKey: orderKey) ?? "").split(separator: ",").compactMap { BodyPageCard(rawValue: String($0)) }
+        if order.isEmpty {
+            // Keel's order, with Experiments right after today's advice.
+            var d = allCases.filter { $0 != .experiments }
+            d.insert(.experiments, at: (d.firstIndex(of: .advice) ?? 2) + 1)
+            return d
+        }
         return order + allCases.filter { !order.contains($0) }
     }
     static var hidden: Set<String> {
@@ -729,7 +732,12 @@ struct BodyQuickLog: View {
         let water = Drinks.today.reduce(0) { $0 + $1.water }
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("Water", "drop.fill", .cyan, detail: "\(water) ml") { if let p = Drinks.presets.first(where: { $0.kind == "water" }) { Drinks.add(p); tick += 1; Haptics.success() } }
+                // Tap: a glass. Hold: another size, or undo.
+                chip("Water", "drop.fill", .cyan, detail: Drinks.format(water) + " / " + Drinks.format(Drinks.goal)) { Drinks.addWater(ml: Drinks.waterSizes[0].ml); tick += 1; Haptics.success() }
+                    .contextMenu {
+                        ForEach(Drinks.waterSizes, id: \.ml) { s in Button(s.label, systemImage: "drop") { Drinks.addWater(ml: s.ml); tick += 1 } }
+                        Button("Undo last drink", systemImage: "arrow.uturn.backward", role: .destructive) { Drinks.undoLast(); tick += 1 }
+                    }
                 chip("Coffee", "cup.and.saucer.fill", .brown) { if let p = Drinks.presets.first(where: { $0.kind == "coffee" }) { Drinks.add(p); tick += 1; Haptics.success() } }
                 chip("Meds", "pills.fill", .mint) { dose() }
                 chip("Symptom", "thermometer.medium", .orange) { open(.symptoms) }
@@ -740,6 +748,7 @@ struct BodyQuickLog: View {
             .padding(.vertical, 2)
         }
         .id(tick)
+        .task { await WaterHealth.refresh(); tick += 1 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")
     }

@@ -21,6 +21,12 @@ struct HTMLMailView: UIViewRepresentable {
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
         web.navigationDelegate = context.coordinator
+        // The email grows as its images arrive: follow the real content height, so the whole email shows and the
+        // quick reply always sits below it (measuring once at load cut long emails off).
+        context.coordinator.sizeWatch = web.scrollView.observe(\.contentSize, options: [.new]) { [weak coordinator = context.coordinator] sv, _ in
+            let h = sv.contentSize.height
+            Task { @MainActor in coordinator?.grow(to: h) }
+        }
         return web
     }
 
@@ -79,10 +85,24 @@ struct HTMLMailView: UIViewRepresentable {
         var loadedKey = ""
         init(height: Binding<CGFloat>) { self.height = height }
 
+        var sizeWatch: NSKeyValueObservation?
+        private var measured: CGFloat = 0
+
+        func grow(to h: CGFloat) {
+            guard h > measured + 1 else { return }
+            measured = h
+            if abs(height.wrappedValue - h) > 1 { height.wrappedValue = h }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             Task { @MainActor in
-                if let h = try? await webView.evaluateJavaScript("document.documentElement.scrollHeight") as? CGFloat {
-                    height.wrappedValue = max(40, h)
+                // The document's own height (also lets a short email shrink below the starting size), then again
+                // after late images and fonts settle.
+                for delay in [0, 400, 1500] {
+                    if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                    if let h = try? await webView.evaluateJavaScript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") as? CGFloat, h > 0 {
+                        if delay == 0 { measured = h; height.wrappedValue = max(40, h) } else { grow(to: h) }
+                    }
                 }
             }
         }

@@ -190,6 +190,7 @@ struct TextComposerView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Person.name) private var people: [Person]
     @State private var newRecipient = ""
+    @State private var matches: [ContactMatch] = []
     @State private var writing = false
     @State private var showSystemSheet = false
     @State private var copied = false
@@ -207,9 +208,25 @@ struct TextComposerView: View {
                         }
                     }
                     HStack {
-                        TextField("Phone or email", text: $newRecipient).keyboardType(.emailAddress).textInputAutocapitalization(.never)
-                            .onSubmit(addRecipient)
+                        TextField("Name, phone or email", text: $newRecipient).textInputAutocapitalization(.words).autocorrectionDisabled()
+                            .textContentType(.name)
+                            .onSubmit { if let m = matches.first { pick(m) } else { addRecipient() } }
                         Button("Add", action: addRecipient).disabled(newRecipient.isEmpty)
+                    }
+                    // As you type, the people it could be: your Contacts and the people in Keel, closest first.
+                    ForEach(matches) { m in
+                        Button { pick(m) } label: {
+                            HStack {
+                                Image(systemName: "person.crop.circle.fill").font(.title2).foregroundStyle(DS.Palette.accent.opacity(0.7))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(m.name).foregroundStyle(DS.Palette.ink)
+                                    Text(m.label).font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                                }
+                                Spacer()
+                                Image(systemName: "plus.circle.fill").foregroundStyle(DS.Palette.accent)
+                            }
+                        }
+                        .accessibilityLabel("Add \(m.name)")
                     }
                     let reachable = people.filter { !$0.phone.isEmpty || !$0.email.isEmpty }
                     if !reachable.isEmpty {
@@ -248,6 +265,17 @@ struct TextComposerView: View {
                     Section { Label("Copied. Paste it into Messages if it isn't filled in.", systemImage: "doc.on.clipboard").foregroundStyle(DS.Palette.calm) }
                 }
             }
+            .task(id: newRecipient) {
+                let q = newRecipient.trimmingCharacters(in: .whitespaces)
+                guard q.count >= 1, !q.contains("@"), q.rangeOfCharacter(from: .letters) != nil else { matches = []; return }
+                try? await Task.sleep(for: .milliseconds(120))          // wait for a pause in typing
+                guard !Task.isCancelled else { return }
+                let keel = people.compactMap { p -> ContactMatch? in
+                    let to = p.phone.isEmpty ? p.email : p.phone
+                    return to.isEmpty ? nil : ContactMatch(name: p.name, address: to, label: p.phone.isEmpty ? p.email : p.phone)
+                }
+                matches = await ContactSearch.find(q, extra: keel)
+            }
             .navigationTitle("Text")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -264,6 +292,13 @@ struct TextComposerView: View {
                 .ignoresSafeArea()
             }
         }
+    }
+
+    private func pick(_ m: ContactMatch) {
+        if !draft.recipients.contains(m.address) { draft.recipients.append(m.address) }
+        if draft.personName == nil { draft.personName = m.name }
+        newRecipient = ""; matches = []
+        Haptics.tap()
     }
 
     private func addRecipient() {
@@ -316,5 +351,46 @@ struct MessageComposeSheet: UIViewControllerRepresentable {
         func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
             done(result == .sent)
         }
+    }
+}
+
+
+struct ContactMatch: Identifiable, Hashable, Sendable {
+    let name: String
+    let address: String        // the phone number (mobile first) or email to text
+    let label: String          // "mobile · (555) 123-4567"
+    var id: String { name + "|" + address }
+}
+
+/// Contacts as you type: names that start with what you typed (any word of the name) come first.
+enum ContactSearch {
+    static func find(_ query: String, extra: [ContactMatch] = [], limit: Int = 6) async -> [ContactMatch] {
+        let q = query.lowercased()
+        if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined { _ = try? await CNContactStore().requestAccess(for: .contacts) }
+        let fromContacts: [ContactMatch] = await Task.detached(priority: .userInitiated) {
+            guard CNContactStore.authorizationStatus(for: .contacts) == .authorized || CNContactStore.authorizationStatus(for: .contacts) == .limited else { return [] }
+            let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactNicknameKey, CNContactPhoneNumbersKey, CNContactEmailAddressesKey] as [CNKeyDescriptor]
+            let found = (try? CNContactStore().unifiedContacts(matching: CNContact.predicateForContacts(matchingName: query), keysToFetch: keys)) ?? []
+            return found.compactMap { c in
+                let name = [c.givenName, c.familyName].filter { !$0.isEmpty }.joined(separator: " ")
+                guard !name.isEmpty else { return nil }
+                let phones = c.phoneNumbers.sorted { a, _ in (a.label ?? "").contains("Mobile") || a.label == CNLabelPhoneNumberiPhone }
+                if let p = phones.first {
+                    let label = CNLabeledValue<NSString>.localizedString(forLabel: p.label ?? "phone")
+                    return ContactMatch(name: name, address: p.value.stringValue, label: "\(label.lowercased()) · \(p.value.stringValue)")
+                }
+                if let e = c.emailAddresses.first { return ContactMatch(name: name, address: e.value as String, label: e.value as String) }
+                return nil
+            }
+        }.value
+        var seen = Set<String>()
+        let all = (fromContacts + extra.filter { $0.name.lowercased().contains(q) }).filter { seen.insert($0.name.lowercased()).inserted }
+        func rank(_ m: ContactMatch) -> Int {
+            let n = m.name.lowercased()
+            if n.hasPrefix(q) { return 0 }
+            if n.split(separator: " ").contains(where: { $0.hasPrefix(q) }) { return 1 }
+            return 2
+        }
+        return Array(all.sorted { (rank($0), $0.name) < (rank($1), $1.name) }.prefix(limit))
     }
 }

@@ -64,7 +64,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>Keel reads your sleep, heart rate, heart rate variability, breathing rate, blood oxygen, wrist temperature, workouts and cardio fitness to work out your daily recovery, effort and sleep scores on this iPhone, plus your sleep to suggest today's energy, steps, exercise and mindful minutes to tick off habits, and food other apps logged plus your weight for your nutrition totals and protein goal.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Keel saves the strength workouts you log in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine), removing them if you delete them in Keel.</string>
+	<string>Keel saves the strength workouts you log in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine) and the water and drinks you log, removing them if you delete them in Keel.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Keel uses your location for today's weather, time-to-leave alerts for events, and finding places for location reminders.</string>
 	<key>NSMicrophoneUsageDescription</key>

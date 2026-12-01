@@ -25,14 +25,31 @@ struct BodyFoodPage: View {
         let shown = healthTotals ?? totals
         let proteinGoal = NutritionGoals.protein(weightKg: weight)
 
-        // The Galley: score first, then fuel, one-tap repeats and today's meals. Logging is the bar at the bottom.
+        // Logging first: one composer (type, snap, scan or say it), the other ways right under it, then today's
+        // meals, then how the day is going. (Logging used to be a bar at the bottom, under the tab bar.)
         GalleyHeader(eaten: shown.calories ?? 0)
-        GalleyScoreCard(entries: today, proteinGoal: proteinGoal)
-        FuelGauges(eaten: shown, proteinGoal: proteinGoal)
-        GalleyChips { quickAdd = true }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Log \(MealSlot.now.title.lowercased())", systemImage: MealSlot.now.icon).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                Spacer()
+                Text("\(Int(shown.calories ?? 0)) kcal today").font(.caption.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft)
+            }
+            GalleyLogBar()
+            HStack(spacing: 8) {
+                NavigationLink { LazyView(LogFoodView()) } label: { logChip("Search", "magnifyingglass") }
+                NavigationLink { LazyView(LogFoodView(startWithCamera: true)) } label: { logChip("Snap", "camera") }
+                Button { scanning = true } label: { logChip("Barcode", "barcode.viewfinder") }
+                Button { quickAdd = true } label: { logChip("Quick add", "plus") }
+                NavigationLink { LazyView(FoodHistoryView()) } label: { logChip("History", "clock.arrow.circlepath") }
+            }
+            .buttonStyle(.plain)
+        }
+        .bodyCard()
+        savedMealsRow
         ThemedSectionHeader(title: "Today")
         MealTimeline(today: today)
-        savedMealsRow
+        FuelGauges(eaten: shown, proteinGoal: proteinGoal)
+        GalleyScoreCard(entries: today, proteinGoal: proteinGoal)
 
         // Everything else Food had, one tap away.
         DisclosureGroup(isExpanded: $more) {
@@ -48,13 +65,6 @@ struct BodyFoodPage: View {
                 MicronutrientsCard(keel: totals)
                 brainFoods(today: today)
                 CalorieRingCard(eaten: shown, proteinGoal: proteinGoal)
-                TellKeelFoodBox()
-                FoodActionStrip {
-                    NavigationLink { LazyView(LogFoodView()) } label: { BigAction(title: "Search", icon: "magnifyingglass") }
-                    NavigationLink { LazyView(LogFoodView(startWithCamera: true)) } label: { BigAction(title: "Snap meal", icon: "camera") }
-                    Button { scanning = true } label: { BigAction(title: "Barcode", icon: "barcode.viewfinder") }
-                    NavigationLink { LazyView(FoodHistoryView()) } label: { BigAction(title: "History", icon: "calendar") }
-                }
                 mealsCard(today)
                 tools
             }
@@ -69,6 +79,18 @@ struct BodyFoodPage: View {
         }
         .sheet(isPresented: $quickAdd) { QuickAddSheet() }
         .fullScreenCover(isPresented: $scanning) { BarcodeReaderView() }
+    }
+
+    private func logChip(_ title: String, _ icon: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium))
+            Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(DS.Palette.ink)
+        .frame(maxWidth: .infinity).padding(.vertical, 9)
+        .background(DS.Palette.ink.opacity(0.06), in: .rect(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title == "Snap" ? "Snap meal" : title)
     }
 
     // MARK: Meals
@@ -230,4 +252,20 @@ struct BodyFoodPage: View {
             .background { PremiumSurface(radius: 16) }
         }
     }
+}
+
+
+/// Breakfast, lunch, dinner or a snack, from the time of day (what "Log" means right now).
+enum MealSlot {
+    case breakfast, lunch, dinner, snack
+    static var now: MealSlot {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 4..<11: .breakfast
+        case 11..<15: .lunch
+        case 17..<22: .dinner
+        default: .snack
+        }
+    }
+    var title: String { switch self { case .breakfast: "Breakfast"; case .lunch: "Lunch"; case .dinner: "Dinner"; case .snack: "A snack" } }
+    var icon: String { switch self { case .breakfast: "sunrise"; case .lunch: "sun.max"; case .dinner: "moon.stars"; case .snack: "carrot" } }
 }

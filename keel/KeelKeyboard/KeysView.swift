@@ -5,7 +5,7 @@ import UIKit
 /// Press shows the letter above your finger; it types on release (slide to a neighbour first and that one types).
 /// Slide across letters to type a word. Hold a letter for accents, hold space to move the cursor, hold delete.
 final class KeysView: UIView {
-    enum Kind: Equatable { case char(String), shift, delete, mode(Page), space, ret, globe, emoji }
+    enum Kind: Equatable { case char(String), shift, delete, mode(Page), space, ret, globe, emoji, mic }
     enum Page: Equatable { case letters, numbers, symbols }
     /// What the app's text field asked for (Apple swaps the bottom row, or shows a number pad).
     enum Layout: Equatable { case standard, email, url, web, numberPad, decimalPad, phonePad }
@@ -24,6 +24,7 @@ final class KeysView: UIView {
     var onMoveCursor: ((Int) -> Void)?
     var onGlobe: ((UIView, UIEvent?) -> Void)?
     var onEmoji: (() -> Void)?
+    var onMic: (() -> Void)?
     var atSentenceStart: () -> Bool = { true }
     var atWordStart: () -> Bool = { true }
     /// The field's capitalisation (none for email addresses and links, words for names…).
@@ -96,7 +97,7 @@ final class KeysView: UIView {
         case .words: s = atWordStart() ? .once : .off
         default: s = atSentenceStart() ? .once : .off
         }
-        if s != shift { shift = s; refreshLabels(); buildAccessibility() }
+        if s != shift { shift = s; refreshLabels(); relabelAccessibility() }
     }
 
     private func rebuild() {
@@ -145,6 +146,8 @@ final class KeysView: UIView {
         add(.mode(page == .letters ? .numbers : .letters), CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap
         if showsGlobe { add(.globe, CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap }
         add(.emoji, CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap
+        // Keel Voice on the keys too, like Apple's dictation key: voice is the main way in.
+        if layout != .url { add(.mic, CGRect(x: x, y: y, width: small, height: keyH)); x += small + gap }
         let retX = W - side - quarter
         // Email: space, @ and . (Apple's email keyboard). Links: . / .com instead of space. Search: space and .
         let extras: [String] = layout == .email ? ["@", "."] : layout == .url ? [".", "/", ".com"] : layout == .web ? ["."] : []
@@ -202,10 +205,24 @@ final class KeysView: UIView {
             case .ret: e.accessibilityLabel = returnTitle ?? "return"
             case .globe: e.accessibilityLabel = "Next keyboard"
             case .emoji: e.accessibilityLabel = "Emoji"
+            case .mic: e.accessibilityLabel = "Dictate"
             }
             let kind = k.kind
             e.activate = { [weak self] in self?.activate(kind) }
             return e
+        }
+    }
+
+    /// Shift changed: just the letters' names change, so update them in place (rebuilding every key's element on
+    /// each capital was part of the per-key cost).
+    private func relabelAccessibility() {
+        guard let els = accessibilityElements as? [KeyElement], els.count == keys.count else { buildAccessibility(); return }
+        for (e, k) in zip(els, keys) {
+            switch k.kind {
+            case .char(let c): e.accessibilityLabel = page == .letters && shift != .off && c.count == 1 ? c.uppercased() : c
+            case .shift: e.accessibilityValue = shift == .locked ? "caps lock" : shift == .once ? "on" : nil
+            default: break
+            }
         }
     }
 
@@ -223,6 +240,7 @@ final class KeysView: UIView {
         case .ret: onReturn?()
         case .globe: break
         case .emoji: onEmoji?()
+        case .mic: onMic?()
         }
     }
 
@@ -281,6 +299,9 @@ final class KeysView: UIView {
                 k.icon.image = UIImage(systemName: "globe", withConfiguration: sym)
             case .emoji:
                 k.icon.image = UIImage(systemName: "face.smiling", withConfiguration: sym)
+            case .mic:
+                k.icon.image = UIImage(systemName: "mic.fill", withConfiguration: sym)
+                k.icon.tintColor = .systemRed
             }
         }
     }
@@ -317,19 +338,26 @@ final class KeysView: UIView {
         var accents: [String]? ; var accentIndex = 0
         var trackpad = false; var trackpadX: CGFloat = 0
         var timer: Timer?; var repeats = 0
-        init(key: Key, start: CGPoint) { self.key = key; self.start = start; self.path = [start] }
+        let order: Int
+        init(key: Key, start: CGPoint, order: Int) { self.key = key; self.start = start; self.path = [start]; self.order = order }
     }
     private var tracks: [ObjectIdentifier: Track] = [:]
+    private var pressCount = 0
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             let p = t.location(in: self)
             guard let k = key(at: p) else { continue }
-            // A new tap finishes any other finger's pending letter first (fast typing rolls over).
-            for (id, other) in tracks where other.timer == nil && !other.swiping && other.accents == nil && !other.trackpad {
+            // A new tap finishes any other finger's key first, in the order you pressed them (fast two-thumb typing
+            // rolls over). This includes space and the vowels, which wait in case you hold them: before, a space
+            // still held when the next letter came landed after it, so words ran together.
+            for (id, other) in tracks.sorted(by: { $0.value.order < $1.value.order })
+                where !other.swiping && other.accents == nil && !other.trackpad && other.repeats == 0 {
+                if case .delete = other.key.kind { other.timer?.invalidate(); tracks[id] = nil; continue }   // already deleted on press
                 release(other); tracks[id] = nil
             }
-            let tr = Track(key: k, start: p)
+            pressCount += 1
+            let tr = Track(key: k, start: p, order: pressCount)
             tracks[ObjectIdentifier(t)] = tr
             haptic.impactOccurred(intensity: 0.6)
             haptic.prepare()                                    // ready for the next tap (no warm-up delay)
@@ -469,12 +497,13 @@ final class KeysView: UIView {
         case .mode(let p): setPage(p); if p == .letters { autoShift() }
         case .delete: autoShift()
         case .emoji: onEmoji?()
+        case .mic: onMic?()
         default: break
         }
     }
 
     private func afterLetter() {
-        if shift == .once && capsMode != .allCharacters { shift = .off; refreshLabels(); buildAccessibility() }
+        if shift == .once && capsMode != .allCharacters { shift = .off; refreshLabels(); relabelAccessibility() }
     }
 
     private func startRepeat(_ tr: Track) {
@@ -543,6 +572,7 @@ final class KeyPopup: UIView {
         p.append(UIBezierPath(roundedRect: k.insetBy(dx: 0, dy: 0), cornerRadius: 8.5))
         p.append(UIBezierPath(rect: CGRect(x: k.minX, y: top.maxY - 10, width: k.width, height: k.minY - top.maxY + 20)))
         shape.path = p.cgPath
+        shape.shadowPath = p.cgPath                // a known shadow shape: no offscreen pass on every key press
         shape.fillColor = fill.cgColor
         label.frame = top
         label.textColor = traitCollection.userInterfaceStyle == .dark ? .white : .black
@@ -560,6 +590,7 @@ final class KeyPopup: UIView {
         let p = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerRadius: 10)
         p.append(UIBezierPath(roundedRect: CGRect(x: key.minX - x, y: h + 4, width: key.width, height: key.height), cornerRadius: 8.5))
         shape.path = p.cgPath
+        shape.shadowPath = p.cgPath
         shape.fillColor = fill.cgColor
         for (i, s) in list.enumerated() {
             let l = UILabel(frame: CGRect(x: 6 + CGFloat(i) * cell, y: 6, width: cell, height: h - 12))

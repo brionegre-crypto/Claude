@@ -42,8 +42,10 @@ final class TextAssist {
 
     var atSentenceStart: Bool {
         let b = before
-        let t = b.replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression)
-        return t.isEmpty || b.hasSuffix("\n") || ((t.hasSuffix(".") || t.hasSuffix("?") || t.hasSuffix("!")) && b.hasSuffix(" "))
+        if b.hasSuffix("\n") { return true }
+        // The last character that isn't a space or tab (no regex: this runs on every key).
+        guard let last = b.last(where: { $0 != " " && $0 != "\t" }) else { return true }
+        return ".?!".contains(last) && b.hasSuffix(" ")
     }
 
     // MARK: Typing
