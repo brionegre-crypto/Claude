@@ -139,7 +139,7 @@ final class KeyboardVoiceSession {
             while !Task.isCancelled, let self, self.voice.state == .listening || self.voice.state == .preparing {
                 let t = self.voice.liveText
                 if t != last { last = t; VoiceBridge.partial = t; VoiceBridge.post(.partial) }
-                try? await Task.sleep(for: .milliseconds(150))
+                try? await Task.sleep(for: .milliseconds(80))          // live words follow your voice closely
             }
         }
     }

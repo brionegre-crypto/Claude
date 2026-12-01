@@ -41,15 +41,32 @@ enum VoiceBridge {
     private static let partialKey = "voice.kb.partial", resultKey = "voice.kb.result", sessionEndsKey = "voice.kb.ends"
 
     // MARK: Shared values
+    //
+    // Live words, state, heartbeat and results go through small files in the shared App Group folder: shared
+    // UserDefaults can reach the other process late (the keyboard's live words lagged behind your voice). Files
+    // written atomically are seen by the other side straight away.
+
+    private static let folder: URL? = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.briangreenejr.keel")?
+        .appendingPathComponent("voice", isDirectory: true)
+    private static func fileURL(_ name: String) -> URL? {
+        guard let f = folder else { return nil }
+        if !FileManager.default.fileExists(atPath: f.path) { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+        return f.appendingPathComponent(name)
+    }
+    private static func readFile(_ name: String) -> Data? { fileURL(name).flatMap { try? Data(contentsOf: $0) } }
+    private static func writeFile(_ name: String, _ data: Data?) {
+        guard let u = fileURL(name) else { return }
+        if let data { try? data.write(to: u, options: .atomic) } else { try? FileManager.default.removeItem(at: u) }
+    }
 
     static var state: State {
-        get { State(rawValue: defaults?.string(forKey: stateKey) ?? "") ?? .off }
-        set { defaults?.set(newValue.rawValue, forKey: stateKey); post(.state) }
+        get { readFile("state").flatMap { String(data: $0, encoding: .utf8) }.flatMap(State.init(rawValue:)) ?? .off }
+        set { writeFile("state", Data(newValue.rawValue.utf8)); post(.state) }
     }
     /// The app writes this every second while a session runs; a stale heartbeat means the app isn't there.
     static var heartbeat: Date? {
-        get { defaults?.object(forKey: heartbeatKey) as? Date }
-        set { defaults?.set(newValue, forKey: heartbeatKey) }
+        get { readFile("heartbeat").flatMap { String(data: $0, encoding: .utf8) }.flatMap(Double.init).map(Date.init(timeIntervalSince1970:)) }
+        set { writeFile("heartbeat", newValue.map { Data(String($0.timeIntervalSince1970).utf8) }) }
     }
     static var sessionAlive: Bool { (heartbeat.map { Date().timeIntervalSince($0) < 3.5 } ?? false) && state != .off }
     static var sessionEnds: Date? {
@@ -57,16 +74,16 @@ enum VoiceBridge {
         set { defaults?.set(newValue, forKey: sessionEndsKey) }
     }
     static var request: Request? {
-        get { defaults?.data(forKey: requestKey).flatMap { try? JSONDecoder().decode(Request.self, from: $0) } }
-        set { defaults?.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: requestKey) }
+        get { readFile("request").flatMap { try? JSONDecoder().decode(Request.self, from: $0) } }
+        set { writeFile("request", newValue.flatMap { try? JSONEncoder().encode($0) }) }
     }
     static var partial: String {
-        get { defaults?.string(forKey: partialKey) ?? "" }
-        set { defaults?.set(newValue, forKey: partialKey) }
+        get { readFile("partial").flatMap { String(data: $0, encoding: .utf8) } ?? "" }
+        set { writeFile("partial", Data(newValue.utf8)) }
     }
     static var result: Result? {
-        get { defaults?.data(forKey: resultKey).flatMap { try? JSONDecoder().decode(Result.self, from: $0) } }
-        set { defaults?.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: resultKey) }
+        get { readFile("result").flatMap { try? JSONDecoder().decode(Result.self, from: $0) } }
+        set { writeFile("result", newValue.flatMap { try? JSONEncoder().encode($0) }) }
     }
 
     // MARK: Darwin notifications

@@ -356,12 +356,17 @@ final class KeelAssistant {
 // MARK: - Chat screen
 
 struct AssistantView: View {
+    /// Opened from the Captain's wheel: Log and Speak sit at the top, so the wheel still does what + did.
+    var fromWheel = false
+    @Environment(\.dismiss) private var dismissView
+    @State private var showLog = false
+    @State private var showSpeak = false
     @State private var assistant = KeelAssistant.shared
     @State private var input = ""
     @FocusState private var focused: Bool
 
-    private let suggestions = ["What's on today?", "Plan my afternoon", "Add “call the bank tomorrow 10am”",
-                               "What did Jordan email about?", "Start a 25 minute focus", "What's overdue?"]
+    /// Suggestions for where you are in the day.
+    private var suggestions: [String] { Captain.suggestions().items + ["Add “call the bank tomorrow 10am”"] }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -396,7 +401,10 @@ struct AssistantView: View {
             }
             .padding()
         }
-        .navigationTitle(Captain.title)
+.navigationTitle(Captain.title)
+        .sheet(isPresented: $showLog) { UniversalCaptureSheet() }
+        .sheet(isPresented: $showSpeak) { VoiceNoteView() }
+        .toolbar { if fromWheel { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismissView() } } } }
         .toolbar {
             if !assistant.messages.isEmpty {
                 Button("New chat") { assistant.reset() }
@@ -408,6 +416,16 @@ struct AssistantView: View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             Image(systemName: "steeringwheel").font(.system(size: 40)).foregroundStyle(DS.Palette.accent.gradient)
             Text(Captain.title).font(DS.Font.hero)
+            Text(Captain.suggestions().greeting).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+            if fromWheel {
+                HStack(spacing: 10) {
+                    Button { showLog = true } label: { Label("Log something", systemImage: "plus.circle.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).tint(DS.Palette.accent)
+                    Button { showSpeak = true } label: { Label("Speak", systemImage: "mic.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                }
+                .controlSize(.large)
+            }
             Text(assistant.isAvailable
                  ? "Runs on Apple Intelligence, on this iPhone. It can check your day, add and complete tasks, create events, find emails and start focus."
                  : "Turn on Apple Intelligence in iPhone Settings → Apple Intelligence & Siri to talk to the Captain (iPhone 15 Pro or newer).")

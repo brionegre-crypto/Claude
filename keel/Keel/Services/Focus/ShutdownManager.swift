@@ -68,6 +68,8 @@ final class ShutdownManager {
         isAuthorized = false
         blockingUnavailableReason = "Blocking apps uses Screen Time on iPhone. On Mac, focus hides your inbox and holds Keel's alerts."
         #else
+        // Already allowed: never ask again (Screen Time permission lasts until you turn it off in Settings).
+        if AuthorizationCenter.shared.authorizationStatus == .approved { isAuthorized = true; blockingUnavailableReason = nil; return }
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             isAuthorized = AuthorizationCenter.shared.authorizationStatus == .approved

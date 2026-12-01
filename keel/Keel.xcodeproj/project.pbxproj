@@ -81,6 +81,7 @@
 		348F61E75CBF91977C2EAF03 /* OnDeviceAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50AE0EC551C0F0F9AD8C3B78 /* OnDeviceAI.swift */; };
 		34A3D52DD7EA2B2F5CD93879 /* ICloudMail.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B66ACF0AB320A058F6291F /* ICloudMail.swift */; };
 		34C7B0F669E06B29E34C955D /* AppleMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F176C7EDB18B05EBF6AE81 /* AppleMessages.swift */; };
+		3523FCEBA86C477F38B4629E /* VoiceGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAFA5D7A60FCF0C6A00AE355 /* VoiceGuide.swift */; };
 		35886D8589B5147C0843866D /* IMAPServers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F0F0F8D28ED6F60B61B3A7 /* IMAPServers.swift */; };
 		3743811A3393AB3D339F35CE /* RoutineVoyage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 843449FE928FD8536D75ADD2 /* RoutineVoyage.swift */; };
 		37DED23C27B7FD0D653C7617 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23ADF7A72D12A070C5F39979 /* RoutinesView.swift */; };
@@ -766,6 +767,7 @@
 		FA74A6259E6B28182B9CF99E /* Clashes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Clashes.swift; sourceTree = "<group>"; };
 		FA81AC76EFE4BD69EB166CBE /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		FAB039BA792EE8C976BBB434 /* BodyDials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDials.swift; sourceTree = "<group>"; };
+		FAFA5D7A60FCF0C6A00AE355 /* VoiceGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceGuide.swift; sourceTree = "<group>"; };
 		FBB08F7C577200675EDE09B3 /* KeelTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KeelTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FD9E1F5D988AFBD58C0339E0 /* AIWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIWriter.swift; sourceTree = "<group>"; };
 		FE011CD048ECB582FB18D295 /* HelpCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpCenter.swift; sourceTree = "<group>"; };
@@ -873,6 +875,7 @@
 		17DDAF4E727E1D58BDFAAD45 /* Voice */ = {
 			isa = PBXGroup;
 			children = (
+				FAFA5D7A60FCF0C6A00AE355 /* VoiceGuide.swift */,
 				3069C4DED12E842301FBE27D /* VoiceUI.swift */,
 			);
 			path = Voice;
@@ -2252,6 +2255,7 @@
 				F8C8816D3A19A650F22ACF2F /* VoiceBridge.swift in Sources */,
 				C75D019A645F0B1B4137A31A /* VoiceCleanup.swift in Sources */,
 				BE75E18F27CC236446162ACE /* VoiceCommands.swift in Sources */,
+				3523FCEBA86C477F38B4629E /* VoiceGuide.swift in Sources */,
 				C6627B8D58B435CEF8EE6B2F /* VoiceUI.swift in Sources */,
 				754327B4C3B869AD985A368F /* VoiceVocabulary.swift in Sources */,
 				483A72AD8DE300B3AC5980AF /* WatchBridge.swift in Sources */,

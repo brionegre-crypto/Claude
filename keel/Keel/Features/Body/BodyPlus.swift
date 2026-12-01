@@ -168,6 +168,9 @@ struct DrinksCard: View {
                     Text("Water").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                     ProgressView(value: min(1, Double(water) / Double(max(1, goal)))).tint(.cyan)
                     Text("\(Drinks.format(water)) of \(Drinks.format(goal))").font(.caption2).monospacedDigit()
+                    if !WaterHealth.otherSources.isEmpty {
+                        Text("Includes " + WaterHealth.otherSources.joined(separator: ", ")).font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                    }
                 }
                 Spacer(minLength: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -317,13 +320,21 @@ enum WaterHealth {
     /// Water other apps logged today (ml). Refreshed when Body opens.
     static var otherAppsToday = 0
 
+    /// Asks once for saving water and caffeine and for READING water (so HidrateSpark, your Apple Watch and other
+    /// apps count). Asking only when saving was undecided meant phones that had answered before never got the
+    /// reading question, and water from other apps stayed at zero.
     private static func authorize() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
-        if store.authorizationStatus(for: water) == .notDetermined {
-            try? await store.requestAuthorization(toShare: [water, caffeine], read: [water])
+        let d = UserDefaults.standard
+        if store.authorizationStatus(for: water) == .notDetermined || !d.bool(forKey: "water.health.asked.v2") {
+            try? await store.requestAuthorization(toShare: [water, caffeine], read: [water, caffeine])
+            d.set(true, forKey: "water.health.asked.v2")
         }
         return store.authorizationStatus(for: water) == .sharingAuthorized
     }
+
+    /// Names of the other apps that logged water today (e.g. "HidrateSpark"), for the water card.
+    static var otherSources: [String] = []
 
     static func save(_ d: Drink) async {
         guard await authorize() else { return }
@@ -345,15 +356,17 @@ enum WaterHealth {
     }
 
     /// Today's water from other apps (not Keel's own entries, which are already counted).
-    static func refresh() async {
+    /// `ask`: allowed to show the Health permission sheet (only from Body or when you log a drink, never at launch).
+    static func refresh(ask: Bool = false) async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        _ = await authorize()
+        if ask { _ = await authorize() } else if !UserDefaults.standard.bool(forKey: "water.health.asked.v2") { return }
         let start = Calendar.current.startOfDay(for: Date())
         let pred = HKQuery.predicateForSamples(withStart: start, end: Date().addingTimeInterval(60))
         let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
         guard let found = try? await desc.result(for: store) else { return }
         let mine = Bundle.main.bundleIdentifier ?? ""
-        otherAppsToday = Int(found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) }
-            .reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
+        let others = found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) }
+        otherAppsToday = Int(others.reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
+        otherSources = Array(Set(others.map { $0.sourceRevision.source.name })).sorted()
     }
 }

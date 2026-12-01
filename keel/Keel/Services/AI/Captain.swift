@@ -27,6 +27,17 @@ enum Captain {
         }
     }
 
+    /// What to ask right now, by the time of day (shown when you open the Captain from the wheel).
+    static func suggestions(_ now: Date = Date()) -> (greeting: String, items: [String]) {
+        switch Calendar.current.component(.hour, from: now) {
+        case 4..<11: ("Morning. Let's set the heading.", ["Plan my day", "What's the one thing today?", "What's my first meeting?", "Did I take my meds?"])
+        case 11..<14: ("Midday check. Steady as she goes.", ["What should I do next?", "What's left before lunch ends?", "Quick wins for 15 minutes", "What's overdue?"])
+        case 14..<18: ("Afternoon. Let's land the important ones.", ["What should I do next?", "Start a 25 minute focus", "Who's waiting on me?", "What's overdue?"])
+        case 18..<22: ("Evening. Time to bring her into port.", ["How did today go?", "What's left for today?", "Plan tomorrow", "What's first tomorrow?"])
+        default: ("Late watch. Let's wind down.", ["What's first tomorrow?", "Help me wind down", "Brain dump what's on my mind", "Set tomorrow's top 3"])
+        }
+    }
+
     static let voiceKey = "captain.voice"
     static var voice: Voice { Voice(rawValue: UserDefaults.standard.string(forKey: voiceKey) ?? "") ?? .steady }
 

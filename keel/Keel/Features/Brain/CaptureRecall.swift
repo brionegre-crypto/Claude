@@ -331,11 +331,35 @@ final class AudioFileWriter: @unchecked Sendable {
     func close() { lock.lock(); file = nil; lock.unlock() }
 }
 
+/// Where a voice note goes. Asked each time unless you pick one to remember.
+enum VoiceNoteDestination: String, CaseIterable, Identifiable {
+    case ask, inbox, newPage, todayNote, existingPage, task
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ask: "Ask me each time"; case .inbox: "Let Keel sort it (capture inbox)"; case .newPage: "A new page in Notes"
+        case .todayNote: "Today's note"; case .existingPage: "A page I choose"; case .task: "Tasks (as a task)"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .ask: "questionmark.circle"; case .inbox: "tray.and.arrow.down"; case .newPage: "doc.badge.plus"
+        case .todayNote: "calendar"; case .existingPage: "doc.text"; case .task: "checklist"
+        }
+    }
+    static let key = "voice.note.destination"
+}
+
 struct VoiceNoteView: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var rec = VoiceNoteRecorder()
     @State private var saving = false
+    @AppStorage(VoiceNoteDestination.key) private var remembered = VoiceNoteDestination.ask.rawValue
+    @State private var asking = false
+    @State private var choosingPage = false
+    @State private var remember = false
+    @Query(sort: \Note.updatedAt, order: .reverse) private var pages: [Note]
 
     var body: some View {
         NavigationStack {
@@ -354,63 +378,106 @@ struct VoiceNoteView: View {
                         .frame(width: 80, height: 80).background(rec.recording ? Color.red : DS.Palette.accent, in: Circle())
                 }
                 .accessibilityLabel(rec.recording ? "Stop" : "Record")
-                Button { Task { await save() } } label: {
+                Button {
+                    if rec.recording { rec.stop() }
+                    let d = VoiceNoteDestination(rawValue: remembered) ?? .ask
+                    if d == .ask { asking = true } else if d == .existingPage { choosingPage = true } else { Task { await save(to: d) } }
+                } label: {
                     Label(saving ? "Tidying up…" : "Save", systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).disabled(rec.recording || rec.transcript.isEmpty || saving)
+                .buttonStyle(.borderedProminent).disabled(rec.transcript.isEmpty || saving)
+                Menu {
+                    Picker("Save voice notes to", selection: $remembered) {
+                        ForEach(VoiceNoteDestination.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
+                    }
+                } label: {
+                    Label("Saves to: " + (VoiceNoteDestination(rawValue: remembered) ?? .ask).title, systemImage: "folder")
+                        .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                }
             }
             .padding()
             .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { rec.stop(); dismiss() } } }
             .task { await rec.start(vocabulary: VoiceVocabulary.words(ctx)) }
+            .sheet(isPresented: $asking) { destinationSheet }
+            .sheet(isPresented: $choosingPage) { pagePicker }
         }
     }
 
-    /// Cleans up the words (keeps your meaning), files it in the capture inbox, and keeps the recording on the page.
-    private func save() async {
-        saving = true; defer { saving = false }
-        let raw = VoiceCleanup.tidy(VoiceCleanup.applyCommands(rec.transcript, snippets: VoiceVocabulary.snippets(ctx)))   // commands, fillers, repeats
-        // A spoken list ("grocery list: milk, eggs and bread", "first… then… finally…") becomes a list, not a paragraph.
-        if let list = SpokenList.detect(raw) {
-            var blocks = list.items.map { NoteBlock(kind: list.checklist ? .todo : .bullet, text: $0) }
-            if let url = rec.fileURL, let data = try? Data(contentsOf: url) {
-                let n = CaptureInbox.add(title: list.title, blocks: [], ctx: ctx)
-                let a = NoteAttachment(noteId: n.id, data: data, kind: "audio")
-                ctx.insert(a)
-                var audio = NoteBlock(kind: .code, text: "Voice note"); audio.lang = "keel-audio"; audio.refId = a.id.uuidString
-                blocks.insert(audio, at: 0)
-                n.blocks = blocks
-                try? FileManager.default.removeItem(at: url)
-            } else {
-                _ = CaptureInbox.add(title: list.title, blocks: blocks, ctx: ctx)
+    /// Where should this go? With "Always save here" to stop asking.
+    private var destinationSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(VoiceNoteDestination.allCases.filter { $0 != .ask }) { d in
+                        Button {
+                            if remember { remembered = d.rawValue }
+                            asking = false
+                            if d == .existingPage { choosingPage = true } else { Task { await save(to: d) } }
+                        } label: { Label(d.title, systemImage: d.icon) }
+                    }
+                }
+                Section { Toggle("Always save here (change it under Save)", isOn: $remember) }
             }
-            UndoCenter.shared.notify("Saved as a list of \(list.items.count)")
-            Haptics.success()
-            dismiss()
-            return
+            .navigationTitle("Save this voice note to…").navigationBarTitleDisplayMode(.inline)
         }
-        let clean = await AIRouter.shared.write("Tidy this voice note: fix punctuation, remove filler words and repeats, keep my words and meaning. If it's clearly a single to-do, start the first line with TASK:. If I listed several things, put each on its own line starting with '- '. Otherwise keep it as sentences. Reply with only the text.\n\n\(raw)") ?? raw
-        if clean.hasPrefix("TASK:") {
-            _ = QuickAdd.create(String(clean.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines), in: ctx)
-            UndoCenter.shared.notify("Added to Tasks")
+        .presentationDetents([.medium])
+    }
+
+    private var pagePicker: some View {
+        NavigationStack {
+            List(pages.filter { !$0.isTemplate && !$0.title.isEmpty && !$0.isDatabase }.prefix(60)) { n in
+                Button { choosingPage = false; Task { await save(to: .existingPage, page: n) } } label: {
+                    Label(n.title, systemImage: "doc.text")
+                }
+            }
+            .navigationTitle("Add to which page?").navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    /// Cleans the words (keeps your meaning), then files them where you chose, keeping the recording.
+    private func save(to dest: VoiceNoteDestination, page: Note? = nil) async {
+        saving = true; defer { saving = false }
+        let raw = VoiceCleanup.tidy(VoiceCleanup.applyCommands(rec.transcript, snippets: VoiceVocabulary.snippets(ctx)))
+        var title = String(raw.prefix(50))
+        var blocks: [NoteBlock]
+        if let list = SpokenList.detect(raw) {
+            title = list.title
+            blocks = list.items.map { NoteBlock(kind: list.checklist ? .todo : .bullet, text: $0) }
         } else {
-            var blocks = clean.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map { line -> NoteBlock in
+            let clean = await AIRouter.shared.write("Tidy this voice note: fix punctuation, remove filler words and repeats, keep my words and meaning. If I listed several things, put each on its own line starting with '- '. Otherwise keep it as sentences. Reply with only the text.\n\n\(raw)") ?? raw
+            title = String(clean.prefix(50))
+            blocks = clean.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map { line -> NoteBlock in
                 let t = line.trimmingCharacters(in: .whitespaces)
                 if t.hasPrefix("- ") || t.hasPrefix("• ") { return NoteBlock(kind: .bullet, text: String(t.dropFirst(2))) }
                 return NoteBlock(kind: .text, text: t)
             }
-            if let url = rec.fileURL, let data = try? Data(contentsOf: url) {
-                let n = CaptureInbox.add(title: String(clean.prefix(50)), blocks: [], ctx: ctx)
-                let a = NoteAttachment(noteId: n.id, data: data, kind: "audio")
-                ctx.insert(a)
-                var audio = NoteBlock(kind: .code, text: "Voice note"); audio.lang = "keel-audio"; audio.refId = a.id.uuidString
-                blocks.insert(audio, at: 0)
-                n.blocks = blocks
-                try? FileManager.default.removeItem(at: url)
-            } else {
-                _ = CaptureInbox.add(title: String(clean.prefix(50)), blocks: blocks, ctx: ctx)
-            }
         }
+        if dest == .task {
+            _ = QuickAdd.create(blocks.map(\.text).joined(separator: " "), in: ctx)
+            UndoCenter.shared.notify("Added to Tasks")
+            Haptics.success(); dismiss(); return
+        }
+        let target: Note
+        switch dest {
+        case .newPage: target = Note(title: title, blocks: []); ctx.insert(target)
+        case .todayNote: target = DailyNote.today(ctx)
+        case .existingPage: guard let page else { return }; target = page
+        default: target = CaptureInbox.add(title: title, blocks: [], ctx: ctx)
+        }
+        // The recording stays on the page, above the words.
+        if let url = rec.fileURL, let data = try? Data(contentsOf: url) {
+            let a = NoteAttachment(noteId: target.id, data: data, kind: "audio")
+            ctx.insert(a)
+            var audio = NoteBlock(kind: .code, text: "Voice note"); audio.lang = "keel-audio"; audio.refId = a.id.uuidString
+            blocks.insert(audio, at: 0)
+            try? FileManager.default.removeItem(at: url)
+        }
+        let existing = target.blocks.filter { !($0.kind == .text && $0.text.isEmpty) }
+        target.blocks = existing + blocks
+        target.updatedAt = Date()
+        try? ctx.save()
+        UndoCenter.shared.notify(dest == .inbox ? "Saved to your capture inbox" : "Saved to “\(target.title.isEmpty ? "Untitled" : target.title)”")
         Haptics.success()
         dismiss()
     }

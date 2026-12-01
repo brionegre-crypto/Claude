@@ -349,6 +349,9 @@ struct KeelVoiceSettings: View {
     var body: some View {
         Form {
             Section {
+                NavigationLink { LazyView(VoiceGuideView()) } label: { Label("How to use Keel Voice and the keyboard", systemImage: "book.fill") }
+            }
+            Section {
                 Toggle("Tidy up as I speak", isOn: $cleanup)
             } footer: {
                 Text("Removes “um” and repeats, keeps only your corrections (“Friday, no, Thursday”), adds punctuation and lists, and fits the tone to where you're writing. Apple Intelligence does it on this iPhone; Claude only if Apple Intelligence can't and you've connected it. “Use what I said” always puts back your exact words.")
@@ -485,6 +488,7 @@ struct VoiceSessionView: View {
             }
             .font(DS.Font.body).foregroundStyle(DS.Palette.ink).padding().background(DS.Palette.elevated, in: .rect(cornerRadius: 18))
             if let e = session.voice.error { Text(e).font(.caption).foregroundStyle(.red) }
+            NavigationLink { VoiceGuideView() } label: { Label("How this works", systemImage: "book") }.font(DS.Font.caption)
             Spacer()
             HStack {
                 Button("End session", role: .destructive) { session.end(); dismiss() }.buttonStyle(.bordered)

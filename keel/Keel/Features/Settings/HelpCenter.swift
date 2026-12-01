@@ -763,6 +763,7 @@ struct HelpCenterView: View {
                 }
                 Section {
                     NavigationLink { LazyView(FeatureGuideView()) } label: { Label("How Keel works: the full guide", systemImage: "book.pages") }
+                    NavigationLink { LazyView(VoiceGuideView()) } label: { Label("How to use Keel Voice and the keyboard", systemImage: "waveform") }
                     NavigationLink { LazyView(AssistantView()) } label: { Label("Ask Keel anything", systemImage: "bubble.left.and.text.bubble.right") }
                     NavigationLink { LazyView(KeelStatusView()) } label: { Label("Keel status (is everything connected?)", systemImage: "checkmark.seal") }
                     if let support = KeelServer.baseURL?.appendingPathComponent("support") {

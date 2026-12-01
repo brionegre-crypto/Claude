@@ -748,7 +748,7 @@ struct BodyQuickLog: View {
             .padding(.vertical, 2)
         }
         .id(tick)
-        .task { await WaterHealth.refresh(); tick += 1 }
+        .task { await WaterHealth.refresh(ask: true); tick += 1 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")
     }

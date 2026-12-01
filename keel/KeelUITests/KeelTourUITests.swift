@@ -53,11 +53,12 @@ final class KeelTourUITests: XCTestCase {
         }
 
         // The Log button in the middle of the floating bar: the one-line capture sheet.
-        tap(barButton("log"))
+        tap(barButton("log")); tap(app.buttons["Log something"])
         checkpoint("log")
         tap(app.navigationBars["Capture"].buttons["Cancel"])     // close the sheet
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.navigationBars["Capture"])
         wait(for: [gone], timeout: 5)
+        tap(app.navigationBars["Ask the Captain"].buttons["Close"])   // and the Captain behind it
 
         // Body: the Body card on Home opens the full Body screen.
         let body = find("Body")
@@ -178,7 +179,7 @@ final class KeelTourUITests: XCTestCase {
         tap(app.navigationBars["Keel Voice"].buttons.element(boundBy: 0))
         tap(app.navigationBars["Settings"].buttons["Done"])
 
-        tap(barButton("log"))
+        tap(barButton("log")); tap(app.buttons["Log something"])
         let mic = app.descendants(matching: .any)["keelVoice.mic"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 5), "no mic in the Log sheet")
         checkpoint("kv2-log-mic")

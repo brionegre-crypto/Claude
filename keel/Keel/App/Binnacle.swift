@@ -95,7 +95,7 @@ struct BinnacleShell: View {
             }
         }
         .onChange(of: router.tab) { _, _ in built.insert(current) }
-        .sheet(isPresented: $showLog) { UniversalCaptureSheet() }
+        .sheet(isPresented: $showLog) { NavigationStack { AssistantView(fromWheel: true) } }
         .sheet(isPresented: $showVoice) { VoiceNoteView() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -141,11 +141,12 @@ struct BinnacleShell: View {
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// Tap: the one-line Log. Hold: speak it.
+    /// The Captain's wheel. Tap: the Captain, with suggestions for this time of day plus Log and Speak.
+    /// Hold: speak straight away.
     private var logButton: some View {
         let red = PaletteCache.look == .chart ? Nautical.chartRed : DS.Palette.accent
-        return Image(systemName: "plus")
-            .font(.system(size: 24, weight: .semibold))
+        return Image(systemName: "steeringwheel")
+            .font(.system(size: 26, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 56, height: 56)
             .background(red, in: Circle())
@@ -156,9 +157,9 @@ struct BinnacleShell: View {
             .onTapGesture { Haptics.tap(); showLog = true }
             .onLongPressGesture(minimumDuration: 0.35) { Haptics.capture(); showVoice = true }
             .accessibilityElement()
-            .accessibilityLabel("Log")
+            .accessibilityLabel("The Captain")
             .accessibilityIdentifier("tab.log")
-            .accessibilityHint("Add a task, event, note, reminder or meal. Hold to speak.")
+            .accessibilityHint("Ask the Captain, or log a task, event, note, reminder or meal. Hold to speak.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { showLog = true }
             .accessibilityAction(named: "Speak") { showVoice = true }

@@ -96,6 +96,7 @@ struct KeelApp: App {
                 #endif
                 MeetingAutopilot.syncActivity()                         // Lock Screen timer for a meeting in progress
                 KeyboardVoiceSession.shared.keelOpened()                 // keyboard mic ready without a trip to Keel (if chosen)
+                Task { await WaterHealth.refresh() }                     // HidrateSpark, Apple Watch and other apps' water
                 // Shared items and the morning rollover: right after the first frame, they change what's on screen.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(600))
@@ -437,7 +438,7 @@ private struct RouterSheets: ViewModifier {
             .sheet(isPresented: $router.showSettings) { AccountsView() }
             .sheet(isPresented: $router.showPlan) { PlanRitualView() }
             .modifier(MoreRouterSheets(router: router))
-            .fullScreenCover(isPresented: $router.showVoiceSession) { VoiceSessionView() }
+            .fullScreenCover(isPresented: $router.showVoiceSession) { NavigationStack { VoiceSessionView() } }
     }
 }
 
