@@ -338,6 +338,7 @@ struct TeamBoardsView: View {
                 .onDelete { idx in boards.remove(atOffsets: idx); TeamAPI.boards = boards }
             }
             Section {
+                Button("Start a family space", systemImage: "house.fill") { createFamily() }
                 Button("New board", systemImage: "plus.circle.fill") { creating = true }
                 Button("Join with an invitation or link", systemImage: "link.badge.plus") { joining = true }
             }
@@ -393,6 +394,23 @@ struct TeamBoardsView: View {
         Task {
             do { let r = try await TeamAPI.create(name: n, secure: newSecure); boards = TeamAPI.boards; open = r; error = nil }
             catch TeamError.signIn { needsSignIn = TeamAPI.ownHost; error = "Sign in with Apple to create a private board." }
+            catch let e { error = e.localizedDescription }
+        }
+    }
+
+    /// A private Family board, ready to use: the groceries run and the weekly chores, then invite your family
+    /// (people button on the board). Everyone sees the same tasks, chat and family calendar.
+    private func createFamily() {
+        Task {
+            do {
+                let r = try await TeamAPI.create(name: "Family", secure: true)
+                let starters = ["Groceries: milk, eggs, bread (edit me)", "Take out the trash", "Laundry", "Clean the kitchen",
+                                "Plan dinners for the week", "Family night: pick a movie or game"]
+                for t in starters { _ = try? await TeamAPI.change(r, ["op": "add", "title": t, "assignee": "", "due": ""]) }
+                boards = TeamAPI.boards; open = r; error = nil
+                Haptics.success()
+            }
+            catch TeamError.signIn { needsSignIn = TeamAPI.ownHost; error = "Sign in with Apple to create your family space." }
             catch let e { error = e.localizedDescription }
         }
     }

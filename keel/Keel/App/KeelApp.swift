@@ -439,6 +439,8 @@ private struct RouterSheets: ViewModifier {
             .sheet(isPresented: $router.showPlan) { PlanRitualView() }
             .modifier(MoreRouterSheets(router: router))
             .fullScreenCover(isPresented: $router.showVoiceSession) { NavigationStack { VoiceSessionView() } }
+            .sheet(isPresented: $router.showQuickReplies) { NavigationStack { QuickRepliesView() } }
+            .fullScreenCover(item: Binding(get: { router.pauseApp.map { PauseItem(app: $0) } }, set: { router.pauseApp = $0?.app })) { p in PauseView(app: p.app) }
     }
 }
 
@@ -555,6 +557,7 @@ struct KeelCommands: Commands {
             Button("Search Everything") { AppRouter.shared.showSearch = true }.keyboardShortcut("f")
             Button("Start Focus") { AppRouter.shared.showFocus = true }.keyboardShortcut("f", modifiers: [.command, .option])   // ⇧⌘F is Forward in email
             Button("Plan My Day") { AppRouter.shared.showPlan = true }.keyboardShortcut("p", modifiers: [.command, .shift])
+            Button("Speak to Keel (Keel Voice)") { AppRouter.shared.showVoice = true }.keyboardShortcut("d", modifiers: [.command, .shift])
             Button("Journal") { AppRouter.shared.showJournal = true }.keyboardShortcut("j", modifiers: [.command, .shift])
         }
     }

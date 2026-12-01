@@ -92,7 +92,7 @@ enum Drinks {
         all = all + [d]
         Haptics.tap()
         scheduleWaterNudge()
-        Task { await WaterHealth.save(d) }
+        Task { await WaterHealth.save(d); await WaterHealth.refresh() }   // the first drink asks for Health, then counts other apps
     }
 
     /// Caffeine lasts: stop about 8 hours before tonight's bedtime.

@@ -15,7 +15,9 @@
 		026096438CDC391AB0D3EEDE /* SmartAlarm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0CB9DC88BCC05446221580 /* SmartAlarm.swift */; };
 		0330C41717DCAA373E495C36 /* FocusForecast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA9C99249A993EEC229E97F /* FocusForecast.swift */; };
 		03975DB3BA427651C4160195 /* Blocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 131DAD5DF86362CE76AFE36D /* Blocks.swift */; };
+		059329ED1A0C2624AC395B26 /* PauseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CC9AEEC6ED4E8F5CB59315F /* PauseView.swift */; };
 		059AF80F437568EFFDE8FEB7 /* BodyHero.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6348E24A8F648603DC6B930 /* BodyHero.swift */; };
+		065B699F6507FB7F56543E80 /* CaptainCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41CC86677A55617BD5E36AB9 /* CaptainCards.swift */; };
 		06A84DCFD13EB3F46659AF4E /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87BA63B48C9EAC76390B2DFC /* ShareViewController.swift */; };
 		06EF33AE40ADBFA52D07B3D3 /* NutritionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A56BAA85C5ECA175F21729 /* NutritionModels.swift */; };
 		0758D3AC70AEE42440B5B3CB /* CalendarRoles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03A9C1506E69678EBA5CBEE /* CalendarRoles.swift */; };
@@ -140,6 +142,7 @@
 		695654AC935393D6832256F8 /* UnsubscribePrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27BBAA120F6BC68239768D2 /* UnsubscribePrompt.swift */; };
 		6980E570787EF9BEDB79A4ED /* MeetingRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14F2099627ADCE0C958846B /* MeetingRecorder.swift */; };
 		69A422EA27F2394695556562 /* KeelWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = D643583982242DEBB8CC3170 /* KeelWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		69B137EC67DF478FD2DCF54D /* KeelFocusMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8466BCF5FC9F85D234B26FF4 /* KeelFocusMonitor.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		69CD9229D4F9C6B28E1BF587 /* KitMind.swift in Sources */ = {isa = PBXBuildFile; fileRef = C362FDE436C510F92226E5A7 /* KitMind.swift */; };
 		6CB9A82BF9BF4CC3E4C55012 /* CatchUpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45AE02067811B5BC05789363 /* CatchUpView.swift */; };
 		6DC689936879A8036CF94787 /* ConnectedApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F556A0353D464C0C7136C5 /* ConnectedApps.swift */; };
@@ -198,6 +201,7 @@
 		90409F31BF8E923772B24AB8 /* JournalTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77F705E8CA141EB96FC73EB4 /* JournalTimelineView.swift */; };
 		926EE8DDC3CCB0A64FABA89F /* BioAge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BB795CAD8C6942F63916DA7 /* BioAge.swift */; };
 		929C5D8CB47E08583F5B20D8 /* ThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C59E6010C46F5FF12818CEAD /* ThreadView.swift */; };
+		9456BA15623F7D681F2FF564 /* ScheduledBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2C0CCC0FDD9A35CB7ACF3 /* ScheduledBlocks.swift */; };
 		9620DDBCA2454C686EDBCE2E /* BodyAnatomy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65AA02984F8EDA731B3FC59E /* BodyAnatomy.swift */; };
 		96BEB15631A34FF57793C9E4 /* SnippetsDigest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B7B5EAC4BC0C0D34D5C011 /* SnippetsDigest.swift */; };
 		9896625B676456F9C0D82E39 /* LaunchReady.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D6AA669DE638D1F992BF4C5 /* LaunchReady.swift */; };
@@ -238,6 +242,7 @@
 		AEA0B8BD83287B5BABEDB968 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C252D173987B00D25462AF /* Models.swift */; };
 		B20AD0E78E4D286BFF0D776D /* ImportEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84BAC79E066C20D28E6143A4 /* ImportEngine.swift */; };
 		B233DE87669458B1A69389CF /* WatchShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FAE3DDA9D4006FAEA5CA68D /* WatchShared.swift */; };
+		B246E7B48C8B3DED5677471F /* FocusMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD9995352249F66062719E7 /* FocusMonitor.swift */; };
 		B37C9261974F622FD2EDA1B1 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AAD56951A8EABC3E1B4B1E0 /* DesignSystem.swift */; };
 		B3BB807DB86C2D0EA1BB4D43 /* CaptureRecall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B7B17628822ED448FF8FECB /* CaptureRecall.swift */; };
 		B4CAB9D878D0BC182CF97F35 /* MailNotify.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C600D995D9CB801F6B7DB7 /* MailNotify.swift */; };
@@ -386,6 +391,13 @@
 			remoteGlobalIDString = 0349D24B5128121921653E51;
 			remoteInfo = KeelWidgets;
 		};
+		E37E2834849A1213D2893D58 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 21CE5A12478C27C89D8E099F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3EC207C3B113EFF7F0084A15;
+			remoteInfo = KeelFocusMonitor;
+		};
 		F47EFB172EB89E54DAF8A1C9 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 21CE5A12478C27C89D8E099F /* Project object */;
@@ -417,6 +429,7 @@
 				1353B8274DDFC4B7A2987991 /* KeelShare.appex in Embed Foundation Extensions */,
 				AACF114B5053D76DD9FC3638 /* KeelSafari.appex in Embed Foundation Extensions */,
 				70C556827A184A4B0A34DF5F /* KeelKeyboard.appex in Embed Foundation Extensions */,
+				69B137EC67DF478FD2DCF54D /* KeelFocusMonitor.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -461,6 +474,7 @@
 		131DAD5DF86362CE76AFE36D /* Blocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blocks.swift; sourceTree = "<group>"; };
 		13503BEF35A713696C333CDC /* VoiceCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCommands.swift; sourceTree = "<group>"; };
 		13FF358B9E4EDFE0FF591873 /* KeelKeyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KeelKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		1469FD8D5885A69B043C87C6 /* KeelFocusMonitor.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KeelFocusMonitor.entitlements; sourceTree = "<group>"; };
 		14D1D78C56734503A909291D /* ClaudeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeBridge.swift; sourceTree = "<group>"; };
 		15825755A21442E303748192 /* HealthLogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthLogs.swift; sourceTree = "<group>"; };
 		17C252D173987B00D25462AF /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -523,6 +537,8 @@
 		3BB1D4FBC77EA9C22FF7D1C4 /* MailOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailOutbox.swift; sourceTree = "<group>"; };
 		3BB795CAD8C6942F63916DA7 /* BioAge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BioAge.swift; sourceTree = "<group>"; };
 		3C7BA8DD887586217E12E6EB /* KeelKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KeelKeyboard.entitlements; sourceTree = "<group>"; };
+		3CC9AEEC6ED4E8F5CB59315F /* PauseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PauseView.swift; sourceTree = "<group>"; };
+		41CC86677A55617BD5E36AB9 /* CaptainCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptainCards.swift; sourceTree = "<group>"; };
 		41D9E89F2811C04F9A356D75 /* Polish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Polish.swift; sourceTree = "<group>"; };
 		42A27BFD8A306D1105C6A257 /* MailExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailExtras.swift; sourceTree = "<group>"; };
 		430FEBA07DBE819D0BEA460D /* HabitsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitsView.swift; sourceTree = "<group>"; };
@@ -612,6 +628,7 @@
 		83A06C580A0352DA59548C19 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		84157F260D0394A8FAAA835A /* SwipeDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeDecoder.swift; sourceTree = "<group>"; };
 		843449FE928FD8536D75ADD2 /* RoutineVoyage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineVoyage.swift; sourceTree = "<group>"; };
+		8466BCF5FC9F85D234B26FF4 /* KeelFocusMonitor.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KeelFocusMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		84BAC79E066C20D28E6143A4 /* ImportEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportEngine.swift; sourceTree = "<group>"; };
 		85ABD456897CFC1ECD136636 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		85FB2595633B660B60D4620C /* BodyLife.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyLife.swift; sourceTree = "<group>"; };
@@ -626,6 +643,7 @@
 		88F211E96A0C3E99A243AAF8 /* BodyExperiments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyExperiments.swift; sourceTree = "<group>"; };
 		8ACA18C3CC9814DF20FF8298 /* KeelTips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeelTips.swift; sourceTree = "<group>"; };
 		8B07F731391BF725E0DAE34A /* AutopilotMore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutopilotMore.swift; sourceTree = "<group>"; };
+		8BD2C0CCC0FDD9A35CB7ACF3 /* ScheduledBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledBlocks.swift; sourceTree = "<group>"; };
 		8DEEBF528E3474894C68514F /* GoalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalsView.swift; sourceTree = "<group>"; };
 		8DF811CE33148A8C868866BD /* InboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxView.swift; sourceTree = "<group>"; };
 		8F2B871E95739B31F6282566 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
@@ -707,6 +725,7 @@
 		CAF6EC4CC39DCCBCD03A65EC /* KeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeysView.swift; sourceTree = "<group>"; };
 		CC37BF6C47C489D8C9EB71CE /* KeyboardSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardSession.swift; sourceTree = "<group>"; };
 		CD57A5D556F492976F0DB0F5 /* TripScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripScanner.swift; sourceTree = "<group>"; };
+		CDD9995352249F66062719E7 /* FocusMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusMonitor.swift; sourceTree = "<group>"; };
 		CDE261303178128DC2353530 /* CheckInCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInCard.swift; sourceTree = "<group>"; };
 		CEC81D332BB367C4D33D8162 /* CommandBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandBar.swift; sourceTree = "<group>"; };
 		D03A9C1506E69678EBA5CBEE /* CalendarRoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarRoles.swift; sourceTree = "<group>"; };
@@ -760,6 +779,7 @@
 		F4BF5263BCB2495367B086EF /* CalendarAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarAI.swift; sourceTree = "<group>"; };
 		F64B97A4E64A20ED1E46A2A6 /* ScheduledMailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledMailView.swift; sourceTree = "<group>"; };
 		F6A054D6FD4C70A9C93B8F7C /* MailPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailPush.swift; sourceTree = "<group>"; };
+		F778E91458196FDDE605948A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		F8D1B64E715E6198F9DF03D2 /* KeelLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeelLook.swift; sourceTree = "<group>"; };
 		F8F49A27B3A7F949D494C1BC /* KeelServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeelServer.swift; sourceTree = "<group>"; };
 		F91972B6F55ADB8C4B192594 /* MailScanners.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailScanners.swift; sourceTree = "<group>"; };
@@ -779,6 +799,7 @@
 			isa = PBXGroup;
 			children = (
 				DFFC4DBF7D60E11E05E9A292 /* Keel.app */,
+				8466BCF5FC9F85D234B26FF4 /* KeelFocusMonitor.appex */,
 				13FF358B9E4EDFE0FF591873 /* KeelKeyboard.appex */,
 				86815C21DB20F9F66C64623D /* KeelSafari.appex */,
 				6A713FF0E72F2CE1AEE80CC5 /* KeelShare.appex */,
@@ -993,6 +1014,16 @@
 			path = AI;
 			sourceTree = "<group>";
 		};
+		3EBBC62D8034BA0007AF6F3C /* KeelFocusMonitor */ = {
+			isa = PBXGroup;
+			children = (
+				CDD9995352249F66062719E7 /* FocusMonitor.swift */,
+				F778E91458196FDDE605948A /* Info.plist */,
+				1469FD8D5885A69B043C87C6 /* KeelFocusMonitor.entitlements */,
+			);
+			path = KeelFocusMonitor;
+			sourceTree = "<group>";
+		};
 		3EF88156D85B4DC8146F22E2 /* AIPlus */ = {
 			isa = PBXGroup;
 			children = (
@@ -1120,6 +1151,7 @@
 			isa = PBXGroup;
 			children = (
 				B4C33FF8EC0244B48F756492 /* BrainDump.swift */,
+				41CC86677A55617BD5E36AB9 /* CaptainCards.swift */,
 				CDE261303178128DC2353530 /* CheckInCard.swift */,
 				FA3F5A395658FD4A86004A59 /* Compass.swift */,
 				A2EAC0E1B0C447C73311EBCD /* DidYouKnow.swift */,
@@ -1442,6 +1474,7 @@
 			children = (
 				B20532AA531EF53E3211CB48 /* _locales */,
 				F42D77EC062728740A115C6A /* Keel */,
+				3EBBC62D8034BA0007AF6F3C /* KeelFocusMonitor */,
 				B55A6C20C68B34BD215F269D /* KeelKeyboard */,
 				95F4F4B795154F16E97FD26A /* KeelSafari */,
 				ADF8E1797BD783F52B170ACD /* KeelShare */,
@@ -1503,7 +1536,9 @@
 				D767C6F1284878A75B2F9EE4 /* FocusReflection.swift */,
 				4C8DABB95D11D41F56953391 /* FocusRoomView.swift */,
 				ECB947CEC5E491E34C4572D7 /* FocusView.swift */,
+				3CC9AEEC6ED4E8F5CB59315F /* PauseView.swift */,
 				66A01D45351554AE6265F151 /* SavePoints.swift */,
+				8BD2C0CCC0FDD9A35CB7ACF3 /* ScheduledBlocks.swift */,
 			);
 			path = Focus;
 			sourceTree = "<group>";
@@ -1694,6 +1729,23 @@
 			productReference = 6A713FF0E72F2CE1AEE80CC5 /* KeelShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		3EC207C3B113EFF7F0084A15 /* KeelFocusMonitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C986C29487D59A5BF06E0C85 /* Build configuration list for PBXNativeTarget "KeelFocusMonitor" */;
+			buildPhases = (
+				78E4C506C3AE584A01E12CA1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KeelFocusMonitor;
+			packageProductDependencies = (
+			);
+			productName = KeelFocusMonitor;
+			productReference = 8466BCF5FC9F85D234B26FF4 /* KeelFocusMonitor.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		4E661495CF439B10D6168301 /* KeelSafari */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0D41975F58940C361D37E5C8 /* Build configuration list for PBXNativeTarget "KeelSafari" */;
@@ -1784,6 +1836,7 @@
 				BE3D11127B2AD405D6CB1273 /* PBXTargetDependency */,
 				BD07D9A6A82CC167E6E5A066 /* PBXTargetDependency */,
 				A150A87073E836FE375457B6 /* PBXTargetDependency */,
+				04C7C24211909AED967DC751 /* PBXTargetDependency */,
 			);
 			name = Keel;
 			packageProductDependencies = (
@@ -1847,6 +1900,10 @@
 						DevelopmentTeam = NT3YQF6DM5;
 						ProvisioningStyle = Automatic;
 					};
+					3EC207C3B113EFF7F0084A15 = {
+						DevelopmentTeam = NT3YQF6DM5;
+						ProvisioningStyle = Automatic;
+					};
 					4E661495CF439B10D6168301 = {
 						DevelopmentTeam = NT3YQF6DM5;
 						ProvisioningStyle = Automatic;
@@ -1898,6 +1955,7 @@
 				0349D24B5128121921653E51 /* KeelWidgets */,
 				4E661495CF439B10D6168301 /* KeelSafari */,
 				0D45B085DAEF233D57776430 /* KeelShare */,
+				3EC207C3B113EFF7F0084A15 /* KeelFocusMonitor */,
 				54297F7B03F12FDACBC57E6B /* KeelKeyboard */,
 				D6B83E7921FCC48287D47155 /* KeelWatch */,
 				6D16ED1FDD27E9112AC3E516 /* KeelWatchWidgets */,
@@ -2039,6 +2097,7 @@
 				CF1624DA4B3A66E317B98BEF /* CalendarService.swift in Sources */,
 				2F403D9867E4E01BEF8FF755 /* CalendarView.swift in Sources */,
 				C521E598DF65CC2F6845F4C3 /* Captain.swift in Sources */,
+				065B699F6507FB7F56543E80 /* CaptainCards.swift in Sources */,
 				B3BB807DB86C2D0EA1BB4D43 /* CaptureRecall.swift in Sources */,
 				6CB9A82BF9BF4CC3E4C55012 /* CatchUpView.swift in Sources */,
 				2D64B29A8AE05298026C1B41 /* CheckInCard.swift in Sources */,
@@ -2189,6 +2248,7 @@
 				348F61E75CBF91977C2EAF03 /* OnDeviceAI.swift in Sources */,
 				4862FFCD74C410C71853EE24 /* Onboarding.swift in Sources */,
 				795EA45F9897AFFF42F293CA /* OverwhelmedView.swift in Sources */,
+				059329ED1A0C2624AC395B26 /* PauseView.swift in Sources */,
 				871C6890757E8ED622D68AD9 /* PeopleView.swift in Sources */,
 				DD0573D6872D27C06BF65623 /* Performance.swift in Sources */,
 				74616BD98FC6F77E70C687F3 /* PersonalDiet.swift in Sources */,
@@ -2210,6 +2270,7 @@
 				3743811A3393AB3D339F35CE /* RoutineVoyage.swift in Sources */,
 				37DED23C27B7FD0D653C7617 /* RoutinesView.swift in Sources */,
 				CB64E7F6984FC8D142D11C4E /* SavePoints.swift in Sources */,
+				9456BA15623F7D681F2FF564 /* ScheduledBlocks.swift in Sources */,
 				9BCAF8B6CA315536E008BC16 /* ScheduledMailView.swift in Sources */,
 				62C71612EEA9C66196B97390 /* ScreenerView.swift in Sources */,
 				C28C083DEC4DD5EB94FD7905 /* ScreenshotTasksView.swift in Sources */,
@@ -2322,6 +2383,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		78E4C506C3AE584A01E12CA1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B246E7B48C8B3DED5677471F /* FocusMonitor.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A77403B4BB5D278A08C29699 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2352,6 +2421,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		04C7C24211909AED967DC751 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 3EC207C3B113EFF7F0084A15 /* KeelFocusMonitor */;
+			targetProxy = E37E2834849A1213D2893D58 /* PBXContainerItemProxy */;
+		};
 		1C4957FC14611E37471E02AF /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 0349D24B5128121921653E51 /* KeelWidgets */;
@@ -2673,6 +2748,26 @@
 			};
 			name = Release;
 		};
+		84EEDAB047EAFD2CC09E0F1F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KeelFocusMonitor/KeelFocusMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = KeelFocusMonitor/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.briangreenejr.keel.FocusMonitor;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		8A15B079CAF2E3F4F568A6E2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2788,6 +2883,26 @@
 				TEST_TARGET_NAME = Keel;
 			};
 			name = Debug;
+		};
+		BDB244D5A7FBA4DF68C2E22F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = KeelFocusMonitor/KeelFocusMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = KeelFocusMonitor/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.briangreenejr.keel.FocusMonitor;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
 		};
 		C4784F7AD6165C6307C759E3 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -2974,6 +3089,15 @@
 			buildConfigurations = (
 				F8C1EE980E7F0951F403462F /* Debug */,
 				9DE3D84851523C968C704759 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C986C29487D59A5BF06E0C85 /* Build configuration list for PBXNativeTarget "KeelFocusMonitor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				84EEDAB047EAFD2CC09E0F1F /* Debug */,
+				BDB244D5A7FBA4DF68C2E22F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

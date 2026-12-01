@@ -129,6 +129,12 @@ struct FocusView: View {
                     }
                 }
             }
+            NavigationLink { ScheduledBlocksView() } label: {
+                Label("Scheduled blocks: apps blocked at set times, every week", systemImage: "calendar.badge.clock").font(DS.Font.caption)
+            }
+            NavigationLink { PauseSetupView() } label: {
+                Label("Keel Pause: breathe before distracting apps open", systemImage: "wind").font(DS.Font.caption)
+            }
             Button {
                 // Without Screen Time permission, Shield/Locked still run as Soft focus plus the cool-down.
                 withAnimation(DS.spring) { ctx.insert(shutdown.start(minutes: minutes, level: level, task: preselected)) }

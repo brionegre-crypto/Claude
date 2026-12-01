@@ -50,6 +50,13 @@ if [ "${KEEL_WATCH:-1}" != "1" ]; then
   echo "Apple Watch app left out of this build (KEEL_WATCH=0)."
 fi
 
+# Scheduled app blocks: the KeelFocusMonitor extension needs Apple to approve the Family Controls (Distribution)
+# entitlement for com.briangreenejr.keel.FocusMonitor. Off until then; set KEEL_FOCUS_MONITOR=1 to include it.
+if [ "${KEEL_FOCUS_MONITOR:-0}" != "1" ]; then
+  sed -i '' -e '/- target: KeelFocusMonitor /{N;d;}' project.yml
+  echo "Scheduled app blocks left out of this build (set KEEL_FOCUS_MONITOR=1 once Apple approves its entitlement)."
+fi
+
 # Safari extension ("Save to Keel" in Safari, with highlights): needs the App ID com.briangreenejr.keel.safari with
 # App Groups (group.com.briangreenejr.keel) registered first. Off until then; set KEEL_SAFARI=1 in the workflow to include it.
 if [ "${KEEL_SAFARI:-0}" != "1" ]; then

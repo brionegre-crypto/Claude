@@ -40,9 +40,9 @@ struct TaskEntityQuery: EntityStringQuery {
 // MARK: - Intents
 
 struct AskKeelIntent: AppIntent {
-    static let title: LocalizedStringResource = "Ask Keel"
-    static let description: IntentDescription = "Ask Keel's on-device AI about your day, or tell it to do something."
-    @Parameter(title: "Question", requestValueDialog: "What do you want to ask Keel?") var question: String
+    static let title: LocalizedStringResource = "Ask the Captain"
+    static let description: IntentDescription = "Ask the Captain (Keel Intelligence) about your day, or tell it to do something."
+    @Parameter(title: "Question", requestValueDialog: "What do you want to ask the Captain?") var question: String
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let answer = await KeelAssistant.shared.ask(question)
@@ -254,6 +254,21 @@ struct PlanMyDayIntent: AppIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         AppRouter.shared.showPlan = true
+        return .result()
+    }
+}
+
+
+/// one sec–style pause: run from a Shortcuts automation ("When Instagram is opened → Keel Pause"). Opens Keel's
+/// breathing pause, where you choose to go on or go back to what you meant to do.
+struct PauseBeforeAppIntent: AppIntent {
+    static let title: LocalizedStringResource = "Keel Pause"
+    static let description: IntentDescription = "A short breathing pause before a distracting app opens. Add it to a Shortcuts automation for that app."
+    static let openAppWhenRun = true
+    @Parameter(title: "App name", default: "this app") var appName: String
+
+    @MainActor func perform() async throws -> some IntentResult {
+        AppRouter.shared.pauseApp = appName
         return .result()
     }
 }

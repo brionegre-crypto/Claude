@@ -135,7 +135,7 @@ struct HomeView: View {
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
             .task(id: dayKey) { rebuild() }
-            .onAppear { HomeModules.addVoyageOnce() }
+            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
                     try? await Task.sleep(for: .seconds(60))
@@ -872,7 +872,8 @@ struct BridgeGauge: View {
 enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
          clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
-         energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared
+         energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared,
+         captainReplan, captainNudge, captainWeekly
     var id: String { rawValue }
 
     /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
@@ -895,6 +896,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .energy: "Energy level"; case .todayPlan: "Today's plan (AI)"; case .upNext: "Up next (meetings)"; case .countdown: "Countdowns"
         case .promises: "Promises"; case .followUps: "Awaiting reply"; case .keepInTouch: "Keep in touch"; case .weeklyReview: "Weekly review"
         case .dayReview: "Day in review (evening)"; case .nextPeople: "Who you're meeting next"; case .shared: "Shared to Keel"
+        case .captainReplan: "The Captain: re-plan when things slip"; case .captainNudge: "The Captain: next heading"; case .captainWeekly: "The Captain's weekly report"
         }
     }
     var icon: String {
@@ -908,6 +910,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .promises: "hand.raised.fill"; case .followUps: "bubble.left.and.exclamationmark.bubble.right"; case .keepInTouch: "person.2.fill"
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"
+        case .captainReplan: "arrow.triangle.2.circlepath"; case .captainNudge: "steeringwheel"; case .captainWeekly: "chart.bar.doc.horizontal"
         }
     }
 
@@ -937,6 +940,9 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .planRitual: PlanRitualPrompt()
         case .nextPeople: NextMeetingPeopleCard()
         case .shared: SharedToKeelCard()
+        case .captainReplan: CaptainReplanCard()
+        case .captainNudge: CaptainNudgeCard()
+        case .captainWeekly: CaptainWeeklyReportCard()
         case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
             if let c = classic { TodayView(only: [c]) }
         }
@@ -971,13 +977,22 @@ enum HomeHero {
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.voyage, .needsYou, .meds, .body, .didYouKnow]
+    static let defaults: [HomeModule] = [.captainReplan, .captainNudge, .voyage, .needsYou, .meds, .body, .captainWeekly, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
     }
 
     /// Full Today is gone, and it was where your routines were ticked off: put the Voyage on Today once for anyone
     /// who had already chosen their cards (they can remove it in Edit Today).
+    /// The Captain's cards arrived after you set up Today: add them once (top for the nudges, report lower down).
+    static func addCaptainOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.captain.added") else { return }
+        d.set(true, forKey: "home.captain.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("captain") else { return }
+        d.set("captainReplan,captainNudge," + raw + ",captainWeekly", forKey: key)
+    }
+
     static func addVoyageOnce() {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "home.voyage.added") else { return }

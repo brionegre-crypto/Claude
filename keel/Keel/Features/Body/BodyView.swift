@@ -226,6 +226,7 @@ struct BodyView: View {
         } else if BodyHealth.available {
             connectCard
             if PaletteCache.look == .chart && isToday { GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } } }
+            BodyExperimentsCard()                         // reachable before Health is connected too
         }
         EnergyCheckCard()
         if !live { DrinksCard() }
@@ -748,7 +749,7 @@ struct BodyQuickLog: View {
             .padding(.vertical, 2)
         }
         .id(tick)
-        .task { await WaterHealth.refresh(ask: true); tick += 1 }
+        .task { await WaterHealth.refresh(); tick += 1 }   // asks for Health only when you log a drink
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")
     }

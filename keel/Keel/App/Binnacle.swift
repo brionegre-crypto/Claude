@@ -21,6 +21,10 @@ struct BinnacleShell: View {
     @Bindable var router: AppRouter
     let items: [String]
     @State private var built: Set<String> = []
+    /// Most recently used first. Only the 3 most recent tabs stay alive: every live tab redraws whenever data
+    /// changes (typing in Notes made Tasks and Inbox redraw behind it), so the ones you're not using let go.
+    @State private var recent: [String] = []
+    private static let keepAlive = 3
     @State private var showLog = false
     @State private var showVoice = false
     @State private var keyboardUp = false
@@ -75,7 +79,7 @@ struct BinnacleShell: View {
             }
         }
         .onAppear {
-            built.insert(sel)
+            use(sel)
             // The Focus bar's switch used to sync from the Mac (where it's off), which hid it on iPhone. Now it's per
             // device; bring it back once.
             if !UserDefaults.standard.bool(forKey: "focus.bar.perDevice") {
@@ -88,13 +92,15 @@ struct BinnacleShell: View {
         // and it used to happen on your first tap of Inbox, Tasks or Calendar.
         .task {
             try? await Task.sleep(for: .seconds(3))
+            // Warm up each screen once (its first build is the expensive one), then keep only the recent ones.
             for id in items where !built.contains(id) {
                 guard !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
                 built.insert(id)
                 try? await Task.sleep(for: .milliseconds(1200))
             }
+            trim()
         }
-        .onChange(of: router.tab) { _, _ in built.insert(current) }
+        .onChange(of: router.tab) { _, _ in use(current) }
         .sheet(isPresented: $showLog) { NavigationStack { AssistantView(fromWheel: true) } }
         .sheet(isPresented: $showVoice) { VoiceNoteView() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -139,6 +145,21 @@ struct BinnacleShell: View {
         .accessibilityLabel(TabBarConfig.title(id))
         .accessibilityIdentifier("tab." + id)              // stable for UI tests ("Today" also labels Calendar's button)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+    }
+
+    private func use(_ id: String) {
+        recent.removeAll { $0 == id }
+        recent.insert(id, at: 0)
+        built.insert(id)
+        trim()
+    }
+
+    private func trim() {
+        var order = Array(recent.prefix(Self.keepAlive))
+        for id in items where order.count < Self.keepAlive && built.contains(id) && !order.contains(id) { order.append(id) }
+        let keep = Set(order)
+        guard built.count > Self.keepAlive, !recent.isEmpty else { return }
+        built = built.filter { keep.contains($0) }
     }
 
     /// The Captain's wheel. Tap: the Captain, with suggestions for this time of day plus Log and Speak.

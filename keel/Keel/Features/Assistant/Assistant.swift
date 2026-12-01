@@ -361,6 +361,7 @@ struct AssistantView: View {
     @Environment(\.dismiss) private var dismissView
     @State private var showLog = false
     @State private var showSpeak = false
+    @State private var showDump = false
     @State private var assistant = KeelAssistant.shared
     @State private var input = ""
     @FocusState private var focused: Bool
@@ -404,6 +405,7 @@ struct AssistantView: View {
 .navigationTitle(Captain.title)
         .sheet(isPresented: $showLog) { UniversalCaptureSheet() }
         .sheet(isPresented: $showSpeak) { VoiceNoteView() }
+        .sheet(isPresented: $showDump) { BrainDumpView() }
         .toolbar { if fromWheel { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismissView() } } } }
         .toolbar {
             if !assistant.messages.isEmpty {
@@ -425,6 +427,11 @@ struct AssistantView: View {
                         .buttonStyle(.bordered)
                 }
                 .controlSize(.large)
+                Button { showDump = true } label: {
+                    Label("Talk out my tasks: say everything, Keel sorts it into tasks, dates and notes", systemImage: "brain.head.profile")
+                        .font(DS.Font.caption).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
             }
             Text(assistant.isAvailable
                  ? "Runs on Apple Intelligence, on this iPhone. It can check your day, add and complete tasks, create events, find emails and start focus."

@@ -670,13 +670,23 @@ struct NoteEditor: View {
     private func editableText(_ b: Binding<NoteBlock>, font: Font) -> some View {
         let blk = b.wrappedValue
         if editing == blk.id {
-            BlockTextField(placeholder: placeholder(blk.kind), font: font, committed: blk.text, id: blk.id,
-                           focus: $focused, buffer: buffer) { new in
-                let old = b.wrappedValue.text
-                b.wrappedValue.text = new
-                handleTyping(b, old: old, new: new)
+            VStack(alignment: .leading, spacing: 4) {
+                BlockTextField(placeholder: placeholder(blk.kind), font: font, committed: blk.text, id: blk.id,
+                               focus: $focused, buffer: buffer) { new in
+                    let old = b.wrappedValue.text
+                    b.wrappedValue.text = new
+                    handleTyping(b, old: old, new: new)
+                }
+                .lineSpacing(Custom.notesSpacing)
+                // Formatting shows live under the line you're editing (bold, italic, underline, colours…).
+                if Self.hasFormatting(blk.text) {
+                    Text(RichText.render(blk.text)).font(font).lineSpacing(Custom.notesSpacing)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(DS.Palette.accent.opacity(0.06), in: .rect(cornerRadius: 6))
+                        .accessibilityLabel("Preview")
+                }
             }
-            .lineSpacing(Custom.notesSpacing)
         } else {
             Group {
                 if blk.text.isEmpty {
@@ -691,6 +701,10 @@ struct NoteEditor: View {
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { beginEdit(blk.id) })
         }
+    }
+
+    static func hasFormatting(_ t: String) -> Bool {
+        ["**", "~~", "==", "{u}", "{c:", "{b:", "`", "]("].contains { t.contains($0) } || t.range(of: #"(?<![*\w])\*[^*\s][^*]*\*"#, options: .regularExpression) != nil
     }
 
     private func placeholder(_ kind: BlockKind) -> String {

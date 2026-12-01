@@ -27,6 +27,8 @@ PLATFORM="${PLATFORM:-ios}"
 # App blocking (Screen Time): Apple granted the distribution entitlement; only Xcode Cloud's extra ad-hoc export
 # couldn't carry it. Uploading from the Mac exports for the App Store only, so iPhone builds include it.
 if [ "$PLATFORM" = "ios" ]; then export KEEL_FAMILY_CONTROLS="${KEEL_FAMILY_CONTROLS:-1}"; fi
+# Scheduled app blocks: Apple approved Family Controls (Distribution) for the Focus helper too.
+if [ "$PLATFORM" = "ios" ]; then export KEEL_FOCUS_MONITOR="${KEEL_FOCUS_MONITOR:-1}"; fi
 case "$PLATFORM" in
   ios) DEST='generic/platform=iOS'; SUFFIX="" ;;
   mac) DEST='generic/platform=macOS,variant=Mac Catalyst'; SUFFIX="-mac" ;;

@@ -355,6 +355,37 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("note-long-typing")
     }
 
+    /// The Captain's wheel: suggestions for the time of day, Log, Speak and Talk out my tasks.
+    func testCaptainWheel() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(barButton("log"))
+        XCTAssertTrue(app.navigationBars["Ask the Captain"].waitForExistence(timeout: 5), "the Captain didn't open")
+        XCTAssertTrue(app.buttons["Log something"].exists, "no Log on the Captain")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Talk out my tasks'")).firstMatch.exists, "no Talk out my tasks")
+        checkpoint("captain-wheel")
+        tap(app.navigationBars["Ask the Captain"].buttons["Close"])
+    }
+
+    /// Body Experiments: start one from the ideas and see it listed.
+    func testBodyExperiments() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        let body = find("Body")
+        clearOfBar(body)
+        tap(body)
+        checkpoint("exp0-body")
+        let exp = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Experiments'")).firstMatch
+        XCTAssertTrue(exp.waitForExistence(timeout: 5), "no Experiments card on Body")
+        exp.tap()
+        sleep(1)
+        checkpoint("exp1-after-tap")
+        XCTAssertTrue(app.navigationBars["Experiments"].waitForExistence(timeout: 5), "Experiments didn't open")
+        tap(find("New experiment"))
+        tap(find("Does caffeine after 2 PM hurt my sleep?"))
+        tap(app.buttons["Start"])
+        XCTAssertTrue(find("Does caffeine after 2 PM hurt my sleep?").waitForExistence(timeout: 5), "experiment not listed")
+        checkpoint("experiments")
+    }
+
     /// Settings → How Keel Works: chapters, a chapter, and search.
     func testGuide() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")

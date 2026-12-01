@@ -50,6 +50,7 @@ struct BodyFoodPage: View {
         MealTimeline(today: today)
         FuelGauges(eaten: shown, proteinGoal: proteinGoal)
         GalleyScoreCard(entries: today, proteinGoal: proteinGoal)
+        AdaptiveCaloriesCard()
 
         // Everything else Food had, one tap away.
         DisclosureGroup(isExpanded: $more) {
@@ -152,11 +153,32 @@ struct BodyFoodPage: View {
     @ViewBuilder private var savedMealsRow: some View {
         let _ = savedTick
         let saved = SavedMeals.all
-        if !saved.isEmpty {
+        // Yesterday's meals, one tap to eat the same again (most people repeat breakfast and lunch).
+        let cal = Calendar.current
+        let yesterday = entries.filter { cal.isDateInYesterday($0.date) }
+        let yMeals = ["breakfast", "lunch", "dinner", "snack"].compactMap { m -> (String, [FoodEntry])? in
+            let e = yesterday.filter { $0.meal == m }
+            return e.isEmpty ? nil : (m, e)
+        }
+        if !saved.isEmpty || !yMeals.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your meals").font(DS.Font.headline)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        ForEach(yMeals, id: \.0) { meal, items in
+                            Button {
+                                SavedMeals.log(items.map { SavedMeal.Item(name: $0.name, ingredients: $0.name, facts: $0.facts, verdict: $0.verdictRaw) }, meal: meal, on: Date(), ctx: ctx)
+                                Haptics.success(); UndoCenter.shared.notify("Logged yesterday's \(meal) again")
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Same \(meal) as yesterday").font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    Text("\(items.count) items · \(Int(items.reduce(0) { $0 + ($1.facts.calories ?? 0) })) kcal").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                                }
+                                .padding(10)
+                                .background { PremiumSurface(tint: .blue, radius: 14) }
+                            }
+                            .buttonStyle(.plain)
+                        }
                         ForEach(saved) { s in
                             Button {
                                 let h = Calendar.current.component(.hour, from: Date())
@@ -268,4 +290,70 @@ enum MealSlot {
     }
     var title: String { switch self { case .breakfast: "Breakfast"; case .lunch: "Lunch"; case .dinner: "Dinner"; case .snack: "A snack" } }
     var icon: String { switch self { case .breakfast: "sunrise"; case .lunch: "sun.max"; case .dinner: "moon.stars"; case .snack: "carrot" } }
+}
+
+
+/// Your real maintenance calories (like MacroFactor): what you ate, corrected by how your weight actually moved.
+/// Needs 10+ logged days and 4+ weigh-ins in the last 4 weeks. Energy balance: 1 kg ≈ 7,700 kcal.
+enum AdaptiveCalories {
+    struct Estimate { let maintenance: Int; let loggedDays: Int; let weighIns: Int; let kgPerWeek: Double }
+
+    static func estimate(entries: [FoodEntry], weights: [(Date, Double)]) -> Estimate? {
+        let cal = Calendar.current
+        let byDay = Dictionary(grouping: entries) { cal.startOfDay(for: $0.date) }
+            .mapValues { $0.reduce(0.0) { $0 + ($1.facts.calories ?? 0) } }
+            .filter { $0.value > 600 }                      // skip half-logged days
+        guard byDay.count >= 10, weights.count >= 4, let first = weights.first, let last = weights.last else { return nil }
+        let span = last.0.timeIntervalSince(first.0) / 86_400
+        guard span >= 10 else { return nil }
+        // Least-squares slope of weight over time (kg per day): steadier than first-vs-last.
+        let xs = weights.map { $0.0.timeIntervalSince(first.0) / 86_400 }, ys = weights.map(\.1)
+        let mx = xs.reduce(0, +) / Double(xs.count), my = ys.reduce(0, +) / Double(ys.count)
+        let num = zip(xs, ys).reduce(0.0) { $0 + ($1.0 - mx) * ($1.1 - my) }
+        let den = xs.reduce(0.0) { $0 + ($1 - mx) * ($1 - mx) }
+        guard den > 0 else { return nil }
+        let slope = num / den
+        let avgIntake = byDay.values.reduce(0, +) / Double(byDay.count)
+        let maintenance = avgIntake - slope * 7700
+        guard maintenance > 1000, maintenance < 5000 else { return nil }
+        return Estimate(maintenance: Int((maintenance / 10).rounded() * 10), loggedDays: byDay.count, weighIns: weights.count, kgPerWeek: slope * 7)
+    }
+}
+
+struct AdaptiveCaloriesCard: View {
+    @Query private var entries: [FoodEntry]
+    @State private var estimate: AdaptiveCalories.Estimate?
+    @State private var checked = false
+    @AppStorage(NutritionGoals.caloriesKey) private var goal: Double = 0
+
+    init() {
+        let start = Calendar.current.date(byAdding: .day, value: -28, to: Date()) ?? Date()
+        _entries = Query(filter: #Predicate<FoodEntry> { $0.date >= start })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Your real maintenance", systemImage: "gauge.with.dots.needle.50percent").font(DS.Font.headline)
+            if let e = estimate {
+                Text("About \(e.maintenance) kcal a day keeps your weight steady, worked out from \(e.loggedDays) logged days and \(e.weighIns) weigh-ins.")
+                    .font(DS.Font.body)
+                Text(String(format: "Your weight is moving %+.2f kg a week.", e.kgPerWeek)).font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                HStack {
+                    Button("Use \(e.maintenance) as my goal") { goal = Double(e.maintenance); Haptics.success() }
+                    Button("Lose ~0.5 kg/week (\(e.maintenance - 550))") { goal = Double(e.maintenance - 550); Haptics.success() }
+                }
+                .buttonStyle(.bordered).font(.caption.weight(.semibold))
+            } else if checked {
+                Text("Log food on 10+ days and weigh in 4+ times (Apple Health) over a few weeks, and Keel learns how many calories your body really uses. It updates as you go.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bodyCard()
+        .task {
+            let w = await NutritionHealth.weights()
+            estimate = AdaptiveCalories.estimate(entries: entries, weights: w)
+            checked = true
+        }
+    }
 }

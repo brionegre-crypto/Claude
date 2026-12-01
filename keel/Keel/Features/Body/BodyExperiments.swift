@@ -160,14 +160,47 @@ final class BodyExperiments {
 /// Body → Today card: today's assignment and the check-in, or an invitation to start one.
 struct BodyExperimentsCard: View {
     @State private var store = BodyExperiments.shared
+    @State private var opening = false
+
+    /// A habit from your Body journal that shows up often enough (4+ of the last 14 days) to be worth testing.
+    private var suggestion: (tag: String, days: Int, idea: (q: String, a: String, b: String, o: BodyExperiment.Outcome))? {
+        let map: [String: Int] = ["Caffeine after 2 PM": 0, "Late meal": 1, "Alcohol": 2, "Screens in bed": 3]
+        let journal = BodyEngine.shared.journal
+        let cal = Calendar.current
+        let keys = (0..<14).compactMap { cal.date(byAdding: .day, value: -$0, to: Date()) }.map { BodyMath.dayKey($0) }
+        let tried = Set(store.all.map(\.question))
+        var best: (String, Int)?
+        for (tag, _) in map {
+            let n = keys.filter { (journal[$0] ?? []).contains(tag) }.count
+            if n >= 4, n <= 11, best.map({ n > $0.1 }) ?? true { best = (tag, n) }
+        }
+        guard let b = best, let i = map[b.0], !tried.contains(BodyExperiments.ideas[i].q) else { return nil }
+        return (b.0, b.1, BodyExperiments.ideas[i])
+    }
     var body: some View {
         let running = store.all.first { $0.isRunning }
-        NavigationLink { LazyView(BodyExperimentsView()) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Experiments", systemImage: "flask.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+        VStack(alignment: .leading, spacing: 8) {
+                Button { opening = true } label: {
+                    HStack {
+                        Label("Experiments", systemImage: "flask.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 if let e = running, let a = e.todayIsA {
                     Text(e.question).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     Text("Day \(e.dayIndex + 1) of \(e.days): \(a ? e.doIt : e.skipIt)").font(DS.Font.body.weight(.semibold)).foregroundStyle(DS.Palette.ink)
+                } else if let s = suggestion {
+                    // Suggested from your own journal: something you do often enough to test.
+                    Text("Keel noticed “\(s.tag.lowercased())” on \(s.days) of the last 14 days. Does it change your \(s.idea.o.short)? Test it fairly.")
+                        .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.leading)
+                    Button("Start this test (3 weeks)") {
+                        BodyExperiments.shared.start(question: s.idea.q, doIt: s.idea.a, skipIt: s.idea.b, outcome: s.idea.o, days: 20)
+                        Haptics.success()
+                    }
+                    .buttonStyle(.borderedProminent).tint(DS.Palette.accent).font(DS.Font.caption.weight(.semibold))
                 } else {
                     Text("Find out what really works for your body: Keel runs a fair test on you and tells you if the difference is real.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.leading)
@@ -175,8 +208,7 @@ struct BodyExperimentsCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .bodyCard()
-        }
-        .buttonStyle(.plain)
+            .navigationDestination(isPresented: $opening) { BodyExperimentsView() }
     }
 }
 

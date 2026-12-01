@@ -24,6 +24,8 @@ targets:
         platformFilter: iOS
       - target: KeelKeyboard              # Keel Voice in any app (iPhone/iPad keyboard)
         platformFilter: iOS
+      - target: KeelFocusMonitor          # scheduled app blocks (KEEL_FOCUS_MONITOR, needs Apple's Screen Time approval)
+        platformFilter: iOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel   # must be unique across all Apple developers
@@ -230,6 +232,33 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsImageWithMaxCount: 10
+
+  KeelFocusMonitor:                 # scheduled app blocks: applies your blocked apps on a schedule, even when Keel is closed
+    type: app-extension
+    platform: iOS
+    sources: [KeelFocusMonitor]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.FocusMonitor
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+    entitlements:
+      path: KeelFocusMonitor/KeelFocusMonitor.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.com.briangreenejr.keel]
+    info:
+      path: KeelFocusMonitor/Info.plist
+      properties:
+        CFBundleDisplayName: Keel Focus
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FocusMonitor
 
   KeelKeyboard:                     # the Keel keyboard: Keel Voice dictation in any app (the app listens; see VoiceBridge)
     type: app-extension

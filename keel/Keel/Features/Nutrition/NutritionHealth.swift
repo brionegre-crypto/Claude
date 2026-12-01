@@ -81,6 +81,15 @@ enum NutritionHealth {
     }
 
     /// Latest weight in kilograms, for a protein goal that fits you.
+    /// Weight readings for the last `days` days (oldest first).
+    static func weights(days: Int = 28) async -> [(Date, Double)] {
+        guard isOn, HKHealthStore.isHealthDataAvailable() else { return [] }
+        let start = Date().addingTimeInterval(-Double(days) * 86_400)
+        let d = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass), predicate: HKQuery.predicateForSamples(withStart: start, end: Date()))],
+                                        sortDescriptors: [SortDescriptor(\.endDate)])
+        return ((try? await d.result(for: store)) ?? []).map { ($0.endDate, $0.quantity.doubleValue(for: .gramUnit(with: .kilo))) }
+    }
+
     static func weightKg() async -> Double? {
         guard isOn, HKHealthStore.isHealthDataAvailable() else { return nil }
         let d = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(.bodyMass))],

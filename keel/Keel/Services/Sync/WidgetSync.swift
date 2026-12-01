@@ -139,6 +139,8 @@ enum WidgetSync {
 @MainActor @Observable
 final class AppRouter {
     static let shared = AppRouter()
+    var showQuickReplies = false          // the Captain's "clear 5 quick replies"
+    var pauseApp: String?                  // Keel Pause from a Shortcuts automation: the app you were about to open
     var tab: RootView.Tab = .today
     var showFocus = false
     var showCapture = false

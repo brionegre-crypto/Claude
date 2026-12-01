@@ -195,6 +195,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         model.disappeared()
+        NextWords.shared.save()
     }
 
     /// Opens the Keel app. Keyboards can't use UIApplication.shared, so this finds the application object in the

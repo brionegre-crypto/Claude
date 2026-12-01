@@ -77,7 +77,17 @@ final class TextAssist {
         }
         lastSpaceAt = Date()
         autocorrect()
+        learnLastPair()
         proxy?.insertText(" ")
+    }
+
+    /// Learns which word you type after which (on this iPhone only, never in password fields), so the bar can
+    /// suggest your next word the moment you press space.
+    private func learnLastPair() {
+        guard suggests else { return }
+        let words = before.split(whereSeparator: { !$0.isLetter && $0 != "'" }).suffix(2).map { $0.lowercased() }
+        guard words.count == 2 else { return }
+        NextWords.shared.learn(words[0], words[1])
     }
 
     func newline() { afterSwipe = false; autocorrect(); proxy?.insertText("\n") }
@@ -152,7 +162,13 @@ final class TextAssist {
             let b = before
             if b.isEmpty || b.hasSuffix("\n") { return ["I", "The", "I'm"] }
             if atSentenceStart { return ["I", "The", "Thanks"] }
-            if b.hasSuffix(" ") { return ["the", "and", "to"] }
+            if b.hasSuffix(" ") {
+                // Your own next words after the last word, topped up with common ones.
+                let prev = b.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+                var out = NextWords.shared.predict(after: prev)
+                for w in ["the", "and", "to", "I", "a"] where out.count < 3 && !out.contains(w) { out.append(w) }
+                return Array(out.prefix(3))
+            }
             return []
         }
         var list = baseSuggestions(w)
@@ -228,5 +244,39 @@ final class TextAssist {
             }
         }
         return d[a.count][b.count]
+    }
+}
+
+
+/// Word-pair counts from your own typing: "see" → "you" (9), "see" → "the" (3)… Kept small, on this iPhone.
+final class NextWords {
+    static let shared = NextWords()
+    private var pairs: [String: [String: Int]] = [:]
+    private let key = "keyboard.nextwords.v1"
+    private var dirty = 0
+
+    private init() {
+        if let d = UserDefaults.standard.data(forKey: key), let p = try? JSONDecoder().decode([String: [String: Int]].self, from: d) { pairs = p }
+    }
+
+    func learn(_ a: String, _ b: String) {
+        guard a.count < 30, b.count < 30 else { return }
+        pairs[a, default: [:]][b, default: 0] += 1
+        if pairs.count > 4000 {                                  // stay small: drop the rarest starting words
+            let rare = pairs.sorted { $0.value.values.reduce(0, +) < $1.value.values.reduce(0, +) }.prefix(800).map(\.key)
+            rare.forEach { pairs[$0] = nil }
+        }
+        dirty += 1
+        if dirty >= 10 { save() }
+    }
+
+    func predict(after a: String) -> [String] {
+        guard let next = pairs[a] else { return [] }
+        return next.filter { $0.value >= 2 }.sorted { $0.value > $1.value }.prefix(3).map(\.key)
+    }
+
+    func save() {
+        dirty = 0
+        if let d = try? JSONEncoder().encode(pairs) { UserDefaults.standard.set(d, forKey: key) }
     }
 }

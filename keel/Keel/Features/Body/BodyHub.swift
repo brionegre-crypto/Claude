@@ -121,6 +121,7 @@ struct HealthTilesSection: View {
             Tile(id: "plan", title: "Training plan", icon: "calendar.badge.plus", color: BodyStyle.swell, dest: { AnyView(TrainingPlanView()) }),
             Tile(id: "monthly", title: "Monthly report", icon: "calendar.badge.clock", color: BodyStyle.tide, dest: { AnyView(MonthlyBodyReportView()) }),
             Tile(id: "impact", title: "What moves your Tide", icon: "chart.bar.xaxis", color: .green, dest: { AnyView(JournalImpactView()) }),
+            Tile(id: "experiments", title: "Experiments", icon: "flask.fill", color: .pink, dest: { AnyView(BodyExperimentsView()) }),
         ]
     }
 

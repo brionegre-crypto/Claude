@@ -99,8 +99,8 @@ struct OpenPromisesIntent: AppIntent {
 struct KeelShortcuts: AppShortcutsProvider {
     // Apple allows up to 10 spoken shortcuts per app. Everything else (End Focus, Inbox, Deadlines, Open Tool…) is in the Shortcuts app.
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AskKeelIntent(), phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) something", "Talk to \(.applicationName)"],
-                    shortTitle: "Ask Keel", systemImageName: "sparkles")
+        AppShortcut(intent: AskKeelIntent(), phrases: ["Ask the Captain in \(.applicationName)", "Ask \(.applicationName)", "Ask \(.applicationName) something", "Talk to \(.applicationName)"],
+                    shortTitle: "Ask the Captain", systemImageName: "steeringwheel")
         AppShortcut(intent: AddTaskIntent(), phrases: ["Add a task in \(.applicationName)", "Capture in \(.applicationName)", "Remind me in \(.applicationName)"],
                     shortTitle: "Add Task", systemImageName: "plus.circle")
         AppShortcut(intent: CompleteTaskIntent(), phrases: ["Complete \(\.$task) in \(.applicationName)", "Mark \(\.$task) done in \(.applicationName)", "Complete a task in \(.applicationName)"],
