@@ -487,6 +487,22 @@ final class KeelTourUITests: XCTestCase {
         }
     }
 
+    /// Tasks → ⋯ → Select Tasks: the bar of actions must sit above the tab bar, where it can be tapped.
+    func testTaskSelectBar() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("tasks"))
+        tap(app.buttons["tasks.more"])
+        tap(app.buttons["Select Tasks"])
+        let row = app.cells.matching(NSPredicate(format: "label CONTAINS 'Book dentist' OR label CONTAINS 'Pick up dry'")).firstMatch
+        if row.waitForExistence(timeout: 5) { row.tap() } else { app.cells.element(boundBy: 2).tap() }
+        let complete = app.buttons["Complete"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 5), "no selection bar")
+        checkpoint("select-bar")
+        XCTAssertTrue(complete.isHittable, "selection bar is hidden behind the tab bar")
+        let focusBar = app.buttons["Start a focus session"]
+        if focusBar.exists { XCTAssertFalse(focusBar.isHittable, "the tab bar should step aside while selecting") }
+    }
+
     private func openTool(_ id: String) {
         app.open(URL(string: "com.keel.app://tool/\(id)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

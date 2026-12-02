@@ -279,6 +279,11 @@ struct InboxView: View {
             }
             .environment(\.mailSearchTerms, searchHighlights)
             .toolbar {
+                if selecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { withAnimation { selecting = false } }.fontWeight(.semibold)
+                    }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Mailbox", selection: $mailbox) {
@@ -519,6 +524,10 @@ struct InboxView: View {
         .modifier(MailLayoutReader())
         .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .safeAreaInset(edge: .bottom) { if selecting { bulkBar } }
+        // Like Apple Mail: while selecting, the tab bar steps aside so these actions are where your thumb is.
+        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: selecting) { _, on in AppRouter.shared.selectionMode = on }
+        .onDisappear { if selecting { selecting = false; AppRouter.shared.selectionMode = false } }
         .refreshable {
             await SyncEngine.shared.syncAll()
             wakeSnoozed()

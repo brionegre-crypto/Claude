@@ -275,6 +275,11 @@ struct TasksView: View {
             }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search tasks")
             .toolbar {
+                if selecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { withAnimation { selecting = false; selectedTasks = [] } }.fontWeight(.semibold)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         // Promises, Projects and Sort used to be three more buttons, which squeezed the title to "Tod…".
@@ -344,6 +349,8 @@ struct TasksView: View {
                             NavigationLink { LazyView(TaskCSVImportView()) } label: { Label("Import a spreadsheet", systemImage: "tablecells") }
                         }
                     } label: { Image(systemName: "wand.and.stars") }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("tasks.more")
                     .accessibilityLabel("Schedule")
                 }
             }
@@ -503,6 +510,10 @@ struct TasksView: View {
         .premiumBackground(DS.Palette.warmth)
         .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .safeAreaInset(edge: .bottom) { if selecting { taskBulkBar } }
+        // Like Apple Mail: while selecting, the tab bar steps aside so these actions are where your thumb is.
+        .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
+        .onChange(of: selecting) { _, on in AppRouter.shared.selectionMode = on }
+        .onDisappear { if selecting { selecting = false; AppRouter.shared.selectionMode = false } }
     }
 
     /// Board shows the current list's open tasks plus recently done ones.

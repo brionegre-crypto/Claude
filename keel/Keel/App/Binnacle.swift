@@ -52,7 +52,7 @@ struct BinnacleShell: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardUp && !router.chromeHidden && !pushed {
+            if !keyboardUp && !router.chromeHidden && !router.selectionMode && !pushed {
                 VStack(spacing: 8) {
                     if focusBarOn {
                         FocusAccessory { router.showFocus = true }
@@ -68,6 +68,7 @@ struct BinnacleShell: View {
         }
         .animation(.easeOut(duration: 0.18), value: keyboardUp)
         .animation(.easeOut(duration: 0.2), value: pushed)
+        .animation(.easeOut(duration: 0.2), value: router.selectionMode)
         // Like iOS's hidesBottomBarWhenPushed: on a screen you've gone into, the floating bar steps aside so that
         // screen's own bottom buttons aren't hidden behind it (meeting notes' "Write up" was). Back on the tab's
         // first screen, it returns. (The bar's space doesn't reach screens pushed inside a tab, so it can't make room.)

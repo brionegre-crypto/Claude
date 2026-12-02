@@ -147,6 +147,7 @@ final class AppRouter {
     var showCapture = false
     var openTaskId: UUID?
     var openNoteId: UUID?
+    var selectionMode = false         // selecting tasks or emails: the tab bar steps aside for the selection's actions
     var chromeHidden = false          // a page is hiding its bars while you read; the + button steps aside too
     var showSearch = false
     var showSettings = false

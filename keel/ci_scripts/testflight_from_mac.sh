@@ -29,6 +29,8 @@ PLATFORM="${PLATFORM:-ios}"
 if [ "$PLATFORM" = "ios" ]; then export KEEL_FAMILY_CONTROLS="${KEEL_FAMILY_CONTROLS:-1}"; fi
 # Scheduled app blocks: Apple approved Family Controls (Distribution) for the Focus helper too.
 if [ "$PLATFORM" = "ios" ]; then export KEEL_FOCUS_MONITOR="${KEEL_FOCUS_MONITOR:-1}"; fi
+# Keel's block screen: Apple approved Family Controls (Distribution) for ShieldConfig and ShieldAction.
+if [ "$PLATFORM" = "ios" ]; then export KEEL_SHIELD="${KEEL_SHIELD:-1}"; fi
 case "$PLATFORM" in
   ios) DEST='generic/platform=iOS'; SUFFIX="" ;;
   mac) DEST='generic/platform=macOS,variant=Mac Catalyst'; SUFFIX="-mac" ;;
