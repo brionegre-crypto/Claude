@@ -201,7 +201,7 @@ struct NotesView: View {
             }
             .themedListStyle()
             .premiumBackground(DS.Palette.focus)
-            .searchable(text: $search, prompt: "Search every page")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search every page")
             .searchSuggestions { if search.isEmpty { NoteSearchSuggestions(text: $search) } }
             .onSubmit(of: .search) { NoteSearchPrefs.remember(search) }
             .task(id: search) {

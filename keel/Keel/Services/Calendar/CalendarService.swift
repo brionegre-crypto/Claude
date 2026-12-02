@@ -251,12 +251,13 @@ final class CalendarService {
     /// Other devices' changes reach Reminders on that device's next sync. A failure is remembered and retried,
     /// and Tasks says so, instead of the task silently never reaching Reminders.
     func push(_ t: TaskItem) throws {
-        guard hasReminderAccess, RemindersBridge.isThisDevice, !KeelRuntime.isDemo else { return }
+        guard hasReminderAccess, RemindersBridge.isThisDevice, !KeelRuntime.isDemo,
+              !ReminderFailures.keptLocal.contains(t.id.uuidString) else { return }
         do {
             try pushNow(t)
             ReminderFailures.clear(t.id)
         } catch {
-            ReminderFailures.add(t.id)
+            ReminderFailures.add(t.id, reason: Self.plainReason(error))
             throw error
         }
     }
@@ -270,7 +271,13 @@ final class CalendarService {
             r.calendar = reminderLists.first { $0.title == t.listName } ?? store.defaultCalendarForNewReminders()
         }
         if let list = reminderLists.first(where: { $0.title == t.listName }), list != r.calendar { r.calendar = list }
-        r.title = t.title
+        // A list Reminders won't let Keel write to (shared read-only, a work account, or deleted): use your default
+        // list (or any list that accepts changes) instead of failing every time.
+        if r.calendar == nil || r.calendar?.allowsContentModifications == false {
+            r.calendar = [store.defaultCalendarForNewReminders()].compactMap { $0 }.first(where: \.allowsContentModifications)
+                ?? reminderLists.first(where: \.allowsContentModifications)
+        }
+        r.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled" : t.title
         r.notes = t.notes
         r.isCompleted = t.isDone
         r.priority = [0, 9, 5, 1][t.priority.rawValue]
@@ -278,6 +285,10 @@ final class CalendarService {
         let fields: Set<Calendar.Component> = t.hasDueTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
         r.dueDateComponents = t.dueDate.map { Calendar.current.dateComponents(fields, from: $0) }
         r.recurrenceRules = t.recurrence.map { [$0.ekRule] }
+        // Reminders won't save a repeating reminder without a date: repeating tasks with no date start today.
+        if r.recurrenceRules?.isEmpty == false, r.dueDateComponents == nil {
+            r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        }
         // Location reminder → a Reminders location alarm (fires even when Keel is closed).
         r.alarms?.filter { $0.structuredLocation != nil }.forEach { r.removeAlarm($0) }
         if let name = t.locationName, let lat = t.latitude, let lon = t.longitude {
@@ -298,6 +309,23 @@ final class CalendarService {
     func removeReminder(id: String) {
         guard let r = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
         try? store.remove(r, commit: true)
+    }
+
+    /// What went wrong, in words a person can act on.
+    static func plainReason(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == EKErrorDomain, let code = EKError.Code(rawValue: ns.code) {
+            switch code {
+            case .calendarReadOnly, .calendarDoesNotAllowReminders: return "Its Reminders list doesn't accept changes"
+            case .calendarIsImmutable: return "Its Reminders list can't be changed"
+            case .noStartDate, .noEndDate, .datesInverted: return "Its date isn't valid for Reminders"
+            case .recurringReminderRequiresDueDate: return "It repeats but has no date"
+            case .structuredLocationsNotSupported: return "Its list doesn't support location reminders"
+            case .objectBelongsToDifferentStore: return "Reminders needs a fresh sync"
+            default: break
+            }
+        }
+        return ns.localizedDescription
     }
 
     func removeReminder(for t: TaskItem) {
@@ -356,8 +384,20 @@ enum ReminderFailures {
     private static func store(_ s: Set<UUID>) {
         UserDefaults.standard.set(s.map(\.uuidString).sorted().joined(separator: ","), forKey: key)
     }
-    static func add(_ id: UUID) { var s = ids; if s.insert(id).inserted { store(s) } }
-    static func clear(_ id: UUID) { var s = ids; if s.remove(id) != nil { store(s) } }
+    static func add(_ id: UUID, reason: String? = nil) {
+        var s = ids; if s.insert(id).inserted { store(s) }
+        if let reason { var r = reasons; r[id.uuidString] = reason; UserDefaults.standard.set(r, forKey: reasonsKey) }
+    }
+    static func clear(_ id: UUID) {
+        var s = ids; if s.remove(id) != nil { store(s) }
+        var r = reasons; if r.removeValue(forKey: id.uuidString) != nil { UserDefaults.standard.set(r, forKey: reasonsKey) }
+    }
+    /// Why each task didn't reach Reminders (shown next to it so you can fix it).
+    static let reasonsKey = "reminders.failed.reasons"
+    static var reasons: [String: String] { UserDefaults.standard.dictionary(forKey: reasonsKey) as? [String: String] ?? [:] }
+    /// Keep the task in Keel only: stop retrying and stop warning.
+    static func keepInKeel(_ id: UUID) { clear(id); var k = keptLocal; k.insert(id.uuidString); UserDefaults.standard.set(Array(k), forKey: "reminders.keptLocal") }
+    static var keptLocal: Set<String> { Set(UserDefaults.standard.stringArray(forKey: "reminders.keptLocal") ?? []) }
     static func keepOnly(_ alive: Set<UUID>) { let s = ids.intersection(alive); if s != ids { store(s) } }
 }
 

@@ -90,9 +90,9 @@ struct TasksView: View {
             Section {
                 HStack {
                     Label("\(failed) task\(failed == 1 ? "" : "s") didn't reach Reminders", systemImage: "exclamationmark.arrow.triangle.2.circlepath")
-                        .font(DS.Font.caption).foregroundStyle(DS.Palette.warmth)
+                        .font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.warmth)
                     Spacer()
-                    Button(retryingReminders ? "Retrying…" : "Retry") {
+                    Button(retryingReminders ? "Retrying…" : "Retry all") {
                         retryingReminders = true
                         let ids = ReminderFailures.ids
                         for t in tasks where ids.contains(t.id) { try? CalendarService.shared.push(t) }
@@ -101,7 +101,24 @@ struct TasksView: View {
                     }
                     .font(DS.Font.caption.weight(.semibold)).buttonStyle(.borderless).disabled(retryingReminders)
                 }
-            } footer: { Text("Keel also retries on its own each time it syncs.") }
+                // Which task, and why, so it can actually be fixed.
+                let reasons = ReminderFailures.reasons
+                ForEach(tasks.filter { failedIds.contains($0.id) }.prefix(5)) { t in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t.title).font(DS.Font.body).lineLimit(1)
+                        Text(reasons[t.id.uuidString] ?? "Reminders didn't accept it").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                        HStack(spacing: 16) {
+                            Button("Retry") { try? CalendarService.shared.push(t); Haptics.tap() }
+                            Button("Keep in Keel only") { ReminderFailures.keepInKeel(t.id); Haptics.tap() }
+                        }
+                        .font(.caption.weight(.semibold)).buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 2)
+                }
+            } footer: {
+                Text("Keel fixes the usual causes by itself (a repeating task with no date, a list it can't write to) and retries each time it syncs.")
+                    .font(.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
         }
     }
     /// Finished tasks matching the search (shown under the open ones).
@@ -256,20 +273,16 @@ struct TasksView: View {
                         .inspectorColumnWidth(min: 340, ideal: 420, max: 560)
                 }
             }
-            .searchable(text: $search, prompt: "Search tasks")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search tasks")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { LazyView(PromisesView()) } label: { Label("Promises", systemImage: "hand.raised.fingers.spread") }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { LazyView(ProjectsView()) } label: { Label("Projects", systemImage: "folder") }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { LazyView(ProcessInboxView()) } label: { Label("Sort", systemImage: "tray.and.arrow.down") }
-                        .accessibilityLabel("Sort loose tasks")
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // Promises, Projects and Sort used to be three more buttons, which squeezed the title to "Tod…".
+                        Section("Go to") {
+                            NavigationLink { LazyView(ProjectsView()) } label: { Label("Projects", systemImage: "folder") }
+                            NavigationLink { LazyView(PromisesView()) } label: { Label("Promises", systemImage: "hand.raised.fingers.spread") }
+                            NavigationLink { LazyView(ProcessInboxView()) } label: { Label("Sort loose tasks", systemImage: "tray.and.arrow.down") }
+                        }
                         Button(selecting ? "Done Selecting" : "Select Tasks", systemImage: "checkmark.circle") {
                             withAnimation { selecting.toggle(); selectedTasks = [] }
                         }

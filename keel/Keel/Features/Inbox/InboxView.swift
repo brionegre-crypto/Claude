@@ -256,7 +256,7 @@ struct InboxView: View {
             .navigationTitle(mailbox.rawValue)
             .chartInlineTitle()
             .keelSettingsButton(help: .inbox)
-            .searchable(text: $search, prompt: "Search mail, or try from: has:attachment")
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail, or try from: has:attachment")
             .searchSuggestions {
                 if search.isEmpty {
                     ForEach(MailQueryParser.help, id: \.0) { h in
