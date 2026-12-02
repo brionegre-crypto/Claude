@@ -523,7 +523,9 @@ struct InboxView: View {
             await SyncEngine.shared.syncAll()
             wakeSnoozed()
             if mailbox == .sent { await loadSent() }
+            await SharedMailbox.shared.refresh(force: true)
         }
+        .task { if !SharedMailbox.shared.accounts.isEmpty { await SharedMailbox.shared.refresh() } }   // who has what in shared inboxes
     }
 
     // MARK: Smart inbox layout
@@ -1013,6 +1015,13 @@ struct EmailRow: View {
             if t != .priority && t != .all { out.insert(("Sort to \(t.title)", "arrow.turn.down.right", DS.Palette.inkSoft), at: 0) }
         }
         if let task = email.extractedTaskTitle, out.count < 3 { out.append((task, "checklist", DS.Palette.accent)) }
+        // Shared inbox: who has it, first.
+        if let o = SharedMailbox.shared.owner(email) {
+            let mine = o.who == TeamAPI.me
+            if o.status == "done" { out.insert(("Done\(o.who.isEmpty ? "" : " · \(mine ? "you" : o.who)")", "checkmark.circle.fill", DS.Palette.calm), at: 0) }
+            else if o.replying && !mine { out.insert(("\(o.who) replying", "ellipsis.bubble.fill", .orange), at: 0) }
+            else if !o.who.isEmpty { out.insert((mine ? "Yours" : o.who, "person.fill", DS.Palette.accent), at: 0) }
+        }
         return Array(out.prefix(3))
     }
 
@@ -1106,6 +1115,7 @@ struct EmailRow: View {
 
 struct EmailDetailView: View {
     @Bindable var email: EmailMessage
+    @State private var sharing = false
     @State private var showSender = false
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -1149,6 +1159,8 @@ struct EmailDetailView: View {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 oneKeyShortcuts
                 header
+                SharedEmailBanner(email: email)           // shared with your team: who has it, done or not
+                SharedMailboxBar(email: email)            // a shared inbox: who's taking it, who's replying
                 if let s = email.aiSummary {
                     GlassCard(tint: DS.Palette.accent) { Label(s, systemImage: "sparkles").font(DS.Font.body) }
                 }
@@ -1172,6 +1184,7 @@ struct EmailDetailView: View {
                 Menu {
                     Button("Mark unread", systemImage: "envelope.badge") { email.isRead = false; Task { try? await provider?.markRead(email.providerMessageId, read: false) } }
                     Button("Make it a task", systemImage: "checklist") { makeTask() }
+                    Button("Share with my team…", systemImage: "person.2.badge.plus") { sharing = true }
                     Button("Text \(email.fromName.isEmpty ? "the sender" : email.fromName)", systemImage: "message") {
                         AppleMessages.compose(email: email.from, name: email.fromName.isEmpty ? nil : email.fromName, context: "about their email: \(email.subject)")
                     }
@@ -1214,6 +1227,7 @@ struct EmailDetailView: View {
         }
         .sheet(item: $compose) { ComposeView(draft: $0) }
         .sheet(isPresented: $showSender) { NavigationStack { SenderProfileView(address: email.from, name: email.fromName) }.presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $sharing) { ShareEmailSheet(email: email) }
         // Keyboard (iPad and Mac), the same keys as Apple Mail.
         .background {
             Group {

@@ -218,11 +218,17 @@ enum FoodWebSearch {
         req.timeoutInterval = 10
         // USDA's verified lab data (plain foods) alongside the open database's branded products.
         async let verified = FoodUSDA.search(q)
+        async let labels = FoodUSDA.searchBranded(q)
         var foods: [CatalogFood] = []
         if let (data, _) = try? await URLSession.shared.data(for: req),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let products = obj["products"] as? [[String: Any]] { foods = products.compactMap(food(from:)) }
-        foods = await verified + foods
+        // Plain lab-measured foods first, then makers' labels, then the open database (one entry per barcode).
+        let branded = await labels
+        let offCodes = Set(foods.compactMap { $0.barcode.map { String($0.drop { $0 == "0" }) } })
+        foods = await verified + branded.filter { !offCodes.contains(String(($0.barcode ?? "").drop { $0 == "0" })) || $0.barcode == nil } + foods
+        let good = foods.filter { !FoodCheck.check($0.facts, grams: $0.grams).isSuspicious }
+        foods = good + foods.filter { FoodCheck.check($0.facts, grams: $0.grams).isSuspicious }
         cache[q] = foods
         return foods
     }
@@ -420,6 +426,11 @@ private struct FoodPickRow: View {
                         HStack(spacing: 6) {
                             Text([food.brand.isEmpty ? nil : food.brand, food.serving, food.facts.calories == nil ? nil : "\(food.kcal) kcal"].compactMap { $0 }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
+                            switch FoodCheck.check(food.facts, grams: food.grams) {
+                            case .checked: Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(.green).accessibilityLabel("Numbers check out")
+                            case .suspicious: Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange).accessibilityLabel("Numbers don't add up")
+                            case .unchecked: EmptyView()
+                            }
                         }
                         MacroLine(facts: food.facts)
                     }
@@ -715,6 +726,11 @@ struct PortionView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(food.name).font(DS.Font.headline)
                         Text([food.brand.isEmpty ? nil : food.brand, food.serving].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                        switch FoodCheck.check(food.facts, grams: food.grams) {
+                        case .checked: Label("Numbers check out", systemImage: "checkmark.seal.fill").font(.caption2).foregroundStyle(.green)
+                        case .suspicious(let why): Label("Check this one: \(why.lowercased())", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
+                        case .unchecked: EmptyView()
+                        }
                     }
                 }
                 HStack {
@@ -1121,7 +1137,12 @@ struct CameraCapture: UIViewControllerRepresentable {
 /// Cronometer is known for. Free, public; the shared demo key allows a few searches an hour, so answers are kept.
 enum FoodUSDA {
     nonisolated(unsafe) private static var cache: [String: [CatalogFood]] = [:]
-    static var key: String { UserDefaults.standard.string(forKey: "food.usda.key").flatMap { $0.isEmpty ? nil : $0 } ?? "DEMO_KEY" }
+    /// Your own key (Settings), else Keel's (added at build time), else USDA's shared demo key (about 30 searches an hour).
+    static var key: String {
+        if let k = UserDefaults.standard.string(forKey: "food.usda.key"), !k.isEmpty { return k }
+        if let k = Bundle.main.object(forInfoDictionaryKey: "KeelUSDAKey") as? String, k.count >= 20, !k.hasPrefix("$(") { return k }
+        return "DEMO_KEY"
+    }
 
     static func search(_ q: String) async -> [CatalogFood] {
         if let c = cache[q] { return c }
@@ -1133,13 +1154,50 @@ enum FoodUSDA {
         guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let foods = obj["foods"] as? [[String: Any]] else { return [] }
-        let out = foods.compactMap(food(from:))
+        let out = foods.compactMap { food(from: $0) }
         cache[q] = out
         return out
     }
 
-    /// USDA values are per 100 g; Keel shows them per 100 g serving.
-    private static func food(from f: [String: Any]) -> CatalogFood? {
+    // MARK: Branded products (USDA Branded Foods: ~450,000 US products, label data sent by the makers)
+
+    nonisolated(unsafe) private static var brandedCache: [String: [CatalogFood]] = [:]
+
+    /// Packaged products by name ("kirkland chicken breast", "chobani greek yogurt"), from the makers' own labels,
+    /// per serving as printed on the pack. Cronometer draws on the same data.
+    static func searchBranded(_ q: String, pageSize: Int = 8) async -> [CatalogFood] {
+        if let c = brandedCache[q] { return c }
+        let foods = await brandedRaw(query: q, pageSize: pageSize)
+        let out = foods.compactMap { food(from: $0, branded: true) }
+        brandedCache[q] = out
+        return out
+    }
+
+    private static func brandedRaw(query: String, pageSize: Int) async -> [[String: Any]] {
+        var comps = URLComponents(string: "https://api.nal.usda.gov/fdc/v1/foods/search")!
+        comps.queryItems = [URLQueryItem(name: "query", value: query), URLQueryItem(name: "dataType", value: "Branded"),
+                            URLQueryItem(name: "pageSize", value: String(pageSize)), URLQueryItem(name: "api_key", value: key)]
+        guard let url = comps.url else { return [] }
+        var req = URLRequest(url: url); req.timeoutInterval = 8
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        return obj["foods"] as? [[String: Any]] ?? []
+    }
+
+    /// A barcode Open Food Facts doesn't know: the USDA label for that UPC, if a US maker sent one.
+    static func product(barcode code: String) async -> (food: CatalogFood, ingredients: String)? {
+        let digits = code.filter(\.isNumber)
+        guard digits.count >= 8 else { return nil }
+        func norm(_ s: String) -> String { String(s.filter(\.isNumber).drop { $0 == "0" }) }
+        let raw = await brandedRaw(query: digits, pageSize: 5)
+        guard let hit = raw.first(where: { norm(($0["gtinUpc"] as? String) ?? "") == norm(digits) }),
+              var f = food(from: hit, branded: true) else { return nil }
+        f.barcode = digits
+        return (f, (hit["ingredients"] as? String) ?? "")
+    }
+
+    /// USDA values are per 100 g. Plain foods are shown per 100 g; branded ones per the pack's serving.
+    private static func food(from f: [String: Any], branded: Bool = false) -> CatalogFood? {
         guard let name = f["description"] as? String, let id = f["fdcId"] else { return nil }
         var n: [Int: Double] = [:]
         var everything: [String: Double] = [:]
@@ -1168,7 +1226,31 @@ enum FoodUSDA {
         facts.servingLabel = "per 100 g"
         guard facts.calories != nil else { return nil }
         let pretty = name.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
-        var food = CatalogFood(id: "usda:\(id)", emoji: FoodCatalog.emoji(for: pretty), name: pretty.prefix(1).uppercased() + pretty.dropFirst(),
+        let title = pretty.prefix(1).uppercased() + pretty.dropFirst()
+        if branded {
+            // Scale to the serving on the label (e.g. 28 g, 1 cup = 245 g) when it's given in grams or ml.
+            let size = (f["servingSize"] as? Double) ?? (f["servingSize"] as? Int).map(Double.init)
+            let unit = ((f["servingSizeUnit"] as? String) ?? "").lowercased()
+            let grams = (size != nil && ["g", "grm", "ml", "mlt"].contains(unit)) ? size! : 100
+            let k = grams / 100
+            var s = facts
+            func scale(_ v: Double?) -> Double? { v.map { ($0 * k * 10).rounded() / 10 } }
+            s.calories = scale(facts.calories); s.protein = scale(facts.protein); s.carbs = scale(facts.carbs); s.fat = scale(facts.fat)
+            s.fiber = scale(facts.fiber); s.sugar = scale(facts.sugar); s.sodiumMg = scale(facts.sodiumMg); s.caffeineMg = scale(facts.caffeineMg)
+            s.magnesiumMg = scale(facts.magnesiumMg); s.zincMg = scale(facts.zincMg); s.ironMg = scale(facts.ironMg)
+            s.micros = facts.micros?.mapValues { $0 * k }
+            let household = (f["householdServingFullText"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let serving = household.map { "\($0) (\(Int(grams)) \(unit.hasPrefix("m") ? "ml" : "g"))" } ?? "\(Int(grams)) \(unit.hasPrefix("m") ? "ml" : "g")"
+            s.servingLabel = "per serving, " + serving
+            let brandName = ((f["brandName"] as? String) ?? (f["brandOwner"] as? String) ?? "").capitalized
+            var food = CatalogFood(id: "usdab:\(id)", emoji: FoodCatalog.emoji(for: pretty), name: title, serving: serving, grams: grams, facts: s)
+            food.brand = brandName.isEmpty ? "Maker's label (USDA)" : brandName + " · maker's label"
+            food.barcode = (f["gtinUpc"] as? String)
+            food.ingredients = (f["ingredients"] as? String) ?? ""
+            food.source = .web
+            return food
+        }
+        var food = CatalogFood(id: "usda:\(id)", emoji: FoodCatalog.emoji(for: pretty), name: title,
                                serving: "100 g", grams: 100, facts: facts)
         food.brand = "USDA verified"
         food.source = .web

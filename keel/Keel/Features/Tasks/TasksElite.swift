@@ -665,12 +665,13 @@ struct TaskGoalsCard: View {
             let today = real.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }.count
             let weekStart = cal.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
             let week = real.filter { ($0.completedAt ?? .distantPast) >= weekStart }.count
-            let streak = TaskGoals.streak(real)
+            let momentum = KindProgress.line(done: real)
             HStack(spacing: 16) {
                 ring(today, TaskGoals.daily, "Today")
                 ring(week, TaskGoals.weekly, "Week")
                 VStack(alignment: .leading, spacing: 2) {
-                    Label("\(streak)-day streak", systemImage: "flame.fill").font(.subheadline.weight(.semibold)).foregroundStyle(streak > 0 ? .orange : DS.Palette.inkSoft)
+                    Label(momentum.text, systemImage: momentum.icon).font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.calm)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Menu {
                         Picker("Daily goal", selection: Binding(get: { TaskGoals.daily }, set: { dailyRaw = $0 })) {
                             ForEach([3, 5, 8, 10, 15], id: \.self) { Text("\($0) a day").tag($0) }

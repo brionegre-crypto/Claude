@@ -41,6 +41,8 @@
 	<string>https://keel-backend.bbritt2223.workers.dev/v1/messages</string>
 	<key>KeelCloudKit</key>
 	<true/>
+	<key>KeelUSDAKey</key>
+	<string>$(KEEL_USDA_KEY)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSAlarmKitUsageDescription</key>

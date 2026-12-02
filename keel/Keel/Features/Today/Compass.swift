@@ -476,6 +476,8 @@ enum HubCatalog {
             t("breathe", "Breathe", "wind", "breathing calm relax anxiety box") { BreatheView() },
             t("dread", "Dread radar", "tortoise.fill", "avoiding procrastinating stuck scared") { DreadRadarView() },
             t("dopamine", "Dopamine menu", "dice.fill", "boost bored reward motivation") { DopamineMenuView() },
+            t("rest", "Rest mode", "leaf.fill", "sick ill tired rest recovery pause habits light day wellbeing period travel") { RestModeView() },
+            t("lighten", "Too much today", "scalemass", "overload too many tasks choose keep three move rest spread") { TasksPlanTodayList() },
         ]),
         HubGroup(id: "top", title: "Stay on top", subtitle: "Money, promises and things in motion", icon: "checkmark.shield.fill", color: .orange, tools: [
             t("bills", "Bills & money", "creditcard.fill", "subscriptions trial renewal payment cost") { SubscriptionsView() },
@@ -533,6 +535,7 @@ enum HubCatalog {
             t("stats", "Statistics", "chart.xyaxis.line", "numbers trends") { StatsView() },
             t("focusHistory", "Focus history", "chart.bar.xaxis", "sessions time") { FocusHistoryView() },
             t("timereport", "Where my time went", "chart.bar.xaxis", "time report meetings focus week hours analytics") { TimeReportView() },
+            t("journalChat", "Talk it through", "bubble.left.and.text.bubble.right.fill", "journal chat captain evening talk reflect day one") { JournalChatView(embedded: true) },
             t("voicejournal", "Voice journal", "mic.circle.fill", "journal talk diary voice speak evening") { VoiceJournalView(embedded: true) },
             t("weeklyWins", "This week's wins", "trophy.circle.fill", "wins week share recap celebrate done proud") { WeeklyWinsView() },
             t("achievements", "Achievements", "trophy.fill", "wins momentum streak") { AchievementsView() },
@@ -540,6 +543,7 @@ enum HubCatalog {
             t("balance", "Life balance", "chart.pie.fill", "life balance areas work health family time") { LifeBalanceView() },
         ]),
         HubGroup(id: "ahead", title: "Think ahead", subtitle: "Shape the weeks to come", icon: "binoculars.fill", color: .purple, tools: [
+            t("flyer", "Scan a flyer", "doc.viewfinder", "flyer bulletin school schedule invitation photo events import calendar camera") { FlyerScanView() },
             t("calendarAI", "Change my calendar", "sparkles", "ai move delete reschedule cancel rename add event calendar say it") { CalendarAIView() },
             t("routineBuilder", "Tasks into routines", "arrow.triangle.2.circlepath", "routine chores repeat tasks clean up calendar morning evening weekly reset") { RoutineBuilderView() },
             t("weekPlan", "Plan the week", "calendar.day.timeline.left", "week schedule") { PlanMyWeekView(embedded: true) },

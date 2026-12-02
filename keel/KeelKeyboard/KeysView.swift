@@ -21,6 +21,10 @@ final class KeysView: UIView {
     var onDelete: (() -> Void)?
     var onDeleteWord: (() -> Void)?
     var onSwipe: (([CGPoint], KeysView) -> Void)?
+    /// Where each letter was tapped (for touch-aware autocorrect).
+    var onLetterTap: ((Character, CGPoint) -> Void)?
+    /// For a tap on the border of two letter keys: the letter that makes the likelier word, or nil to keep the nearer.
+    var hitBias: ((Character, Character) -> Character?)?
     var onMoveCursor: ((Int) -> Void)?
     var onGlobe: ((UIView, UIEvent?) -> Void)?
     var onEmoji: (() -> Void)?
@@ -318,6 +322,21 @@ final class KeysView: UIView {
         if let k = keys.first(where: { $0.frame.insetBy(dx: -gap / 2, dy: -rowGap / 2).contains(p) }) { return k }
         return keys.min { dist($0.frame, p) < dist($1.frame, p) }
     }
+    /// The key a new tap lands on. Between two letters, the likelier one wins (Apple's invisible key resizing).
+    private func tapKey(at p: CGPoint) -> Key? {
+        guard let k = key(at: p), page == .letters, case .char(let s) = k.kind, let c = s.lowercased().first, c.isLetter, let bias = hitBias else { return key(at: p) }
+        let letters = keys.compactMap { key -> (Key, Character, CGFloat)? in
+            guard case .char(let t) = key.kind, let ch = t.lowercased().first, ch.isLetter, t.count == 1 else { return nil }
+            return (key, ch, hypot(key.frame.midX - p.x, (key.frame.midY - p.y) * 1.3))
+        }.sorted { $0.2 < $1.2 }
+        guard letters.count >= 2 else { return k }
+        let a = letters[0], b = letters[1]
+        // Only a tap that's nearly as close to the second key as to the first (the border zone).
+        guard b.2 - a.2 < keyWidth * 0.28, abs(a.0.frame.midY - b.0.frame.midY) < 2 || b.2 - a.2 < keyWidth * 0.15 else { return k }
+        if let pick = bias(a.1, b.1) { return pick == a.1 ? a.0 : b.0 }
+        return k
+    }
+
     private func dist(_ r: CGRect, _ p: CGPoint) -> CGFloat { hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
 
     var keyWidth: CGFloat { (bounds.width - 2 * side - 9 * gap) / 10 }
@@ -347,7 +366,7 @@ final class KeysView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             let p = t.location(in: self)
-            guard let k = key(at: p) else { continue }
+            guard let k = tapKey(at: p) else { continue }
             // A new tap finishes any other finger's key first, in the order you pressed them (fast two-thumb typing
             // rolls over). This includes space and the vowels, which wait in case you hold them: before, a space
             // still held when the next letter came landed after it, so words ran together.
@@ -486,6 +505,7 @@ final class KeysView: UIView {
         switch tr.key.kind {
         case .char(let c):
             let s = page == .letters && shift != .off && c.count == 1 ? c.uppercased() : c
+            if page == .letters, c.count == 1, let ch = c.lowercased().first, ch.isLetter { onLetterTap?(ch, tr.start) }
             if [".", ",", "?", "!"].contains(s) { onPunctuation?(s) } else { onType?(s) }
             if page == .letters { afterLetter() }
             else if s == "'" { setPage(.letters) }                  // like Apple: apostrophe goes back to letters

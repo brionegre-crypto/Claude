@@ -62,7 +62,33 @@ enum Drinks {
         .init(kind: "cola", label: "Cola", icon: "takeoutbag.and.cup.and.straw.fill", caffeine: 35, water: 330),
     ]
 
-    static var goal: Int { let g = UserDefaults.standard.integer(forKey: goalKey); return g > 0 ? g : 2_000 }
+    /// Your everyday goal (Body → settings).
+    static var baseGoal: Int { let g = UserDefaults.standard.integer(forKey: goalKey); return g > 0 ? g : 2_000 }
+    static let adaptiveKey = "drinks.adaptive"
+    static var adaptive: Bool { UserDefaults.standard.object(forKey: adaptiveKey) as? Bool ?? true }
+
+    /// Today's goal: your base, plus more on a hot day, after a workout, or when you're sick (WaterMinder-style,
+    /// from the weather and Apple Health Keel already has).
+    static var goal: Int { baseGoal + extras.reduce(0) { $0 + $1.ml } }
+
+    static var extras: [(reason: String, ml: Int)] {
+        guard adaptive else { return [] }
+        var out: [(String, Int)] = []
+        let key = BodyMath.dayKey(Date())
+        let high = KeelWeather.shared.today?.highC ?? (UserDefaults.standard.object(forKey: "weather.highC." + key) as? Double)
+        if let h = high {
+            let ml = h >= 32 ? 750 : h >= 27 ? 500 : h >= 24 ? 250 : 0
+            if ml > 0 {
+                let t = Measurement(value: h, unit: UnitTemperature.celsius).formatted(.measurement(width: .narrow, usage: .weather, numberFormatStyle: .number.precision(.fractionLength(0))))
+                out.append(("Hot day (high \(t))", ml))
+            }
+        }
+        let today = Calendar.current.startOfDay(for: Date())
+        let minutes = BodyEngine.shared.days.flatMap(\.workouts).filter { $0.start >= today }.reduce(0) { $0 + $1.minutes }
+        if minutes >= 15 { out.append(("\(minutes) min of exercise", min(1_000, (minutes * 12 / 50) * 50))) }
+        if RestMode.isOn && RestMode.reason == .sick { out.append(("Sick: extra fluids", 500)) }
+        return out
+    }
     static var all: [Drink] {
         get { LocalLog.load(key) }
         set {
@@ -139,9 +165,10 @@ enum Drinks {
 
 struct DrinksCard: View {
     @State private var tick = 0
-    @AppStorage(Drinks.goalKey) private var goal = 2_000
+    @AppStorage(Drinks.goalKey) private var baseGoal = 2_000
     var body: some View {
-        let _ = tick
+        let _ = (tick, baseGoal)
+        let goal = Drinks.goal
         let tn = BodyMath.tonight(BodyEngine.shared.days, base: BodyPrefs.sleepNeed)
         let cutoff = Drinks.cutoff(bedtime: tn.bedtime)
         let caffeine = Drinks.caffeineToday, water = Drinks.waterToday
@@ -168,6 +195,9 @@ struct DrinksCard: View {
                     Text("Water").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                     ProgressView(value: min(1, Double(water) / Double(max(1, goal)))).tint(.cyan)
                     Text("\(Drinks.format(water)) of \(Drinks.format(goal))").font(.caption2).monospacedDigit()
+                    ForEach(Drinks.extras, id: \.reason) { x in
+                        Text("+\(Drinks.format(x.ml)) · \(x.reason)").font(.caption2).foregroundStyle(.cyan)
+                    }
                     if !WaterHealth.otherSources.isEmpty {
                         Text("Includes " + WaterHealth.otherSources.joined(separator: ", ")).font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                     }

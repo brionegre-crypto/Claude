@@ -456,6 +456,50 @@ final class KeelTourUITests: XCTestCase {
         tap(app.buttons["Cancel"])
     }
 
+    /// The options from the wider research: overload guard on Today, rest mode, flyer scan, meds safety,
+    /// journal chat, focus together, energy curve and groceries to Reminders.
+    func testWiderOptions() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        let guardCard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today holds'")).firstMatch
+        XCTAssertTrue(guardCard.waitForExistence(timeout: 10), "overload guard didn't show for an overfull day")
+        checkpoint("w01-overload-guard")
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Keep these'")).firstMatch)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Kept'")).firstMatch.waitForExistence(timeout: 5), "keeping didn't confirm")
+        checkpoint("w02-kept")
+        tap(app.buttons["Undo"])
+        for (id, title, shot) in [("rest", "Rest mode", "w03-rest"), ("flyer", "Scan a flyer", "w04-flyer"), ("meds", "Medications", "w05-meds"),
+                                  ("journalChat", "Talk it through", "w06-journal-chat"), ("focusRoom", "Focus Room", "w07-focus-room"),
+                                  ("lighten", "What stays today", "w08-choose")] {
+            openTool(id)
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(title) didn't open")
+            if id == "meds" { scrollTo(find("Check my medicines together")) }
+            if id == "focusRoom" { scrollTo(find("Focus with someone")) }
+            if id == "rest" {
+                checkpoint(shot)
+                tap(find("Start rest mode"))
+                closeSheet()
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Rest mode until'")).firstMatch.waitForExistence(timeout: 8), "rest banner missing on Today")
+                checkpoint("w03b-rest-on-today")
+                continue
+            }
+            checkpoint(shot)
+            closeSheet()
+        }
+    }
+
+    private func openTool(_ id: String) {
+        app.open(URL(string: "com.keel.app://tool/\(id)")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let open = springboard.buttons["Open"]
+        if open.waitForExistence(timeout: 2) { open.tap() }
+    }
+
+    private func closeSheet() {
+        let done = app.buttons.matching(NSPredicate(format: "label == 'Done' OR label == 'Close'")).firstMatch
+        if done.waitForExistence(timeout: 2) && done.isHittable { done.tap() } else { app.swipeDown(velocity: .fast) }
+        _ = tab("inbox").waitForExistence(timeout: 5)
+    }
+
     // MARK: Helpers
 
     /// After a list becomes a routine, Keel may offer loose tasks that fit it; this test isn't about that, so close it.

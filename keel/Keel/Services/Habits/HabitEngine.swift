@@ -11,6 +11,7 @@ enum HabitEngine {
     static func scheduleEventAnchoredStacks(_ stacks: [HabitStack], habits: [Habit]) {
         let center = UNUserNotificationCenter.current()
         let today = Calendar.current.component(.weekday, from: Date())
+        if RestMode.isOn { return }          // resting: no habit nudges until you're back
         for stack in stacks where stack.isActive && stack.weekdays.contains(today) {
             let chain = habits.filter { $0.stackId == stack.id }.sorted { $0.orderInStack < $1.orderInStack }
             guard let first = chain.first else { continue }
@@ -52,7 +53,9 @@ enum HabitEngine {
         guard let lastDay else { return 0 }
         let cal = Calendar.current
         let gap = cal.dateComponents([.day], from: cal.startOfDay(for: lastDay), to: cal.startOfDay(for: Date())).day ?? 0
-        return gap - 1 <= h.graceTokens ? h.currentStreak : 0
+        // Rest days (rest mode: sick, travelling…) don't count as missed. Nor does today while resting.
+        let rested = RestMode.restDaysBetween(lastDay, Date()) + (RestMode.isOn ? 1 : 0)
+        return max(0, gap - 1 - rested) <= h.graceTokens ? h.currentStreak : 0
     }
 
     static func complete(_ habit: Habit, lastCompletedDay: Date?, ctx: ModelContext) {
@@ -70,7 +73,7 @@ enum HabitEngine {
         if let last = lastDay {
             let gap = cal.dateComponents([.day], from: last, to: today).day ?? 0
             if gap <= 0 { return }                               // already counted today
-            let missed = gap - 1
+            let missed = max(0, gap - 1 - RestMode.restDaysBetween(last, today))   // rest days are free
             if missed <= habit.graceTokens {
                 habit.graceTokens -= missed
                 habit.currentStreak += 1

@@ -10,7 +10,7 @@ final class FocusSound {
     static let shared = FocusSound()
 
     enum Kind: String, CaseIterable, Identifiable {
-        case off, brown, pink, white, ocean, rain, fan
+        case off, boost, brown, pink, white, ocean, rain, fan
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -18,6 +18,7 @@ final class FocusSound {
             case .ocean: "Ocean waves"
             case .rain: "Rain"
             case .fan: "Fan"
+            case .boost: "Boost (ADHD)"
             default: rawValue.capitalized + " noise"
             }
         }
@@ -42,6 +43,16 @@ final class FocusSound {
             case .brown:
                 brown = (brown + 0.02 * white) / 1.02
                 return brown * 3.5
+            case .boost:
+                // Brain.fm's idea, made on the phone: a warm noise bed whose loudness pulses quickly (16 times a
+                // second, in the beta range linked to focus), not slow enough to notice as a rhythm. Experimental:
+                // the research is early and mostly the vendor's, so it's offered as one option among many.
+                brown = (brown + 0.02 * white) / 1.02
+                b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759
+                let bed = brown * 2.6 + (b0 + b1) * 0.25
+                phase += 1 / sampleRate
+                let pulse = Float(1 - 0.32 * (1 + sin(2 * Double.pi * 16 * phase)))
+                return bed * pulse
             case .fan:
                 // Brown noise smoothed again: a steady, soft whoosh like a fan across the room.
                 brown = (brown + 0.02 * white) / 1.02

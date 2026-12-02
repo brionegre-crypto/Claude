@@ -373,7 +373,7 @@ struct SleepSoundsView: View {
     @State private var stopper: Task<Void, Never>?
     var body: some View {
         Form {
-            Picker("Sound", selection: $sound) { ForEach(FocusSound.Kind.allCases.filter { $0 != .off }) { Text($0.label).tag($0.rawValue) } }
+            Picker("Sound", selection: $sound) { ForEach(FocusSound.Kind.allCases.filter { $0 != .off && $0 != .boost }) { Text($0.label).tag($0.rawValue) } }
             Picker("Stop after", selection: $minutes) { ForEach([15, 30, 45, 60, 90], id: \.self) { Text("\($0) min").tag($0) } }
             Section {
                 if let e = endsAt {

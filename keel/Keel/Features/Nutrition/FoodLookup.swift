@@ -23,7 +23,27 @@ enum FoodLibrary {
             return .found(p, isNew: false)
         }
         do {
-            guard let p = try await OpenFoodFacts.fetch(code) else { return .notFound(code) }
+            // Open Food Facts first; if it doesn't know the barcode (or has no calories for it), the maker's
+            // label from USDA Branded Foods.
+            var offline = false
+            var off: FoodProduct?
+            do { off = try await OpenFoodFacts.fetch(code) } catch { offline = true }
+            var found = off
+            let offBad = off.map { $0.facts.calories == nil || FoodCheck.check($0.facts).isSuspicious } ?? true
+            if offBad, let u = await FoodUSDA.product(barcode: code) {
+                let p = off ?? FoodProduct(barcode: code, name: u.food.name)
+                if p.name.isEmpty { p.name = u.food.name }
+                if p.brand.isEmpty { p.brand = u.food.brand.replacingOccurrences(of: " · maker's label", with: "") }
+                if p.ingredients.isEmpty { p.ingredients = u.ingredients }
+                p.facts = u.food.facts
+                p.servingGrams = u.food.grams
+                p.source = off == nil ? "Maker's label (USDA)" : p.source + " + USDA"
+                found = p
+            }
+            guard let p = found else {
+                if offline { throw URLError(.notConnectedToInternet) }
+                return .notFound(code)
+            }
             p.scanCount = 1
             p.recheck()
             ctx.insert(p)

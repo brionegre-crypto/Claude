@@ -1,0 +1,217 @@
+import XCTest
+import SwiftData
+@testable import Keel
+
+/// The options from the wider research: overload guard, rest mode, kind progress, medication safety,
+/// flyer reading, adaptive water, renewals and the daily highlight.
+@MainActor
+final class DayCareTests: XCTestCase {
+    override func setUp() { UserDefaults.standard.set(true, forKey: "haptics.off") }   // no vibration engine in the test host
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: "haptics.off")
+        for k in [RestMode.untilKey, RestMode.daysKey, RestMode.reasonKey, DayLoad.undoKey, DailyHighlight.reviewKey, Drinks.adaptiveKey] {
+            UserDefaults.standard.removeObject(forKey: k)
+        }
+        UserDefaults.standard.removeObject(forKey: "weather.highC." + BodyMath.dayKey(Date()))
+    }
+
+    private func container() throws -> ModelContainer {
+        try ModelContainer(for: TaskItem.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    // Overload guard: fixed-time tasks always stay, then pinned and important ones.
+    func testKeepersPreferFixedPinnedImportant() throws {
+        let c = try container()
+        let ctx = c.mainContext
+        let today = Calendar.current.startOfDay(for: Date())
+        var tasks: [TaskItem] = []
+        for i in 0..<12 {
+            let t = TaskItem(title: "t\(i)", dueDate: today, priority: .none)
+            ctx.insert(t); tasks.append(t)
+        }
+        tasks[3].dueDate = Calendar.current.date(bySettingHour: 15, minute: 0, second: 0, of: today)   // a fixed time
+        tasks[5].isPinned = true
+        tasks[7].priority = .high
+        let keep = DayLoad.keepers(tasks, count: 3)
+        XCTAssertEqual(keep.count, 3)
+        XCTAssertTrue(keep.contains { $0.title == "t3" })
+        XCTAssertTrue(keep.contains { $0.title == "t5" })
+        XCTAssertTrue(keep.contains { $0.title == "t7" })
+    }
+
+    // Lighten: everything else leaves today, no day gets more than its share, and undo puts it all back.
+    func testLightenSpreadsAndUndoes() throws {
+        let c = try container()
+        let ctx = c.mainContext
+        let today = Calendar.current.startOfDay(for: Date())
+        var tasks: [TaskItem] = []
+        for i in 0..<20 { let t = TaskItem(title: "t\(i)", dueDate: today); ctx.insert(t); tasks.append(t) }
+        let keep = Array(tasks.prefix(3))
+        let moved = DayLoad.lighten(tasks, keep: keep, ctx: ctx)
+        XCTAssertEqual(moved, 17)
+        XCTAssertEqual(DayLoad.todays(tasks).count, 3)
+        let cap = max(3, TaskGoals.daily)
+        let perDay = Dictionary(grouping: tasks.dropFirst(3)) { Calendar.current.startOfDay(for: $0.dueDate!) }
+        XCTAssertTrue(perDay.values.allSatisfy { $0.count <= cap })
+        XCTAssertTrue(perDay.keys.allSatisfy { $0 > today })
+        DayLoad.undo(ctx: ctx)
+        XCTAssertEqual(DayLoad.todays(tasks).count, 20)
+    }
+
+    // Rest mode: on, light, and rest days don't break a habit streak.
+    func testRestModeKeepsHabitStreak() throws {
+        // Pure streak logic, no database (a separate store here was flaky in the test host).
+        let cal = Calendar.current
+        let h = Habit(name: "Walk")
+        h.currentStreak = 10; h.graceTokens = 0
+        let threeDaysAgo = cal.date(byAdding: .day, value: -3, to: cal.startOfDay(for: Date()))!
+        // Two missed days, no grace: the streak would reset…
+        XCTAssertEqual(HabitEngine.liveStreak(h, lastDay: threeDaysAgo), 0)
+        // …unless those were rest days.
+        UserDefaults.standard.set([-2, -1].map { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: Date()))!.timeIntervalSince1970 }, forKey: RestMode.daysKey)
+        XCTAssertEqual(RestMode.restDaysBetween(threeDaysAgo, Date()), 2)
+        XCTAssertEqual(HabitEngine.liveStreak(h, lastDay: threeDaysAgo), 10)
+
+        RestMode.start(days: 2, reason: .sick)
+        XCTAssertTrue(RestMode.isOn)
+        XCTAssertEqual(Replanner.energyShare, 0.4)
+        RestMode.end()
+        XCTAssertFalse(RestMode.isOn)
+    }
+
+    // Kind progress never says "0-day streak".
+    func testKindProgressNeverShames() throws {
+        let line = KindProgress.line(done: [])
+        XCTAssertFalse(line.text.contains("0"))
+        XCTAssertFalse(line.text.lowercased().contains("streak"))
+        let c = try container()
+        let ctx = c.mainContext
+        let t = TaskItem(title: "done"); t.isDone = true; t.completedAt = Date(); ctx.insert(t)
+        XCTAssertTrue(KindProgress.line(done: [t]).text.contains("1"))
+        XCTAssertEqual(KindProgress.activeDays([Date(), Date(), Date().addingTimeInterval(-86_400)], days: 7), 2)
+    }
+
+    // Medication safety: names, refills, and finding where one label names another (or its class).
+    func testMedSafetyMatching() {
+        XCTAssertEqual(MedSafety.searchName("Adderall XR 20 mg tablet"), "adderall xr")
+        XCTAssertEqual(MedSafety.searchName("Sertraline 50mg"), "sertraline")
+        let a = MedSafety.DrugLabel(query: "phenelzine", names: ["phenelzine", "nardil"], classes: ["monoamine oxidase inhibitor"],
+                                   text: "drug interactions. do not use with sympathomimetic amines, including amphetamines. contraindicated with ssris.")
+        let b = MedSafety.DrugLabel(query: "adderall", names: ["amphetamine aspartate", "adderall", "amphetamines"], classes: ["central nervous system stimulant"],
+                                   text: "do not use within 14 days of a maoi.")
+        let f = MedSafety.pairs(b, a)
+        XCTAssertNotNil(f)
+        XCTAssertTrue(f!.excerpt.contains("maoi"))
+        let none = MedSafety.DrugLabel(query: "vitamin d", names: ["cholecalciferol"], classes: [], text: "no known interactions.")
+        XCTAssertNil(MedSafety.pairs(none, a))
+        XCTAssertNil(MedSafety.pairs(a, none))
+    }
+
+    func testRefillDaysLeft() throws {
+        let c = try ModelContainer(for: Medication.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let m = Medication(name: "X", times: [480, 1200])
+        c.mainContext.insert(m)
+        XCTAssertNil(MedSafety.daysLeft(m))
+        m.pillsLeft = 13
+        XCTAssertEqual(MedSafety.daysLeft(m), 6)
+    }
+
+    // Flyer reading without AI: dates and the words beside them.
+    func testFlyerFallbackFindsEvents() {
+        let year = Calendar.current.component(.year, from: Date()) + 1
+        let text = """
+        Lincoln Elementary
+        Winter Concert — December 12, \(year) at 6:30 PM
+        Bake sale January 9, \(year + 1) 3:00 PM
+        """
+        let events = FlyerReader.fallback(text)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertTrue(events[0].title.contains("Winter Concert"))
+        XCTAssertEqual(Calendar.current.component(.hour, from: events[0].start), 18)
+        XCTAssertFalse(events[0].allDay)
+    }
+
+    // Water: more on a hot day, nothing extra when adaptive is off.
+    func testAdaptiveWaterGoal() {
+        UserDefaults.standard.set(33.0, forKey: "weather.highC." + BodyMath.dayKey(Date()))
+        if KeelWeather.shared.today == nil {
+            XCTAssertTrue(Drinks.extras.contains { $0.ml == 750 })
+            XCTAssertGreaterThanOrEqual(Drinks.goal, Drinks.baseGoal + 750)
+        }
+        UserDefaults.standard.set(false, forKey: Drinks.adaptiveKey)
+        XCTAssertEqual(Drinks.goal, Drinks.baseGoal)
+    }
+
+    // Renewals: a monthly subscription with no date in the email still gets its next renewal.
+    func testSubscriptionExpectedNext() throws {
+        let lastMonth = Calendar.current.date(byAdding: .day, value: -20, to: Date())!
+        let s = Subscription(name: "Stream", amount: 9.99, lastCharged: lastMonth)
+        let next = try XCTUnwrap(s.expectedNext)
+        XCTAssertGreaterThan(next, Date())
+        XCTAssertLessThan(next, Date().addingTimeInterval(12 * 86_400))
+    }
+
+    // Daily highlight: "keep it coming" spaces it out further each time; "done" retires it.
+    func testHighlightSpacing() {
+        let p = DailyHighlight.Pick(id: "hl:test", text: "x", source: "y", day: BodyMath.dayKey(Date()))
+        DailyHighlight.answer(p, .keep)
+        let first = DailyHighlight.reviews["hl:test"]!
+        DailyHighlight.answer(p, .keep)
+        let second = DailyHighlight.reviews["hl:test"]!
+        XCTAssertGreaterThan(second.due, first.due)
+        XCTAssertEqual(second.step, 1)
+        DailyHighlight.answer(p, .retire)
+        XCTAssertGreaterThan(DailyHighlight.reviews["hl:test"]!.due, Date().addingTimeInterval(1_000 * 86_400).timeIntervalSince1970)
+    }
+
+    // Focus together: a link opens a matching session; a stale or bogus one doesn't.
+    func testFocusTogetherLink() {
+        let until = Date().addingTimeInterval(25 * 60)
+        let url = FocusTogether.link(until: until, what: "Taxes")
+        XCTAssertTrue(FocusTogether.accept(url))
+        XCTAssertEqual(FocusTogether.partner?.what, "Taxes")
+        FocusTogether.clearPartner()
+        XCTAssertNil(FocusTogether.partner)
+        XCTAssertFalse(FocusTogether.accept(URL(string: "com.keel.app://focuswith?name=A&until=1")!))
+    }
+}
+
+/// The four areas: food labels, pause friction and passes.
+@MainActor
+final class HeadingAreasTests: XCTestCase {
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: PauseLog.key)
+        UserDefaults.standard.removeObject(forKey: PauseLog.passKey + "testapp")
+    }
+
+    func testPauseGetsLongerAndPassStopsLoop() {
+        UserDefaults.standard.removeObject(forKey: PauseLog.key)
+        for _ in 0..<3 { PauseLog.record("TestApp") }
+        XCTAssertEqual(PauseLog.seconds(for: "TestApp"), 6)
+        PauseLog.record("TestApp"); PauseLog.record("TestApp")
+        XCTAssertEqual(PauseLog.todayCount("testapp"), 5)
+        XCTAssertEqual(PauseLog.seconds(for: "TestApp"), 12)
+        XCTAssertFalse(PauseLog.hasPass("TestApp"))
+        PauseLog.decide("TestApp", wentBack: false)
+        XCTAssertTrue(PauseLog.hasPass("testapp"))
+        PauseLog.record("TestApp"); PauseLog.decide("TestApp", wentBack: true)
+        let s = PauseLog.week().first { $0.app == "testapp" }
+        XCTAssertEqual(s?.reached, 6)
+        XCTAssertEqual(s?.wentBack, 1)
+        XCTAssertEqual(PauseLog.appURL("Instagram")?.scheme, "instagram")
+    }
+
+    func testFoodNumbersCheck() {
+        var egg = NutritionFacts(); egg.calories = 72; egg.protein = 6.3; egg.carbs = 0.4; egg.fat = 4.8
+        XCTAssertEqual(FoodCheck.check(egg, grams: 50), .checked)
+        var bad = egg; bad.calories = 400
+        XCTAssertTrue(FoodCheck.check(bad).isSuspicious)
+        var sugary = NutritionFacts(); sugary.calories = 100; sugary.protein = 0; sugary.carbs = 20; sugary.fat = 1; sugary.sugar = 30
+        XCTAssertTrue(FoodCheck.check(sugary).isSuspicious)
+        var heavy = egg; heavy.protein = 40
+        XCTAssertTrue(FoodCheck.check(heavy, grams: 30).isSuspicious)
+        var oats = NutritionFacts(); oats.calories = 150; oats.protein = 5; oats.carbs = 27; oats.fat = 3; oats.fiber = 4   // a real label
+        XCTAssertEqual(FoodCheck.check(oats, grams: 40), .checked)
+        XCTAssertEqual(FoodCheck.check(NutritionFacts()), .unchecked)
+    }
+}

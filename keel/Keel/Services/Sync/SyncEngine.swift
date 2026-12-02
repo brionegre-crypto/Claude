@@ -286,6 +286,7 @@ final class SyncEngine {
             Task { @MainActor in
                 scheduleNextRefresh()
                 await SyncEngine.shared.syncAll()
+                if let ctx = SyncEngine.shared.container?.mainContext { await MedSafety.checkMissed(ctx: ctx) }   // tell someone about a missed dose
                 task.setTaskCompleted(success: SyncEngine.shared.lastError == nil)
             }
         }

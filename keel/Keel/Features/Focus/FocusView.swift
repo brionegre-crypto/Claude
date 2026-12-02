@@ -86,6 +86,10 @@ struct FocusView: View {
             .onChange(of: sound) { _, new in
                 if shutdown.active != nil { FocusSound.shared.play(FocusSound.Kind(rawValue: new) ?? .off) }
             }
+            if sound == FocusSound.Kind.boost.rawValue {
+                Text("Boost pulses a warm noise quickly, an idea from focus-music research for ADHD. Early science: if it doesn't help you, brown noise is a fine choice.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
+            }
             FocusMusicPicker()
             if let t = preselected {
                 Text(t.title).font(DS.Font.title).multilineTextAlignment(.center)

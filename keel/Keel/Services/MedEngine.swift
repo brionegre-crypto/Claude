@@ -39,6 +39,7 @@ enum MedEngine {
             center.add(UNNotificationRequest(identifier: "med.refill.\(m.id)", content: c, trigger: nil))
         }
         try? ctx.save()
+        if m.pillsLeft != nil { MedSafety.scheduleRefills((try? ctx.fetch(FetchDescriptor<Medication>())) ?? [m]) }
         Haptics.success()
         WidgetSync.update(ctx)        // Lock Screen widget shows the next dose
     }
@@ -59,6 +60,7 @@ enum MedEngine {
         let meds = (try? ctx.fetch(FetchDescriptor<Medication>())) ?? []
         let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
         let cal = Calendar.current
+        MedSafety.scheduleRefills(meds)            // "order a refill" five days before each runs out
         Task { @MainActor in
             let center = UNUserNotificationCenter.current()
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("med.") }

@@ -65,6 +65,48 @@ final class TextAssist {
 
     private var before: String { proxy?.documentContextBeforeInput ?? "" }
 
+    // MARK: Touch-aware typing
+
+    /// Where the keys are (set by the keyboard), so corrections can use where each tap landed.
+    var geometry: TapDecoder.Geometry?
+    private var taps: [(c: Character, p: CGPoint)] = []
+    private var pendingTap: (c: Character, p: CGPoint)?
+    func recordTap(_ c: Character, _ p: CGPoint) { pendingTap = (c, p) }
+
+    /// The tap positions for the word being typed, if every letter of it was tapped here (not pasted, slid or moved into).
+    private func tapsFor(_ w: String) -> [CGPoint]? {
+        let cs = Array(w.lowercased())
+        guard !cs.isEmpty, taps.count >= cs.count else { return nil }
+        let tail = taps.suffix(cs.count)
+        return tail.map(\.c) == cs ? tail.map(\.p) : nil
+    }
+
+    private var ranks: WordRanks { WordRanks.forLanguage(language) }
+
+    /// A tap on the border between two letters: the one that makes the likelier word.
+    func preferredLetter(_ a: Character, _ b: Character) -> Character? {
+        guard suggests, autocorrects else { return nil }
+        return TapDecoder.preferred(a, b, after: currentWord.lowercased(), ranks: ranks)
+    }
+
+    // MARK: Next words from Apple Intelligence (when neither your history nor the starter table knows)
+
+    /// The last few sentences the next word depends on.
+    var aiContext: String { String(before.suffix(220)) }
+    private(set) var aiNext: (context: String, words: [String])?
+    /// True when the bar after this space would fall back to generic words: worth asking the model.
+    var wantsAINext: Bool {
+        guard suggests, isEnglish, before.hasSuffix(" "), !atSentenceStart else { return false }
+        let prev = before.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+        return NextWords.shared.predict(after: prev).count + StarterWords.after(prev).count < 3 && aiNext?.context != aiContext
+    }
+    func setAINext(_ words: [String], for context: String) { aiNext = (context, words) }
+
+    private var previousWord: String {
+        let words = before.split(whereSeparator: { !$0.isLetter && $0 != "'" })
+        return words.count >= 2 ? words[words.count - 2].lowercased() : ""
+    }
+
     /// The letters just before the cursor (the word being typed).
     var currentWord: String {
         var w = ""
@@ -87,6 +129,9 @@ final class TextAssist {
         afterSwipe = false
         lastCorrection = nil
         proxy?.insertText(smartQuotes ? curl(s) : s)
+        if let t = pendingTap, s.count == 1, s.lowercased().first == t.c { taps.append(t) } else if s.first?.isLetter != true { taps.removeAll() }
+        if taps.count > 40 { taps.removeFirst(taps.count - 40) }
+        pendingTap = nil
     }
 
     /// Straight quotes become curly ones, opening after a space or bracket and closing otherwise (as Apple does).
@@ -111,6 +156,7 @@ final class TextAssist {
         updateLanguage()
         autocorrect()
         learnLastPair()
+        taps.removeAll()
         proxy?.insertText(" ")
     }
 
@@ -123,12 +169,13 @@ final class TextAssist {
         NextWords.shared.learn(words[0], words[1])
     }
 
-    func newline() { afterSwipe = false; autocorrect(); proxy?.insertText("\n") }
+    func newline() { afterSwipe = false; autocorrect(); taps.removeAll(); proxy?.insertText("\n") }
 
     /// Punctuation finishes a word too (autocorrect first), like Apple's keyboard.
     func punctuation(_ s: String) {
         afterSwipe = false
         autocorrect()
+        taps.removeAll()
         if (s == "." || s == "," || s == "?" || s == "!") && before.hasSuffix(" ") && lastSpaceWasOurs { proxy?.deleteBackward() }
         proxy?.insertText(s)
     }
@@ -144,6 +191,7 @@ final class TextAssist {
             return
         }
         lastCorrection = nil
+        if !taps.isEmpty { taps.removeLast() }
         proxy?.deleteBackward()
     }
 
@@ -165,6 +213,7 @@ final class TextAssist {
         if let last = b.last, !last.isWhitespace, !"([{\"“".contains(last) { proxy?.insertText(" ") }
         let w = capitalise ? word.prefix(1).uppercased() + word.dropFirst() : word
         proxy?.insertText(w)
+        taps.removeAll()
         afterSwipe = true
         lastCorrection = nil
     }
@@ -204,6 +253,8 @@ final class TextAssist {
                 // Your own next words after the last word, topped up with common ones.
                 let prev = b.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
                 var out = NextWords.shared.predict(after: prev)
+                for w in StarterWords.after(prev) where out.count < 3 && !out.contains(w) { out.append(w) }   // day one
+                if let ai = aiNext, ai.context == aiContext { for w in ai.words where out.count < 3 && !out.contains(w) { out.append(w) } }
                 for w in ["the", "and", "to", "I", "a"] where out.count < 3 && !out.contains(w) { out.append(w) }
                 return Array(out.prefix(3))
             }
@@ -237,10 +288,14 @@ final class TextAssist {
         return r.location != NSNotFound
     }
 
-    /// A confident fix only: one letter off, or two transposed.
+    /// The fix that best fits where you tapped, how common the word is and what you usually type next
+    /// (the spell checker's guesses included, for missing, extra or swapped letters).
     private func correction(for w: String) -> String? {
         let guesses = checker.guesses(forWordRange: NSRange(location: 0, length: (w as NSString).length), in: w, language: language) ?? []
-        return guesses.first { g in Self.distance(g.lowercased(), w.lowercased()) <= 1 }.map { matchCase($0, like: w) }
+        let prev = previousWord
+        let fix = TapDecoder.correct(w, taps: tapsFor(w), geo: geometry, guesses: guesses, ranks: ranks,
+                                     next: { NextWords.shared.count(after: prev, $0) })
+        return fix.map { matchCase($0, like: w) }
     }
 
     private func autocorrect() {
@@ -269,7 +324,7 @@ final class TextAssist {
     }
 
     /// Edit distance with transposition counted as one.
-    static func distance(_ a: String, _ b: String) -> Int {
+    nonisolated static func distance(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         guard abs(a.count - b.count) <= 2, !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
         var d = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
@@ -307,6 +362,8 @@ final class NextWords {
         dirty += 1
         if dirty >= 10 { save() }
     }
+
+    func count(after a: String, _ b: String) -> Int { pairs[a]?[b] ?? 0 }
 
     func predict(after a: String) -> [String] {
         guard let next = pairs[a] else { return [] }

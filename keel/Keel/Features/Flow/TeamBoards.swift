@@ -637,6 +637,27 @@ struct TeamTaskRow: View {
 // MARK: - Chat
 
 struct TeamChatSection: View {
+    /// Web links and com.keel.app links become tappable.
+    static func linked(_ text: String) -> AttributedString {
+        var a = AttributedString(text)
+        guard let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return a }
+        let ns = text as NSString
+        for m in det.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = m.url, ["http", "https", "com.keel.app"].contains(url.scheme?.lowercased() ?? ""),
+                  let r = Range(m.range, in: text), let ar = Range(r, in: a) else { continue }
+            a[ar].link = url
+            a[ar].underlineStyle = .single
+        }
+        // Keel's own links, in case the detector doesn't know the scheme.
+        if let re = try? NSRegularExpression(pattern: #"com\.keel\.app://\S+"#) {
+            for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                guard let r = Range(m.range, in: text), let url = URL(string: String(text[r])), let ar = Range(r, in: a) else { continue }
+                a[ar].link = url
+                a[ar].underlineStyle = .single
+            }
+        }
+        return a
+    }
     let board: TeamBoardData
     var send: (String) -> Void
     @State private var text = ""
@@ -651,7 +672,7 @@ struct TeamChatSection: View {
                     if m.by == me { Spacer(minLength: 40) }
                     VStack(alignment: m.by == me ? .trailing : .leading, spacing: 2) {
                         if m.by != me { Text(m.by).font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft) }
-                        Text(m.text)
+                        Text(Self.linked(m.text))            // links (and Keel's focus-together invites) are tappable
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(m.by == me ? AnyShapeStyle(DS.Palette.accent) : AnyShapeStyle(DS.Palette.elevated), in: .rect(cornerRadius: 16, style: .continuous))
                             .foregroundStyle(m.by == me ? Color.white : DS.Palette.ink)

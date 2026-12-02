@@ -97,6 +97,7 @@ struct BodyView: View {
     @AppStorage(BodyPrefs.windDownKey) private var windDown = true
     @AppStorage(SmartWake.key) private var wakeAlarm = false
     @AppStorage(Drinks.goalKey) private var waterGoal = 2_000
+    @AppStorage(Drinks.adaptiveKey) private var waterAdaptive = true
     @AppStorage("drinks.nudge") private var waterNudge = true
     @State private var extras = HealthExtras.last ?? HealthExtras()       // last numbers at once, no pop-in
     @AppStorage("body.page") private var pageRaw = BodyPage.today.rawValue
@@ -622,7 +623,8 @@ struct BodyView: View {
                 .onChange(of: wakeAlarm) {
                     Task { if wakeAlarm { await SmartWake.schedule(at: BodyMath.tonight(engine.days, base: need).wake) } else { SmartWake.cancel() } }
                 }
-            Stepper("Water goal: \(waterGoal) ml", value: $waterGoal, in: 1_000...4_000, step: 250)
+            Stepper("Everyday water goal: \(Drinks.format(waterGoal))", value: $waterGoal, in: 1_000...4_000, step: 250)
+            Toggle("Raise it on hot days, after workouts and when I'm sick", isOn: $waterAdaptive)
             Toggle("Remind me to drink water", isOn: $waterNudge)
                 .onChange(of: waterNudge) { Drinks.scheduleWaterNudge() }
         }

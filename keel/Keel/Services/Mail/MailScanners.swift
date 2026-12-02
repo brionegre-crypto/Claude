@@ -185,7 +185,7 @@ enum MailScanners {
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("renew.") }
             center.removePendingNotificationRequests(withIdentifiers: old)
             for s in subs {
-                guard let next = s.nextDate, var fire = Calendar.current.date(byAdding: .day, value: -2, to: next) else { continue }
+                guard let next = s.expectedNext, var fire = Calendar.current.date(byAdding: .day, value: -2, to: next) else { continue }
                 // A trial ending sooner than 2 days still gets a warning, 6 hours before it ends.
                 var lastMinute = false
                 if fire <= Date() && s.kind == "trial" { fire = next.addingTimeInterval(-6 * 3600); lastMinute = true }

@@ -67,7 +67,7 @@ final class KeyboardViewController: UIInputViewController {
         wireKeys()
         wireEmoji()
         // Load the slide-to-type words and the emoji now, off the main thread, so the first slide isn't slow.
-        DispatchQueue.global(qos: .userInitiated).async { SwipeDecoder.shared.preload() }
+        DispatchQueue.global(qos: .userInitiated).async { SwipeDecoder.shared.preload(); WordRanks.forLanguage(TextAssist.myLanguages.first ?? "en").preload() }
         EmojiData.shared.preload()
         // Your Text Replacements (iPhone Settings → General → Keyboard → Text Replacement).
         requestSupplementaryLexicon { [weak self] lex in
@@ -122,6 +122,10 @@ final class KeyboardViewController: UIInputViewController {
         k.atSentenceStart = { a.atSentenceStart }
         let strip = searchStrip
         k.atWordStart = { a.currentWord.isEmpty }
+        // Touch-aware typing: where each tap lands, and border taps going to the likelier letter.
+        a.geometry = TapDecoder.Geometry(centre: { [weak k] c in k?.centre(of: c) }, width: { [weak k] in k?.keyWidth ?? 1 })
+        k.onLetterTap = { [weak self] c, p in if self?.searchingEmoji != true { a.recordTap(c, p) } }
+        k.hitBias = { [weak self] x, y in self?.searchingEmoji == true ? nil : a.preferredLetter(x, y) }
         // While searching emoji, the keys type into the search instead of the app.
         k.onType = { [weak self] s in if self?.searchingEmoji == true { strip.type(s) } else { a.type(s); m.textEdited() } }
         k.onPunctuation = { [weak self] s in if self?.searchingEmoji == true { strip.type(s) } else { a.punctuation(s); m.textEdited() } }
@@ -361,6 +365,25 @@ final class KeyboardModel {
             next = a.suggestions()
         }
         if next != suggestions { suggestions = next }
+        askAIForNextWords()
+    }
+
+    /// After a short pause following a space, when neither your history nor the starter table knows the next word,
+    /// Apple Intelligence suggests one (on this iPhone). The bar updates only if you haven't typed on.
+    private var aiTask: Task<Void, Never>?
+    private func askAIForNextWords() {
+        guard let a = assist, a.wantsAINext, KeyboardAI.available else { return }
+        aiTask?.cancel()
+        let context = a.aiContext
+        aiTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            let words = await KeyboardAI.nextWords(context)
+            guard !Task.isCancelled, let self, let a = self.assist, a.aiContext == context, !words.isEmpty else { return }
+            a.setAINext(words, for: context)
+            let next = a.suggestions()
+            if next != self.suggestions { self.suggestions = next }
+        }
     }
 
     func swiped(_ word: String, alternatives: [String], capitalised: Bool) {

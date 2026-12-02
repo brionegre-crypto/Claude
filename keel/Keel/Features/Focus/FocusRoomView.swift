@@ -124,6 +124,15 @@ struct FocusRoomView: View {
                 }
                 .font(DS.Font.caption)
 
+                if let p = FocusTogether.partner {
+                    Label("\(p.name) is focusing\(p.what.isEmpty ? "" : " on “\(p.what)”") until \(p.until.formatted(date: .omitted, time: .shortened)). Join them:", systemImage: "person.2.wave.2.fill")
+                        .font(DS.Font.caption.weight(.semibold)).foregroundStyle(companion.color)
+                    Button("Work alongside \(p.name) until \(p.until.formatted(date: .omitted, time: .shortened))") {
+                        begin(minutes: max(5, Int(p.until.timeIntervalSinceNow / 60)), starter: false)
+                    }
+                    .buttonStyle(.borderedProminent).tint(companion.color)
+                }
+                FocusTogetherPicker()
                 Button { begin(minutes: 5, starter: true) } label: {
                     VStack(spacing: 2) {
                         Text("Just 5 minutes").font(DS.Font.headline)
@@ -168,6 +177,14 @@ struct FocusRoomView: View {
             ZStack {
                 TimeRing(progress: total > 0 ? left / total : 0, color: companion.color, lineWidth: 10).frame(width: 150, height: 150)
                 Text(Duration.seconds(left).formatted(.time(pattern: .minuteSecond))).font(DS.Font.headline.monospacedDigit())
+            }
+            if let p = FocusTogether.partner {
+                Label("Working alongside \(p.name)", systemImage: "person.2.wave.2.fill").font(DS.Font.caption.weight(.semibold)).foregroundStyle(companion.color)
+            } else {
+                ShareLink(item: FocusTogether.inviteText(until: shutdown.endsAt ?? Date(), what: focusTitle)) {
+                    Label("Invite someone to focus with you", systemImage: "person.badge.plus")
+                }
+                .font(DS.Font.caption)
             }
             ParkingLotField()
             HStack(spacing: DS.Space.m) {
@@ -214,6 +231,7 @@ struct FocusRoomView: View {
         UserDefaults.standard.set(UserDefaults.standard.integer(forKey: "room.sessions") + 1, forKey: "room.sessions")
         scheduleNextCheck()
         scheduleCheckInNotifications(minutes: minutes)
+        if FocusTogether.partner == nil { FocusTogether.postStart(until: Date().addingTimeInterval(Double(minutes * 60)), what: focusTitle) }
         Haptics.success()
     }
 
@@ -229,7 +247,12 @@ struct FocusRoomView: View {
         if let s = shutdown.active, let t = chosen {
             ADHDCoach.recordActual(t, minutes: Int(Date().timeIntervalSince(s.startedAt) / 60))
         }
-        if shutdown.active != nil { shutdown.end(early: (shutdown.endsAt ?? Date()) > Date()) }
+        if let s = shutdown.active {
+            let early = (shutdown.endsAt ?? Date()) > Date()
+            FocusTogether.postEnd(minutes: Int(Date().timeIntervalSince(s.startedAt) / 60), what: focusTitle, early: early)
+            shutdown.end(early: early)
+        }
+        FocusTogether.clearPartner()
         nextCheck = nil
         cancelCheckInNotifications()
         Haptics.milestone()

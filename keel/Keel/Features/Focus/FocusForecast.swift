@@ -111,6 +111,11 @@ enum FocusForecast {
             reasons.append(String(format: "%.1f h of sleep", s))
         } else { sleepFactor = 1 }
         let calm = Set(body?.calmHours ?? [])
+        // Your body clock (Rise-style): alertness peaks about 3–4 hours after you wake, dips about 7 hours after,
+        // and has a second wind about 10 hours after. Keel shifts the curve to when you actually woke.
+        let wake = wakeHour()
+        let shift = min(4, max(-2, wake - 7))
+        if abs(wake - 7) >= 0.5 || wakeFromHealth() != nil { reasons.append("woke at \(clock(wake))") }
         if !calm.isEmpty { reasons.append("the hours your heart is usually calmest") }
 
         var hours: [Hour] = []
@@ -118,7 +123,7 @@ enum FocusForecast {
             for half in [0, 30] {
                 guard let t = cal.date(bySettingHour: h, minute: half, second: 0, of: day) else { continue }
                 // Gentle daily rhythm: rises through the morning, dips after lunch, fades in the evening.
-                let x = Double(h) + Double(half) / 60
+                let x = Double(h) + Double(half) / 60 - shift
                 var base = 0.45 + 0.25 * exp(-pow((x - 10.5) / 2.2, 2)) + 0.15 * exp(-pow((x - 16.5) / 1.8, 2))
                 base -= 0.12 * exp(-pow((x - 14) / 1.0, 2))
                 base -= x > 20 ? (x - 20) * 0.08 : 0
@@ -163,6 +168,40 @@ enum FocusForecast {
             avg(hours, a) > avg(hours, b)
         }
         return Forecast(hours: hours, peaks: peaks, dips: windows { $0 <= low && $0 > 0 }, reasons: reasons)
+    }
+
+    /// When you woke today (Apple Health sleep), else your usual wake time this week, else 7 AM.
+    static func wakeFromHealth() -> Date? {
+        BodyEngine.shared.days.first { Calendar.current.isDateInToday($0.day) }?.wake
+    }
+    static func wakeHour() -> Double {
+        let cal = Calendar.current
+        func h(_ d: Date) -> Double { Double(cal.component(.hour, from: d)) + Double(cal.component(.minute, from: d)) / 60 }
+        if let w = wakeFromHealth() { return h(w) }
+        let recent = BodyEngine.shared.days.suffix(7).compactMap(\.wake).map(h).filter { $0 > 3 && $0 < 14 }.sorted()
+        return recent.isEmpty ? 7 : recent[recent.count / 2]
+    }
+    private static func clock(_ hour: Double) -> String {
+        let d = Calendar.current.date(bySettingHour: Int(hour), minute: Int((hour - floor(hour)) * 60), second: 0, of: Date()) ?? Date()
+        return d.formatted(date: .omitted, time: .shortened)
+    }
+
+    /// Puts your hardest task into today's best window on the calendar (and blocks distracting apps then, if on).
+    static func planHardest(_ tasks: [TaskItem], into w: Window) -> TaskItem? {
+        guard let t = hardestTask(tasks) else { return nil }
+        let start = max(w.start, Date().addingTimeInterval(5 * 60))
+        let slot = CalendarService.shared.freeSlots(minMinutes: 20, from: start, until: Calendar.current.component(.hour, from: w.end) + 1)
+            .first { $0.start < w.end }
+        guard let slot else { return nil }
+        let minutes = min(max(20, ADHDCoach.calibratedMinutes(t)), Int(min(slot.end, w.end).timeIntervalSince(slot.start) / 60))
+        guard minutes >= 20 else { return nil }
+        CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: true)
+        try? CalendarService.shared.timeBlock(t, start: slot.start, minutes: minutes)
+        ScheduledBlocks.focusBlock(id: t.id, start: slot.start, minutes: minutes)
+        t.dueDate = slot.start
+        t.updatedAt = Date()
+        Haptics.success()
+        return t
     }
 
     private static func avg(_ hours: [Hour], _ w: Window) -> Double {
@@ -349,31 +388,69 @@ struct FocusForecastCard: View {
     }
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var tasks: [TaskItem]
     @Query(Limits.checkIns(60)) private var checkIns: [CheckIn]
+    @State private var planned: String?
+    @State private var forecast: FocusForecast.Forecast?
 
     var body: some View {
-        // Only once it's personal: a focus med is set up, or there's enough focus history to learn from.
-        // Checked before building the forecast, which is too much work to do on every redraw of Today for nothing.
-        let personal = FocusForecast.isOn && (sessions.count >= 8 || meds.contains { FocusForecast.timing(for: $0).profile != .none })
-        let sleep = personal ? checkIns.first { Calendar.current.isDateInToday($0.day) }?.sleepHours : nil
-        let f = personal ? FocusForecast.build(meds: meds, doses: doses, sleepHours: sleep, sessions: sessions) : nil
-        if let best = f?.peaks.first(where: { $0.end > Date() }) {
-            NavigationLink { LazyView(FocusForecastView()) } label: {
-                GlassCard(tint: DS.Palette.focus) {
-                    HStack(spacing: DS.Space.m) {
-                        Image(systemName: best.start <= Date() ? "bolt.fill" : "sparkles").font(.title2).foregroundStyle(DS.Palette.focus)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(best.start <= Date() ? "You're in your focus window" : "Best focus today: \(best.label)")
-                                .font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
-                            if let t = FocusForecast.hardestTask(tasks) {
-                                Text("Save it for: \(t.title)").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
+        // Everyone gets their body clock (from when they woke); meds and focus history make it personal.
+        VStack(spacing: 0) {
+            if FocusForecast.isOn, let f = forecast {
+                let best = f.peaks.first(where: { $0.end > Date() })
+                let dip = f.dips.first(where: { $0.end > Date() })
+                VStack(alignment: .leading, spacing: 8) {
+                    NavigationLink { LazyView(FocusForecastView()) } label: {
+                        HStack(spacing: DS.Space.m) {
+                            Image(systemName: best.map { $0.start <= Date() } == true ? "bolt.fill" : "waveform.path.ecg").font(.title2).foregroundStyle(DS.Palette.focus)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(best.map { $0.start <= Date() ? "You're in your energy peak until \($0.end.formatted(date: .omitted, time: .shortened))" : "Energy peak today: \($0.label)" } ?? "Your peak has passed: easy wins from here")
+                                    .font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                                if let d = dip { Text("Dip: \(d.label). Good for email, errands or a walk.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
                             }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(DS.Palette.inkSoft)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(DS.Palette.inkSoft)
+                    }
+                    .buttonStyle(.plain)
+                    curve(f)
+                    if let planned {
+                        Label(planned, systemImage: "checkmark.circle.fill").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
+                    } else if let b = best, let t = FocusForecast.hardestTask(tasks), t.scheduledBlockStart == nil {
+                        Button("Put “\(t.title)” in my peak", systemImage: "calendar.badge.plus") {
+                            if let done = FocusForecast.planHardest(tasks, into: b) {
+                                planned = "“\(done.title)” is on your calendar at \((done.dueDate ?? b.start).formatted(date: .omitted, time: .shortened))."
+                            } else { planned = "No free 20 minutes in your peak today. Protect tomorrow's instead." }
+                        }
+                        .font(DS.Font.caption.weight(.semibold)).buttonStyle(.bordered).tint(DS.Palette.focus).lineLimit(1)
                     }
                 }
+                .padding(DS.Space.m)
+                .background { PremiumSurface(tint: DS.Palette.focus) }
+            } else {
+                Color.clear.frame(height: 0)          // keeps the card alive so the forecast can be worked out
             }
-            .buttonStyle(.plain)
         }
+        .task(id: doses.count &+ sessions.count) {
+            let sleep = checkIns.first { Calendar.current.isDateInToday($0.day) }?.sleepHours
+            forecast = FocusForecast.build(meds: meds, doses: doses, sleepHours: sleep, sessions: sessions)
+        }
+    }
+
+    /// The day's energy as a small wave, with now marked.
+    private func curve(_ f: FocusForecast.Forecast) -> some View {
+        Chart {
+            ForEach(f.hours) { h in
+                AreaMark(x: .value("Time", h.date), y: .value("Energy", h.score))
+                    .foregroundStyle(LinearGradient(colors: [DS.Palette.focus.opacity(0.35), DS.Palette.focus.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.catmullRom)
+                LineMark(x: .value("Time", h.date), y: .value("Energy", h.score))
+                    .foregroundStyle(DS.Palette.focus).interpolationMethod(.catmullRom)
+            }
+            RuleMark(x: .value("Now", Date())).foregroundStyle(DS.Palette.inkSoft.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+        .chartYAxis(.hidden)
+        .chartYScale(domain: 0...1)
+        .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 4)) { _ in AxisValueLabel(format: .dateTime.hour()) } }
+        .frame(height: 64)
+        .accessibilityLabel("Energy through the day")
     }
 }

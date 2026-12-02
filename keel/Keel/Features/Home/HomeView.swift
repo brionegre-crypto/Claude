@@ -113,8 +113,11 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    // Too much today (or resting): said first, above the chart, when it's on Today at all.
+                    let modules = HomeModules.current(modulesRaw)
+                    if modules.contains(.dayCheck) { DayCheckCard() }
                     if showHero && !cardsFirst { hero(day) }
-                    HomeModule.stack(HomeModules.current(modulesRaw))
+                    HomeModule.stack(modules.filter { $0 != .dayCheck })
                     if showHero && cardsFirst { hero(day) }
                     HStack(spacing: 10) {
                         Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
@@ -135,7 +138,7 @@ struct HomeView: View {
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
             .task(id: dayKey) { rebuild() }
-            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce() }
+            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
                     try? await Task.sleep(for: .seconds(60))
@@ -862,7 +865,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
          clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
          energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared,
-         captainReplan, captainNudge, captainWeekly
+         captainReplan, captainNudge, captainWeekly, dayCheck, highlight
     var id: String { rawValue }
 
     /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
@@ -886,6 +889,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .promises: "Promises"; case .followUps: "Awaiting reply"; case .keepInTouch: "Keep in touch"; case .weeklyReview: "Weekly review"
         case .dayReview: "Day in review (evening)"; case .nextPeople: "Who you're meeting next"; case .shared: "Shared to Keel"
         case .captainReplan: "The Captain: re-plan when things slip"; case .captainNudge: "The Captain: next heading"; case .captainWeekly: "The Captain's weekly report"
+        case .dayCheck: "Too much today? (and rest mode)"; case .highlight: "Worth remembering (a highlight a day)"
         }
     }
     var icon: String {
@@ -900,6 +904,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"
         case .captainReplan: "arrow.triangle.2.circlepath"; case .captainNudge: "steeringwheel"; case .captainWeekly: "chart.bar.doc.horizontal"
+        case .dayCheck: "scalemass"; case .highlight: "quote.opening"
         }
     }
 
@@ -932,6 +937,8 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .captainReplan: CaptainReplanCard()
         case .captainNudge: CaptainNudgeCard()
         case .captainWeekly: CaptainWeeklyReportCard()
+        case .dayCheck: DayCheckCard()
+        case .highlight: DailyHighlightCard()
         case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
             if let c = classic { TodayView(only: [c]) }
         }
@@ -966,7 +973,7 @@ enum HomeHero {
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.captainReplan, .captainNudge, .voyage, .needsYou, .meds, .body, .captainWeekly, .didYouKnow]
+    static let defaults: [HomeModule] = [.dayCheck, .captainReplan, .captainNudge, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
     }
@@ -980,6 +987,20 @@ enum HomeModules {
         d.set(true, forKey: "home.captain.added")
         guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("captain") else { return }
         d.set("captainReplan,captainNudge," + raw + ",captainWeekly", forKey: key)
+    }
+
+    /// The overload guard and rest mode go first, the energy curve and daily highlight lower down: added once for
+    /// anyone who had already chosen their cards (remove them in Edit Today).
+    static func addDayCareOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.daycare.added") else { return }
+        d.set(true, forKey: "home.daycare.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty else { return }
+        var list = raw.split(separator: ",").map(String.init)
+        if !list.contains("dayCheck") { list.insert("dayCheck", at: 0) }
+        if !list.contains("forecast") { list.insert("forecast", at: min(list.count, 4)) }
+        if !list.contains("highlight") { list.append("highlight") }
+        d.set(list.joined(separator: ","), forKey: key)
     }
 
     static func addVoyageOnce() {

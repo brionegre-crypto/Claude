@@ -50,6 +50,7 @@ struct MedsView: View {
                     }
                     .onDelete { for i in $0 { ctx.delete(meds[i]) }; MedEngine.scheduleAll(ctx: ctx) }
                 }
+                MedSafetySection(meds: meds)
                 Section("Last 14 days") { history }
             }
         }

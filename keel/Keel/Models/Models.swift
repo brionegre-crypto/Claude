@@ -863,6 +863,17 @@ struct StoredAttachment: Codable {
     var monthlyCost: Double {
         switch period { case "yearly": amount / 12; case "weekly": amount * 52 / 12; case "once": 0; default: amount }
     }
+
+    /// The renewal date the email gave, or else the next one worked out from the last charge and how often it bills.
+    var expectedNext: Date? {
+        if let n = nextDate, n > Date().addingTimeInterval(-86_400) { return n }
+        guard kind == "subscription" else { return nextDate }
+        let comp: Calendar.Component, step: Int
+        switch period { case "yearly": (comp, step) = (.year, 1); case "weekly": (comp, step) = (.day, 7); case "once": return nil; default: (comp, step) = (.month, 1) }
+        var d = lastCharged
+        for _ in 0..<520 where d <= Date() { d = Calendar.current.date(byAdding: comp, value: step, to: d) ?? d.addingTimeInterval(30 * 86_400) }
+        return d
+    }
 }
 
 @Model final class Delivery {

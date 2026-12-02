@@ -16,6 +16,7 @@ final class KeelWeather {
         var condition: String
         var rainChance: Int
         var rainStartsAt: Date?
+        var highC: Double? = nil
         /// One line for the planner, e.g. "18°, partly cloudy, rain likely from 3 PM".
         var plannerLine: String {
             var s = "\(temperature), \(condition.lowercased()), high \(high)"
@@ -49,7 +50,9 @@ final class KeelWeather {
                 symbol: w.currentWeather.symbolName,
                 condition: w.currentWeather.condition.description,
                 rainChance: Int((day?.precipitationChance ?? 0) * 100),
-                rainStartsAt: rain?.date)
+                rainStartsAt: rain?.date,
+                highC: day?.highTemperature.converted(to: .celsius).value)
+            if let h = today?.highC { UserDefaults.standard.set(h, forKey: "weather.highC." + BodyMath.dayKey(Date())) }   // the water goal reads it
             if logoLight == nil, let a = try? await WeatherService.shared.attribution {
                 logoLight = a.combinedMarkLightURL
                 logoDark = a.combinedMarkDarkURL

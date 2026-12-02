@@ -324,7 +324,6 @@ struct FocusStatsStrip: View {
         let weekStart = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: Date()))!
         let week = sessions.filter { ($0.endedAt ?? .distantPast) >= weekStart }
         let minutes = week.reduce(0) { $0 + Int(($1.endedAt ?? $1.startedAt).timeIntervalSince($1.startedAt) / 60) }
-        let streak = streakDays(cal)
         HStack(spacing: DS.Space.l) {
             VStack(alignment: .leading) {
                 Text(minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m").font(DS.Font.headline)
@@ -335,8 +334,8 @@ struct FocusStatsStrip: View {
                 Text("sessions").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
             VStack(alignment: .leading) {
-                Text("\(streak) 🔥").font(DS.Font.headline)
-                Text("day streak").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                Text("\(KindProgress.activeDays(week.map(\.startedAt), days: 7)) of 7").font(DS.Font.headline)
+                Text("days focused").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
         }
         .frame(maxWidth: .infinity)

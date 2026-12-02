@@ -201,7 +201,8 @@ struct FoundInMailTodayCard: View {
         let today = deliveries.filter { !$0.isArchived && ($0.status == "out" || ($0.status == "shipped" && ($0.expected.map(Calendar.current.isDateInToday) ?? false))) }
         let soon = Date().addingTimeInterval(3 * 86_400)
         let bills = subs.filter { !$0.isHidden && $0.kind == "bill" && ($0.nextDate.map { $0 > Date() && $0 < soon } ?? false) }
-        if !today.isEmpty || !bills.isEmpty {
+        let renewing = subs.filter { !$0.isHidden && $0.kind != "bill" && ($0.expectedNext.map { $0 > Date() && $0 < soon } ?? false) }
+        if !today.isEmpty || !bills.isEmpty || !renewing.isEmpty {
             GlassCard {
                 VStack(alignment: .leading, spacing: 6) {
                     if !today.isEmpty {
@@ -216,6 +217,16 @@ struct FoundInMailTodayCard: View {
                         }.buttonStyle(.plain)
                         ForEach(bills) { b in
                             Text("· \(b.name) \(String(format: "%@%.2f", b.currency, b.amount)), \(b.nextDate!.formatted(.dateTime.weekday(.abbreviated)))")
+                                .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        }
+                    }
+                    if !renewing.isEmpty {
+                        NavigationLink { LazyView(SubscriptionsView()) } label: {
+                            Label(renewing.contains { $0.kind == "trial" } ? "Free trial ending: still want it?" : "\(renewing.count) renewing soon: still want \(renewing.count == 1 ? "it" : "them")?",
+                                  systemImage: "arrow.triangle.2.circlepath.circle.fill").font(DS.Font.headline)
+                        }.buttonStyle(.plain)
+                        ForEach(renewing) { s in
+                            Text("· \(s.name)\(s.amount > 0 ? " " + String(format: "%@%.2f", s.currency, s.amount) : ""), \(s.expectedNext!.formatted(.dateTime.weekday(.abbreviated)))\(s.kind == "trial" ? " (trial ends)" : "")")
                                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                         }
                     }

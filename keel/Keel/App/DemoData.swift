@@ -27,8 +27,11 @@ enum DemoData {
     /// Clears what the demo seeds and what routines remember, so the next seed starts from scratch.
     @MainActor private static func reset(_ ctx: ModelContext) {
         // Today's and Body's layout too, so one test's customizing doesn't change the next test's screen.
-        (HomeHero.all + [HomeModules.key, BodyPageCard.orderKey, BodyPageCard.hiddenKey, "body.page"]).forEach { UserDefaults.standard.removeObject(forKey: $0) }
+        (HomeHero.all + [HomeModules.key, BodyPageCard.orderKey, BodyPageCard.hiddenKey, "body.page",
+                         "dayload.dismissed", DayLoad.undoKey, RestMode.untilKey, RestMode.daysKey, DailyHighlight.pickKey, DailyHighlight.reviewKey,
+                         FocusTogether.partnerUntilKey, MedSafety.findingsKey, MedSafety.checkedKey]).forEach { UserDefaults.standard.removeObject(forKey: $0) }
         try? ctx.delete(model: TaskItem.self)
+        try? ctx.delete(model: Medication.self)
         try? ctx.delete(model: Note.self)
         try? ctx.delete(model: EmailMessage.self)
         try? ctx.delete(model: MailAccount.self)
@@ -103,6 +106,13 @@ enum DemoData {
             let done = TaskItem(title: t, dueDate: today)
             done.isDone = true; done.completedAt = Date().addingTimeInterval(-3600); done.stage = "done"
             ctx.insert(done)
+        }
+
+        // Medications with pill counts (refill countdowns and the safety check).
+        if ((try? ctx.fetchCount(FetchDescriptor<Medication>())) ?? 0) == 0 {
+            let a = Medication(name: "Focus med XR", dose: "20 mg", times: [480]); a.pillsLeft = 4; a.refillAt = 5
+            let b = Medication(name: "Vitamin D", dose: "2000 IU", times: [480]); b.pillsLeft = 40
+            ctx.insert(a); ctx.insert(b)
         }
 
         // Notes, including a meeting note with to-dos and a page with headings.

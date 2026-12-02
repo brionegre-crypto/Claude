@@ -26,6 +26,10 @@ targets:
         platformFilter: iOS
       - target: KeelFocusMonitor          # scheduled app blocks (KEEL_FOCUS_MONITOR, needs Apple's Screen Time approval)
         platformFilter: iOS
+      - target: KeelShieldConfig          # Keel's block screen, counts attempts (KEEL_SHIELD, needs Apple's Screen Time approval)
+        platformFilter: iOS
+      - target: KeelShieldAction          # the block screen's button (KEEL_SHIELD, needs Apple's Screen Time approval)
+        platformFilter: iOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel   # must be unique across all Apple developers
@@ -60,6 +64,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false   # only standard HTTPS, so TestFlight skips the export-compliance question
+        KeelUSDAKey: $(KEEL_USDA_KEY)          # food search key, filled in by testflight_from_mac.sh from a private file (never committed)
         KeelCloudKit: true                     # iCloud sync (KEEL_ICLOUD): ci_post_clone drops this line with the entitlements, so Keel never starts CloudKit without them
         UILaunchScreen: {}
         UIBackgroundModes: [fetch, processing, audio, remote-notification]
@@ -232,6 +237,60 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsImageWithMaxCount: 10
+
+  KeelShieldConfig:                 # counts tries to open a blocked app (Keel → Focus → Keel Pause)
+    type: app-extension
+    platform: iOS
+    sources: [KeelShieldConfig, Keel/Shared/ShieldLog.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.ShieldConfig
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+    entitlements:
+      path: KeelShieldConfig/KeelShieldConfig.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.com.briangreenejr.keel]
+    info:
+      path: KeelShieldConfig/Info.plist
+      properties:
+        CFBundleDisplayName: Keel Block Screen
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfig
+
+  KeelShieldAction:                 # counts tries to open a blocked app (Keel → Focus → Keel Pause)
+    type: app-extension
+    platform: iOS
+    sources: [KeelShieldAction, Keel/Shared/ShieldLog.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.ShieldAction
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+    entitlements:
+      path: KeelShieldAction/KeelShieldAction.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups: [group.com.briangreenejr.keel]
+    info:
+      path: KeelShieldAction/Info.plist
+      properties:
+        CFBundleDisplayName: Keel Block Actions
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeelShieldActionHandler
 
   KeelFocusMonitor:                 # scheduled app blocks: applies your blocked apps on a schedule, even when Keel is closed
     type: app-extension

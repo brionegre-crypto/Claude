@@ -13,6 +13,7 @@ struct JournalEntryView: View {
     @State private var prompt = Journal.prompt()
     @State private var startedAt = Date()
     @FocusState private var writing: Bool
+    @State private var chatting = false
 
     private var today: CheckIn? { checkIns.first { Calendar.current.isDateInToday($0.day) } }
 
@@ -20,6 +21,11 @@ struct JournalEntryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
+                    Button { chatting = true } label: {
+                        Label("Rather talk? The Captain asks, you answer, and it becomes your entry", systemImage: "bubble.left.and.text.bubble.right.fill")
+                            .font(DS.Font.caption.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered).tint(DS.Palette.accent)
                     VStack(alignment: .leading, spacing: DS.Space.s) {
                         Text("How did today feel?").font(DS.Font.headline)
                         HStack {
@@ -81,6 +87,9 @@ struct JournalEntryView: View {
             }
             .navigationTitle("Journal")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $chatting, onDismiss: {
+                if let t = today, !t.journal.isEmpty, text.isEmpty { text = t.journal }
+            }) { JournalChatView() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

@@ -286,6 +286,8 @@ struct TodayView: View {
         case .forecast: FocusForecastCard()
         case .body: BodyTodayCard()
         case .intention: IntentionCard()
+        case .dayCheck: DayCheckCard()
+        case .highlight: DailyHighlightCard()
         }
     }
 

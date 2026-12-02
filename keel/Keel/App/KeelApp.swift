@@ -118,6 +118,7 @@ struct KeelApp: App {
                     await breathe(); if Throttle.due("fg.timezone", every: 900) { TaskTimeZone.adjustIfMoved(ctx: ctx) }   // travelled: date-only tasks stay on their day
                     await breathe(); if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) }            // tonight's wrap-up, up to date
                     await breathe(); if Throttle.due("fg.habits", every: 900) { await HealthHabits.check(ctx: ctx) }
+                    await breathe(); if Throttle.due("fg.missedDose", every: 600) { await MedSafety.checkMissed(ctx: ctx) }
                     await breathe(); await KeelFocusFilter.syncCurrent()
                     await breathe(); await ReadStatus.refresh()          // who opened your tracked emails (every 5 min at most)
                     if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: ctx) }

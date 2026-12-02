@@ -264,10 +264,14 @@ struct PlanMyDayIntent: AppIntent {
 struct PauseBeforeAppIntent: AppIntent {
     static let title: LocalizedStringResource = "Keel Pause"
     static let description: IntentDescription = "A short breathing pause before a distracting app opens. Add it to a Shortcuts automation for that app."
-    static let openAppWhenRun = true
+    /// Runs in the background first: if you just chose "open anyway", the app opens without Keel coming forward
+    /// (it used to bring Keel up every time, looping you back into the pause).
+    static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
     @Parameter(title: "App name", default: "this app") var appName: String
 
     @MainActor func perform() async throws -> some IntentResult {
+        if PauseLog.hasPass(appName) { return .result() }
+        try await continueInForeground(alwaysConfirm: false)
         AppRouter.shared.pauseApp = appName
         return .result()
     }

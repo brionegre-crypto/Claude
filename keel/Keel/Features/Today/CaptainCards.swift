@@ -24,6 +24,7 @@ enum Replanner {
 
     /// How much of the free time today to fill, from your recovery: a low day plans lighter.
     static var energyShare: Double {
+        if RestMode.isOn { return 0.4 }                 // resting: a light day, whatever the scores say
         guard let tide = BodyScores.today()?.tide else { return 0.8 }
         return tide < 40 ? 0.5 : tide < 65 ? 0.7 : 0.9
     }

@@ -20,15 +20,6 @@ struct StatsView: View {
             return (d, grouped[d]?.count ?? 0)
         }
     }
-    /// Days in a row with at least one task done, counting back from today (today may still be 0).
-    private var streak: Int {
-        let days = Set(tasks.compactMap(\.completedAt).map { cal.startOfDay(for: $0) })
-        var d = cal.startOfDay(for: Date())
-        if !days.contains(d) { d = cal.date(byAdding: .day, value: -1, to: d)! }
-        var n = 0
-        while days.contains(d) { n += 1; d = cal.date(byAdding: .day, value: -1, to: d)! }
-        return n
-    }
 
     var body: some View {
         List {
@@ -38,7 +29,7 @@ struct StatsView: View {
                 HStack {
                     stat("\(doneInRange.count)", "done")
                     stat(String(format: "%.1f", Double(doneInRange.count) / Double(range)), "per day")
-                    stat("\(streak)🔥", "day streak")
+                    stat("\(KindProgress.activeDays(tasks.compactMap(\.completedAt), days: range))", "active days")
                 }
                 Chart(perDay, id: \.day) { d in
                     BarMark(x: .value("Day", d.day, unit: .day), y: .value("Done", d.n))

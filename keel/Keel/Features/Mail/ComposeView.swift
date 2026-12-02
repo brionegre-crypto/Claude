@@ -116,6 +116,7 @@ struct ComposeView: View {
     @State private var toneSofter: String?
     @State private var checkingTone = false
     @State private var pickSendTime = false
+    @State private var askReview = false
     @State private var sendTime = Date().addingTimeInterval(3600)
     @Environment(\.modelContext) private var ctx
 
@@ -231,6 +232,7 @@ struct ComposeView: View {
                             }
                             Button("Pick a time…", systemImage: "calendar.badge.clock") { pickSendTime = true }
                         }
+                        Button("Ask someone to review", systemImage: "person.2.wave.2") { askReview = true }
                         Button("Send from Apple Mail instead", systemImage: "envelope.arrow.triangle.branch") {
                             let d = MailHandoffDraft(to: recipients(draft.to), cc: recipients(draft.cc), subject: draft.subject, body: draft.body)
                             dismiss()
@@ -251,6 +253,13 @@ struct ComposeView: View {
                 }
             }
             .overlay(alignment: .bottom) { if let n = sendCountdown { undoBar(n) } }
+            .task {
+                // Shared inbox: the team sees you're replying, so no one answers the same email twice.
+                if let o = draft.original, SharedMailbox.shared.isShared(o), SharedMailbox.shared.owner(o)?.status != "done" {
+                    try? await SharedMailbox.shared.setStatus(o, "doing")
+                }
+            }
+            .sheet(isPresented: $askReview) { ReviewDraftSheet(subject: draft.subject, to: draft.to, text: draft.body) }
             .confirmationDialog("Send anyway?", isPresented: Binding(get: { !sendWarnings.isEmpty }, set: { if !$0 { sendWarnings = [] } }), titleVisibility: .visible) {
                 Button("Send anyway") { sendWarnings = []; startSend() }
                 if sendWarnings.contains(where: { $0.contains("attachment") }) { Button("Attach a file") { sendWarnings = []; showFiles = true } }
@@ -407,6 +416,7 @@ struct ComposeView: View {
             SavePoints.remove(refId: draft.id.uuidString)
             if archiveAfterSend, let o = draft.original { archiveConversation(of: o) }
             if mail.replyTo != nil, let o = draft.original { InboxBrain.record(.reply, sender: o.from, name: o.fromName, ctx: ctx) }
+            if let o = draft.original, SharedMailbox.shared.isShared(o) { Task { try? await SharedMailbox.shared.setStatus(o, "done") } }   // shared inbox: answered
             if let days = followUpDays, let to = mail.to.first {
                 FollowUps.create(account: account.id, to: to, name: draft.original?.fromName ?? "", subject: draft.subject, days: days, ctx: ctx)
             }

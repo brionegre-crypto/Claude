@@ -48,6 +48,11 @@ CI_PRIMARY_REPOSITORY_PATH="$WORK" CI_BUILD_NUMBER="$BUILD" bash "$TMP/post_clon
 grep -E "left out|included" "$TMP/post_clone.log" || true
 cd "$WORK/keel"
 
+# USDA food search key: read from a private file on this Mac (the repository is public, so it's never committed).
+USDA_KEY_FILE="${USDA_KEY_FILE:-$HOME/.keel/usda.key}"
+USDA_SETTING=()
+if [[ -f "$USDA_KEY_FILE" ]]; then USDA_SETTING=("KEEL_USDA_KEY=$(tr -d '[:space:]' < "$USDA_KEY_FILE")"); echo "USDA food key: included"; else echo "USDA food key: not found at $USDA_KEY_FILE (the app uses the shared demo key)"; fi
+
 AUTH=()
 if [[ -n "${ASC_KEY_PATH:-}" ]]; then
   AUTH=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "${ASC_KEY_ID:?set ASC_KEY_ID}" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}")
@@ -62,7 +67,7 @@ fi
 
 mkdir -p "$OUT"
 xcodebuild -project Keel.xcodeproj -scheme Keel -configuration Release -destination "$DEST" \
-  -archivePath "$OUT/Keel.xcarchive" -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} archive -quiet
+  -archivePath "$OUT/Keel.xcarchive" -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} ${USDA_SETTING[@]+"${USDA_SETTING[@]}"} archive -quiet
 echo "Archived: $OUT/Keel.xcarchive"
 if [[ "${ARCHIVE_ONLY:-0}" == "1" ]]; then echo "ARCHIVE_ONLY=1: signed archive made, nothing uploaded."; exit 0; fi
 

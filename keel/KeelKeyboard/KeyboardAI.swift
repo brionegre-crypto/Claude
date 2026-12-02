@@ -40,6 +40,23 @@ enum KeyboardAI {
         return false
     }
 
+    /// Three likely next words for what's been typed (one word each), or [] if unsure. Short and on-device.
+    static func nextWords(_ context: String) async -> [String] {
+        #if canImport(FoundationModels)
+        guard available, context.split(separator: " ").count >= 2 else { return [] }
+        let s = LanguageModelSession(instructions: "You predict the next word someone will type on a phone keyboard. Reply with exactly three different single words, most likely first, separated by spaces. No punctuation, no explanations.")
+        let opts = GenerationOptions(temperature: 0.2, maximumResponseTokens: 12)
+        guard let out = try? await s.respond(to: context, options: opts).content else { return [] }
+        let words = out.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\n" })
+            .map { String($0).trimmingCharacters(in: .punctuationCharacters.subtracting(CharacterSet(charactersIn: "'"))) }
+            .filter { !$0.isEmpty && $0.count < 20 && $0.allSatisfy { $0.isLetter || $0 == "'" } }
+        var seen = Set<String>()
+        return Array(words.filter { seen.insert($0.lowercased()).inserted }.prefix(3))
+        #else
+        return []
+        #endif
+    }
+
     static func rewrite(_ text: String, _ mode: Mode) async -> String? {
         #if canImport(FoundationModels)
         guard available, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

@@ -192,6 +192,9 @@ final class AppRouter {
             guard HubCatalog.tool(id) != nil else { return false }
             openTool = ToolRoute(id: id)
         case "groceries": openTool = ToolRoute(id: "mealplan")
+        case "focuswith":       // someone invited you to focus alongside them
+            guard FocusTogether.accept(url) else { return false }
+            openTool = ToolRoute(id: "focusRoom")
         case "open": showQuickOpen = true
         case "voice": showVoice = true
         case "voice-session":       // from the Keel keyboard: keep the mic ready for dictation in other apps

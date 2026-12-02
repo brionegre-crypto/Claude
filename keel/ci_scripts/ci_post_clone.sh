@@ -57,6 +57,14 @@ if [ "${KEEL_FOCUS_MONITOR:-0}" != "1" ]; then
   echo "Scheduled app blocks left out of this build (set KEEL_FOCUS_MONITOR=1 once Apple approves its entitlement)."
 fi
 
+# Keel's block screen (counts tries to open a blocked app): two extensions that each need Apple's Family Controls
+# (Distribution) approval, for com.briangreenejr.keel.ShieldConfig and com.briangreenejr.keel.ShieldAction.
+# Off until then; set KEEL_SHIELD=1 to include them.
+if [ "${KEEL_SHIELD:-0}" != "1" ]; then
+  sed -i '' -e '/- target: KeelShieldConfig /{N;d;}' -e '/- target: KeelShieldAction /{N;d;}' project.yml
+  echo "Keel's block screen left out of this build (set KEEL_SHIELD=1 once Apple approves its two extensions)."
+fi
+
 # Safari extension ("Save to Keel" in Safari, with highlights): needs the App ID com.briangreenejr.keel.safari with
 # App Groups (group.com.briangreenejr.keel) registered first. Off until then; set KEEL_SAFARI=1 in the workflow to include it.
 if [ "${KEEL_SAFARI:-0}" != "1" ]; then

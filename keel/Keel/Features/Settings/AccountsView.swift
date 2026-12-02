@@ -226,6 +226,7 @@ struct MailAccountDetail: View {
                                                                      set: { account.signature = $0.isEmpty ? nil : $0 }), axis: .vertical)
                     .lineLimit(2...6)
             } header: { Text("Signature") } footer: { Text("Added to emails you send from \(account.address). Leave empty to use the signature in Settings → Mail.") }
+            SharedMailboxSetting(accountId: account.id)
             Section {
                 NavigationLink { LazyView(AliasesView(account: account)) } label: {
                     LabeledContent("Send As", value: MailAliases.list(account.id).isEmpty ? "None" : "\(MailAliases.list(account.id).count)")

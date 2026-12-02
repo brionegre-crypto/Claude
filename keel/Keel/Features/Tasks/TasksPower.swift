@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 import FoundationModels
+import EventKit
 
 // MARK: - This Evening & deadlines (kept in hidden "~" tags, so they sync with no new data fields)
 
@@ -242,6 +243,47 @@ enum MealPlanner {
         return n
     }
 
+    /// Sends the open grocery items to a "Groceries" list in Apple Reminders (made if you don't have one), where
+    /// iPhone sorts a grocery list by aisle for you and anyone you share it with sees it. Items already there are skipped.
+    static func sendToReminders(ctx: ModelContext) async throws -> (added: Int, listMade: Bool) {
+        let svc = CalendarService.shared
+        await svc.requestAccess()
+        guard svc.hasReminderAccess else { throw CalendarService.CalendarError.readOnly }
+        let store = svc.store
+        var made = false
+        let found = store.calendars(for: .reminder).first { $0.title.caseInsensitiveCompare(groceryList) == .orderedSame && $0.allowsContentModifications }
+        let groceries: EKCalendar
+        if let found {
+            groceries = found
+        } else {
+            let l = EKCalendar(for: .reminder, eventStore: store)
+            l.title = groceryList
+            guard let source = store.defaultCalendarForNewReminders()?.source ?? store.sources.first(where: { $0.sourceType == .calDAV || $0.sourceType == .local }) else { throw CalendarService.CalendarError.readOnly }
+            l.source = source
+            try store.saveCalendar(l, commit: true)
+            made = true
+            svc.invalidateEvents()
+            groceries = l
+        }
+        let existing: [EKReminder] = await withCheckedContinuation { cont in
+            store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: [groceries])) { cont.resume(returning: $0 ?? []) }
+        }
+        let have = Set(existing.compactMap { $0.title?.lowercased() })
+        let open = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []).filter { $0.listName == groceryList }
+        var added = 0
+        for t in open where !have.contains(t.title.lowercased()) {
+            let r = EKReminder(eventStore: store)
+            r.title = t.title
+            r.calendar = groceries
+            try store.save(r, commit: false)
+            t.ekReminderId = r.calendarItemIdentifier
+            added += 1
+        }
+        try store.commit()
+        try? ctx.save()
+        return (added, made)
+    }
+
     /// Scanning a product in the store checks it off the grocery list.
     static func checkOff(productName: String, ctx: ModelContext) -> String? {
         let words = Set(productName.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 })
@@ -258,6 +300,8 @@ struct MealPlanView: View {
     @State private var plan: MealPlanner.Plan?
     @State private var working = false
     @State private var saved: Note?
+    @State private var sending = false
+    @State private var remindersNote: String?
 
     private var groceries: [TaskItem] { open.filter { $0.listName == MealPlanner.groceryList } }
 
@@ -297,8 +341,21 @@ struct MealPlanView: View {
                     }
                 }
                 Section {
+                    Button(sending ? "Sending…" : "Send to Apple Reminders", systemImage: "checklist") {
+                        Task {
+                            sending = true
+                            do {
+                                let r = try await MealPlanner.sendToReminders(ctx: ctx)
+                                remindersNote = r.added == 0 ? "Everything's already in Reminders → Groceries."
+                                    : "Added \(r.added) to Reminders → Groceries." + (r.listMade ? " New list: in Reminders, tap it → ⋯ → Show List Info → List Type → Groceries, and iPhone sorts it by aisle from then on." : " iPhone sorts it by aisle if its list type is Groceries.")
+                            } catch { remindersNote = "Keel needs Reminders access: iPhone Settings → Apps → Keel → Reminders → Full Access." }
+                            sending = false
+                        }
+                    }
+                    .disabled(sending)
+                    if let remindersNote { Text(remindersNote).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
                     NavigationLink { LazyView(SharedListsView()) } label: { Label("Share the grocery list", systemImage: "person.2") }
-                } footer: { Text("Scanning a product with the food scanner also checks it off.") }
+                } footer: { Text("In Apple Reminders, a shared Groceries list sorts itself by aisle for everyone. Scanning a product with the food scanner also checks it off here.") }
             }
         }
         .navigationTitle("Meal plan")

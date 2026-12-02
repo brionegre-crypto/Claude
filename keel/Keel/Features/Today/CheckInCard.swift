@@ -24,7 +24,7 @@ struct CheckInCard: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text("\(streak) day\(streak == 1 ? "" : "s") 🔥").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        if streak > 1 { Text("\(streak) days in a row").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
                         Button(t.journal.isEmpty ? "1-min journal" : "Journal ✓") { showJournal = true }
                             .font(DS.Font.caption).buttonStyle(.borderless)
                         NavigationLink("Day log") { DayLogView() }
