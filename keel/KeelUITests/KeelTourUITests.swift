@@ -571,6 +571,15 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("g2-year-goals")
     }
 
+    /// Sync while Notes is open (launched with -KeelDemoBigNotes and -KeelDemoSyncStorm by the profiling script):
+    /// opens Notes and stays there while saves arrive.
+    func testNotesDuringSync() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        tap(tab("notes"))
+        Thread.sleep(forTimeInterval: 40)
+        app.swipeUp(velocity: .slow); app.swipeDown(velocity: .slow)
+    }
+
     private func openTool(_ id: String) {
         app.open(URL(string: "com.keel.app://tool/\(id)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

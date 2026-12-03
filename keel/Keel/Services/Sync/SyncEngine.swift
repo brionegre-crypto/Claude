@@ -14,6 +14,8 @@ final class SyncEngine {
     static let refreshId = "com.keel.sync.refresh"
 
     private(set) var isSyncing = false
+    /// The sync job running right now (shown in Slow moments, so a freeze names its cause).
+    @ObservationIgnored nonisolated(unsafe) static var step = ""
     private(set) var lastError: String?
     private var container: ModelContainer?
 
@@ -58,7 +60,9 @@ final class SyncEngine {
     func syncRemindersOnly() async {
         guard let container else { return }
         let ctx = container.mainContext
+        await breathe("Reminders")
         await runReminderSync(ctx)
+        await breathe("Task alerts")
         TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
         try? ctx.save()
     }
@@ -111,12 +115,14 @@ final class SyncEngine {
     private func heavyDue(_ full: Bool) -> Bool {
         let inBackground = UIApplication.shared.applicationState != .active
         if full || inBackground { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
-        return Throttle.due("sync.heavy", every: 600)
+        // While you're using Keel the whole-library jobs run at most every 30 minutes (they made the screen stutter);
+        // background refresh does them the rest of the time.
+        return Throttle.due("sync.heavy", every: 1800)
     }
 
     private func syncOnce(full: Bool) async {
         guard let container, !isSyncing else { return }
-        isSyncing = true; defer { isSyncing = false }
+        isSyncing = true; defer { isSyncing = false; Self.step = "" }
         let ctx = container.mainContext
         let heavy = heavyDue(full)
         let active = UIApplication.shared.applicationState == .active
@@ -129,14 +135,28 @@ final class SyncEngine {
         await housekeepingAfterMail(ctx)
     }
 
+    /// Between whole-library jobs: name the step (for Slow moments) and let the screen draw a frame and take your
+    /// taps (Task.yield alone doesn't), longer while you're using Keel.
+    private func breathe(_ name: String) async {
+        Self.step = name
+        if UIApplication.shared.applicationState == .active { try? await Task.sleep(for: .milliseconds(120)) } else { await Task.yield() }
+    }
+
     private func housekeepingBeforeMail(_ ctx: ModelContext) async {
+        await breathe("Calendar access")
         await CalendarService.shared.requestAccess()
+        await breathe("Leave by")
         await LeaveBy.refresh()
         MeetingBuffers.refresh()                 // breathing room after meetings (if you turned it on)
+        await breathe("Day wrap")
         DayWrap.reschedule(ctx: ctx)
+        await breathe("Meeting autopilot")
         await MeetingAutopilot.refresh()
+        await breathe("Location reminders")
         await LocationReminders.refresh(ctx: ctx)
+        await breathe("Focus forecast")
         await FocusForecast.refresh(ctx: ctx)
+        await breathe("Transition alerts")
         await TransitionAlerts.refresh()
     }
 
@@ -163,6 +183,7 @@ final class SyncEngine {
             ((try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { newIds.contains($0.id) }))) ?? [])
 
         // 1a. Muted conversations stay out of the inbox; then your smart rules run (a rule's category skips AI sorting).
+        await breathe("Mail rules")
         await MutedThreads.apply(to: fresh, accounts: accounts)
         await MailRules.apply(to: fresh, accounts: accounts, ctx: ctx)
         EmailToKeel.process(fresh, accounts: accounts, ctx: ctx)        // forwarded to name+keel@… or “Task:” to yourself
@@ -171,8 +192,10 @@ final class SyncEngine {
         AutoDrafts.generate(fresh, accounts: accounts)                 // replies waiting before you open them
         Task { await ReadStatus.refresh() }                            // opens on emails you chose to track
         if heavy { MailScanners.backfillIfNeeded(ctx: ctx) }
+        await breathe("Mail scanners")
         MailScanners.scan(fresh, ctx: ctx)
         if heavy { Task { await TripScanner.backfillIfNeeded(ctx: ctx) } }   // one-time, in the background
+        await breathe("Trips")
         await TripScanner.scan(fresh, ctx: ctx)
         try? ctx.save()                                          // also stores each account's sync position, now that its mail is saved
 
@@ -202,6 +225,7 @@ final class SyncEngine {
 
         // 2. AI triage on anything new (on-device first — free). Results are written together at the end,
         //    so the inbox re-sorts once instead of flickering through every email.
+        await breathe("Mail sorting")
         let untriaged = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.triagedAt == nil }))) ?? []
         var updates: [MailStore.TriageUpdate] = []
         // While you're using Keel, sort in small bites (the rest follows next time); more when it's in the background.
@@ -224,28 +248,32 @@ final class SyncEngine {
                 try? await MailProviderFactory.make(for: account).applyLabel(email.providerMessageId, label: r.category.rawValue)
             }
             // Big first sync: save in chunks so sorting shows up as it goes.
-            if updates.count >= 40 { await worker.applyTriage(updates); updates.removeAll() }
+            if updates.count >= (active ? 200 : 40) { await worker.applyTriage(updates); updates.removeAll() }   // fewer screen refreshes while you're using Keel
         }
         await worker.applyTriage(updates)
 
         // 2b. A heads-up only for VIPs and urgent mail.
+        await breathe("Mail alerts")
         await InboxBrain.notify(fresh, ctx: ctx)
     }
 
     private func housekeepingAfterMail(_ ctx: ModelContext) async {
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
         // 2c. Appointments in email (doctor, dentist, interviews…) → one-tap "Add to Calendar".
+        await breathe("Appointments")
         await AppointmentFinder.scan(ctx: ctx)
 
         // 2a. Replies close "remind me if no reply" follow-ups; blocked senders are archived;
         //     mail from people on your Keep in touch list counts as contact.
         await Task.yield()
+        await breathe("Follow-ups")
         FollowUps.check(ctx: ctx)
         Screener.archiveBlocked(ctx: ctx)
         if Throttle.due("sync.keepintouch", every: 900) { KeepInTouch.updateFromMail(ctx: ctx) }
         await Task.yield()
 
         // 2b. Promise tracker: commitments you made in sent mail
+        await breathe("Promises")
         await PromiseTracker.scan(accounts: accounts, ctx: ctx)
 
         // 3. Apple Reminders ⇄ Keel tasks (one at a time, then duplicates are merged)
@@ -254,29 +282,44 @@ final class SyncEngine {
         TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
 
         // 3b. Booking link: new bookings onto your calendar; keep the open times fresh.
+        await breathe("Booking link")
         await BookingLink.refreshIfDue()
         // 3b2. Body: Tide, Swell and Anchor from Apple Health (every 15 minutes at most; morning alert once a day).
+        await breathe("Body")
         await BodyEngine.shared.refresh()
         // 3b2b. Focus mornings stay protected two weeks ahead.
         if ProtectMornings.on, Throttle.due("protect.refresh", every: 12 * 3600) { ProtectMornings.refresh() }
         // 3b3. A packing list for any trip starting within a week (made once).
         if Throttle.due("packing.auto", every: 6 * 3600) { await Packing.autoIfDue(ctx: ctx) }
         // 3c. Instant mail: keep Gmail and Outlook telling your server about new mail.
+        await breathe("Mail push")
         await MailPush.refresh(ctx: ctx)
 
         // 4. Claude connector: apply what Claude queued, then publish a fresh snapshot
+        await breathe("Claude actions")
         await ClaudeBridge.applyQueuedActions(ctx: ctx)
         try? ctx.save()
+        await breathe("Health habits")
         await HealthHabits.check(ctx: ctx)
         BreakReminders.schedule()
+        await breathe("Briefing")
         await Briefing.refresh(ctx: ctx)
+        await breathe("Meeting prep")
         await MeetingPrep.scheduleReminders(ctx: ctx)
+        await breathe("Autopilot")
         await Autopilot.refresh(ctx: ctx)
         await Task.yield()
         // Heavy whole-library jobs: at most every 15 minutes, not on every pull-to-refresh.
-        if Throttle.due("sync.snapshot", every: 900) { await ClaudeBridge.uploadSnapshot(ctx: ctx) }
+        await breathe("Claude snapshot")
+        // Whole-library jobs: in the background (or at most every 3 hours while you're using Keel).
+        let quiet = UIApplication.shared.applicationState != .active
+        if Throttle.due("sync.snapshot", every: quiet ? 900 : 3 * 3600) { await ClaudeBridge.uploadSnapshot(ctx: ctx) }
+        await breathe("Widgets")
         WidgetSync.update(ctx)
-        if Throttle.due("sync.spotlight", every: 900) { SpotlightIndex.refresh(ctx) }
+        await breathe("Spotlight")
+        if Throttle.due("sync.spotlight", every: quiet ? 900 : 3 * 3600) { SpotlightIndex.refresh(ctx) }
+        await breathe("Siri index")
+        if quiet, Throttle.due("fg.siriIndex", every: 3600) { await SiriIndex.refresh(ctx: ctx) }
     }
 
     // MARK: Background

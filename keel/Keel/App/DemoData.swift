@@ -22,6 +22,20 @@ enum DemoData {
         if d.bool(forKey: "KeelDemoReset") { reset(KeelStore.container.mainContext) }   // -KeelDemoReset YES: each UI test starts fresh
         seedBody()
         seedStore(KeelStore.container.mainContext)
+        // -KeelDemoSyncStorm YES: what a mail sync does to open screens: an email saved every half second for 30 s.
+        if d.bool(forKey: "KeelDemoSyncStorm") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                let ctx = KeelStore.container.mainContext
+                for i in 0..<60 {
+                    let e = EmailMessage(accountId: "demo", providerMessageId: "storm-\(i)-\(UUID().uuidString.prefix(6))", threadId: "storm-\(i)", from: "news@example.com", fromName: "News",
+                                         subject: "Storm \(i)", snippet: "x", bodyPlain: "x", receivedAt: Date(), isRead: false)
+                    ctx.insert(e)
+                    try? ctx.save()
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
     }
 
     /// Clears what the demo seeds and what routines remember, so the next seed starts from scratch.
@@ -174,6 +188,17 @@ enum DemoData {
             e.triagedAt = Date()
             e.toLine = acct.address
             ctx.insert(e)
+        }
+        // -KeelDemoBigNotes YES: 800 more pages of about 20 blocks each, a real-sized Notes library.
+        if UserDefaults.standard.bool(forKey: "KeelDemoBigNotes") {
+            for i in 0..<800 {
+                var blocks: [NoteBlock] = [NoteBlock(kind: .heading, text: "Section \(i)")]
+                for j in 0..<19 { blocks.append(NoteBlock(kind: j % 3 == 0 ? .todo : .text, text: "Line \(j) of page \(i): a sentence long enough to be like real writing in a note.")) }
+                let n = Note(title: "Page \(i)", blocks: blocks)
+                n.folder = ["Personal", "Work", "Church", "Content", nil][i % 5]
+                n.updatedAt = Date().addingTimeInterval(Double(-i) * 3600)
+                ctx.insert(n)
+            }
         }
         // -KeelDemoBigInbox YES: 1,500 more emails, to measure Inbox speed with a real-sized mailbox.
         if UserDefaults.standard.bool(forKey: "KeelDemoBigInbox") {

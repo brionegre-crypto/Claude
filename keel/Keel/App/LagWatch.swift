@@ -14,6 +14,7 @@ final class LagWatch: @unchecked Sendable {
         var ms: Int
         var place: String
         var syncing: Bool
+        var step: String? = nil           // which sync job was running
         var id: Date { at }
     }
 
@@ -27,7 +28,7 @@ final class LagWatch: @unchecked Sendable {
                 let ms = Int(Date().timeIntervalSince(sent) * 1000)
                 guard ms >= 250, UIApplication.shared.applicationState == .active else { return }
                 MainActor.assumeIsolated {
-                    LagWatch.record(Moment(at: sent, ms: ms, place: LagWatch.name(AppRouter.shared.tab), syncing: SyncEngine.shared.isSyncing))
+                    LagWatch.record(Moment(at: sent, ms: ms, place: LagWatch.name(AppRouter.shared.tab), syncing: SyncEngine.shared.isSyncing, step: SyncEngine.step.isEmpty ? nil : SyncEngine.step))
                 }
             }
         }
@@ -57,7 +58,7 @@ final class LagWatch: @unchecked Sendable {
     @MainActor static var report: String {
         let f = DateFormatter(); f.dateStyle = .short; f.timeStyle = .medium
         return (["Keel slow moments (\(KeelDiagnostics.version))"] + moments.map {
-            "\(f.string(from: $0.at)) · \($0.ms) ms · \($0.place)\($0.syncing ? " · during sync" : "")"
+            "\(f.string(from: $0.at)) · \($0.ms) ms · \($0.place)\($0.syncing ? " · during sync" + ($0.step.map { " (\($0))" } ?? "") : "")"
         }).joined(separator: "\n")
     }
 }
@@ -76,7 +77,7 @@ struct LagMomentsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(m.ms) ms on \(m.place.capitalized)").font(.subheadline.weight(.semibold))
-                            Text(m.at.formatted(date: .abbreviated, time: .standard) + (m.syncing ? " · during sync" : ""))
+                            Text(m.at.formatted(date: .abbreviated, time: .standard) + (m.syncing ? " · during sync" + (m.step.map { " (\($0))" } ?? "") : ""))
                                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                         }
                         Spacer()

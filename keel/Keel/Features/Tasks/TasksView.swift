@@ -216,6 +216,16 @@ struct TasksView: View {
         withAnimation { selecting = false }
     }
 
+    /// What the cached lists depend on: cheap to work out (one pass over the open tasks' dates and fields).
+    private var memoKey: String {
+        var stamp = 0.0, fields = 0
+        for t in openTasks {
+            stamp = max(stamp, t.updatedAt.timeIntervalSince1970)
+            fields &+= t.tags.count &* 3 &+ (t.isPinned ? 1 : 0) &+ (t.isSomeday ? 5 : 0) &+ t.listName.hashValue
+        }
+        return "\(openTasks.count)|\(doneTasks.count)|\(doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0)|\(stamp)|\(fields)|\(filterKey)|\(search)|\(searchThisList)|\(smartLists.count)|\(Custom.taskSort)|\(boardMode)|\(Calendar.current.component(.day, from: Date()))|\(CalendarService.shared.reminderLists.count)"
+    }
+
     private var screenTitle: String {
         if case .smart(let id) = filter { return smartLists.first { $0.id == id }?.name ?? "Smart list" }
         return filter.title
@@ -257,7 +267,9 @@ struct TasksView: View {
     }
 
     var body: some View {
-        let _ = memo.reset()          // a fresh update: forget last update's results
+        // Lists and groups are kept until the tasks (or what you're looking at) change: a sync that only saved
+        // emails used to make Tasks redo all of it, on every save.
+        let _ = memo.resetIfChanged(memoKey)
         NavigationStack {
             VStack(spacing: 0) {
                 // The chips scroll with the content as its first row (as Inbox does). Sitting above the list or
@@ -1218,6 +1230,13 @@ final class TasksMemo {
     var searchDone: [TaskItem]?
     var waitingWho: String?
     func reset() { all = nil; open = nil; lists = nil; tags = nil; filtered = nil; groups = nil; searchDone = nil; waitingWho = nil }
+    private var key = ""
+    func resetIfChanged(_ k: String) {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "KeelNoMemoKeys") { reset(); return }
+        #endif
+        if k != key { key = k; reset() }
+    }
     func get<T>(_ key: ReferenceWritableKeyPath<TasksMemo, T?>, _ make: () -> T) -> T {
         if let v = self[keyPath: key] { return v }
         let v = make(); self[keyPath: key] = v; return v

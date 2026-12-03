@@ -125,7 +125,7 @@ struct NoteQuery: Equatable {
 
 enum NoteText {
     /// Curly quotes, dashes and non-breaking spaces as typed on a keyboard, and one space between words.
-    static func straighten(_ s: String) -> String {
+    nonisolated static func straighten(_ s: String) -> String {
         var t = s
         for (a, b) in [("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{201C}", "\""), ("\u{201D}", "\""),
                        ("\u{2013}", "-"), ("\u{2014}", "-"), ("\u{00A0}", " ")] where t.contains(a) {
@@ -134,7 +134,7 @@ enum NoteText {
         return t.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
     /// For matching: no case, no accents, no width differences.
-    static func fold(_ s: String) -> String {
+    nonisolated static func fold(_ s: String) -> String {
         straighten(s).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
     static let compare: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
@@ -160,8 +160,8 @@ enum NoteText {
 // MARK: Index
 
 /// One searchable piece of a page: a line, a table, a database field, or scanned-image text.
-struct NotePart {
-    enum Kind: String { case text = "Text", table = "Table", field = "Database field", code = "Code", scan = "Scanned image" }
+struct NotePart: Sendable {
+    enum Kind: String, Sendable { case text = "Text", table = "Table", field = "Database field", code = "Code", scan = "Scanned image" }
     let kind: Kind
     let blockId: UUID?
     let display: String       // shown in previews
@@ -170,7 +170,7 @@ struct NotePart {
 
 @MainActor
 enum NoteSearchIndex {
-    private struct Entry { let stamp: Date; let titleFolded: String; let parts: [NotePart]; let hasOpenTodos: Bool }
+    private struct Entry: Sendable { let stamp: Date; let titleFolded: String; let parts: [NotePart]; let hasOpenTodos: Bool }
     private static var entries: [UUID: Entry] = [:]
     /// Text read from scanned images and photos, by page. Refreshed each time a search starts.
     private static var scans: [UUID: [NotePart]] = [:]
@@ -205,12 +205,63 @@ enum NoteSearchIndex {
         parts.append(NotePart(kind: kind, blockId: id, display: display, folded: NoteText.fold(display)))
     }
 
-    /// Prepares the index a little at a time, so the first search is instant without stalling Notes.
-    static func warm(_ notes: [Note]) async {
-        for (i, n) in notes.enumerated() {
-            _ = entry(n)
-            if i % 40 == 39 { await Task.yield(); if Task.isCancelled { return } }
+    /// A page's raw text, read on the main thread (quick); the slow part, cleaning and folding every line for
+    /// matching, happens off it.
+    private struct Raw: Sendable {
+        let id: UUID, stamp: Date, title: String, todos: Bool
+        let lines: [(kind: NotePart.Kind, id: UUID?, text: String)]
+    }
+
+    private static func raw(_ n: Note) -> Raw {
+        var lines: [(kind: NotePart.Kind, id: UUID?, text: String)] = []
+        var todos = false
+        if !n.isLocked {
+            for b in n.blocks {
+                if b.kind == .todo && !b.checked { todos = true }
+                if !b.text.isEmpty { lines.append((b.kind == .code ? .code : .text, b.id, b.text)) }
+                if let body = b.body, !body.isEmpty { lines.append((.text, b.id, body)) }
+                if let rows = b.rows {
+                    for row in rows { let r = row.filter { !$0.isEmpty }.joined(separator: " · "); if !r.isEmpty { lines.append((.table, b.id, r)) } }
+                }
+                if b.kind == .bookmark, let url = b.refId, !url.isEmpty { lines.append((.text, b.id, url)) }
+            }
+            for (key, value) in n.props where UUID(uuidString: key) != nil && !value.isEmpty { lines.append((.field, nil, value)) }
         }
+        return Raw(id: n.id, stamp: n.updatedAt, title: n.title, todos: todos, lines: lines)
+    }
+
+    nonisolated private static func build(_ r: Raw) -> Entry {
+        var parts: [NotePart] = []
+        for l in r.lines {
+            let text = l.kind == .table || l.kind == .field ? l.text : RichText.plain(l.text)
+            let display = NoteText.straighten(text)
+            guard !display.isEmpty else { continue }
+            parts.append(NotePart(kind: l.kind, blockId: l.id, display: display, folded: NoteText.fold(display)))
+        }
+        return Entry(stamp: r.stamp, titleFolded: NoteText.fold(r.title), parts: parts, hasOpenTodos: r.todos)
+    }
+
+    /// Prepares the index so the first search is instant, without stalling Notes: pages are read in small groups
+    /// on the main thread and their text is processed in the background. (It used to process everything on the
+    /// main thread, in bites of 40 pages: with a big library each bite froze Notes for a quarter to half a second.)
+    static func warm(_ notes: [Note]) async {
+        var batch: [Raw] = []
+        func flush() async {
+            guard !batch.isEmpty else { return }
+            let todo = batch; batch = []
+            let built = await Task.detached(priority: .utility) { todo.map { ($0.id, build($0)) } }.value
+            for (id, e) in built { entries[id] = e }
+        }
+        for n in notes {
+            if let e = entries[n.id], e.stamp == n.updatedAt { continue }
+            batch.append(raw(n))
+            if batch.count >= 20 {
+                await flush()
+                try? await Task.sleep(for: .milliseconds(8))      // a frame for the screen between groups
+                if Task.isCancelled { return }
+            }
+        }
+        await flush()
     }
 
     static func refreshScans(_ ctx: ModelContext) {

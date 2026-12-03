@@ -9,6 +9,15 @@ import SwiftData
 final class RenderMemo {
     private var values: [String: Any] = [:]
     func reset() { values.removeAll(keepingCapacity: true) }
+    private var key = ""
+    /// Keeps last time's results while `k` (what they depend on) is unchanged: a sync that saved emails redraws the
+    /// Notes screen, but nothing there needs working out again.
+    func resetIfChanged(_ k: String) {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "KeelNoMemoKeys") { reset(); return }      // profiling: the old behaviour, to compare
+        #endif
+        if k != key { key = k; reset() }
+    }
     func get<T>(_ key: String, _ make: () -> T) -> T {
         if let v = values[key] as? T { return v }
         let v = make()

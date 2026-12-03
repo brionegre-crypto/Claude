@@ -17,6 +17,9 @@ struct NotesView: View {
     private var templates: [Note] { memo.get("templates") { allNotes.filter { $0.isTemplate && !$0.title.hasPrefix("⚙︎") } } }     // Keel's hidden settings pages (supertags, links, assignments) never show
     /// Per-update cache: the page list, folders and summaries are worked out once per screen update, not per use.
     @State private var memo = RenderMemo()
+    /// Which folder each page is in (moving a page doesn't change its date): cheap to add up, unlike what it guards.
+    private var placement: Int { allNotes.reduce(0) { $0 &+ ($1.folder?.hashValue ?? 1) &* 31 &+ ($1.isTemplate ? 7 : 0) } }
+    @State private var folderEdits = 0             // bumped when folders are renamed or removed (notes' dates don't change then)
     @State private var search = ""
     @State private var newFolderFor: Note?
     @State private var newFolderName = ""
@@ -43,7 +46,9 @@ struct NotesView: View {
     private var editedToday: Int { memo.get("editedToday") { notes.filter { Calendar.current.isDateInToday($0.updatedAt) }.count } }
 
     var body: some View {
-        let _ = memo.reset()          // a fresh update: forget last update's results
+        // Results are kept until the notes themselves change (sync used to make Notes redo everything on every save:
+        // the 0.3–1.3 s freezes "on Notes, during sync").
+        let _ = memo.resetIfChanged("\(allNotes.count)|\(allNotes.first?.updatedAt.timeIntervalSince1970 ?? 0)|\(emptyFoldersRaw.count)|\(Calendar.current.component(.day, from: Date()))|\(folderEdits)|\(placement)")
         NavigationStack {
             List {
                 if !search.isEmpty {
@@ -805,7 +810,7 @@ struct NotesView: View {
         for old in paths {
             let new = NotePath.make(ws, NotePath.leaf(old))
             guard new != old else { continue }
-            for n in allNotes where n.folder == old { n.folder = new }
+            for n in allNotes where n.folder == old { n.folder = new }; folderEdits += 1
             emptyFoldersRaw = emptyFolders.map { $0 == old ? new : $0 }.joined(separator: "\n")
             moved += 1
         }
@@ -818,7 +823,7 @@ struct NotesView: View {
     private func renameWorkspace(_ old: String, to raw: String) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
         guard !name.isEmpty, name != old else { return }
-        for n in allNotes { if let f = n.folder, NotePath.workspace(f) == old { n.folder = NotePath.make(name, NotePath.leaf(f)) } }
+        for n in allNotes { if let f = n.folder, NotePath.workspace(f) == old { n.folder = NotePath.make(name, NotePath.leaf(f)) } }; folderEdits += 1
         emptyFoldersRaw = emptyFolders.map { NotePath.workspace($0) == old ? NotePath.make(name, NotePath.leaf($0)) : $0 }.joined(separator: "\n")
         var icons = NotePath.icons
         if let e = icons.removeValue(forKey: old) { icons[name] = e }
@@ -829,7 +834,7 @@ struct NotesView: View {
 
     /// The folders stay (without the workspace); no page is deleted.
     private func removeWorkspace(_ name: String) {
-        for n in allNotes { if let f = n.folder, NotePath.workspace(f) == name { n.folder = NotePath.leaf(f) } }
+        for n in allNotes { if let f = n.folder, NotePath.workspace(f) == name { n.folder = NotePath.leaf(f) } }; folderEdits += 1
         emptyFoldersRaw = emptyFolders.map { NotePath.workspace($0) == name ? NotePath.leaf($0) : $0 }.joined(separator: "\n")
         try? ctx.save()
         Haptics.tap()
@@ -866,7 +871,7 @@ struct NotesView: View {
     private func renameFolder(_ old: String, to raw: String) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != old else { return }
-        for n in allNotes where n.folder == old { n.folder = name }
+        for n in allNotes where n.folder == old { n.folder = name }; folderEdits += 1
         emptyFoldersRaw = emptyFolders.map { $0 == old ? name : $0 }.joined(separator: "\n")
         if openFolder?.name == old { openFolder = FolderRef(name: name) }
         try? ctx.save()
@@ -874,7 +879,7 @@ struct NotesView: View {
     }
 
     private func removeFolder(_ name: String) {
-        for n in allNotes where n.folder == name { n.folder = nil }
+        for n in allNotes where n.folder == name { n.folder = nil }; folderEdits += 1
         removeEmptyMarker(name)
         try? ctx.save()
         Haptics.tap()

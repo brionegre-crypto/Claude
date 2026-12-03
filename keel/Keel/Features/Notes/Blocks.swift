@@ -114,7 +114,7 @@ enum RichText {
     }
 
     /// Text without Keel's colour and underline markers (for search, AI and exports).
-    static func plain(_ text: String) -> String {
+    nonisolated static func plain(_ text: String) -> String {
         guard text.contains("{") else { return text }
         return text.replacingOccurrences(of: #"\{(c|b):[a-z]+\}|\{u\}|\{/\}"#, with: "", options: .regularExpression)
     }

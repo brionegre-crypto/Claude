@@ -119,7 +119,7 @@ struct KeelApp: App {
                     await breathe(); if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) }            // tonight's wrap-up, up to date
                     await breathe(); if Throttle.due("fg.habits", every: 900) { await HealthHabits.check(ctx: ctx) }
                     await breathe(); if Throttle.due("fg.missedDose", every: 600) { await MedSafety.checkMissed(ctx: ctx) }
-                    await breathe(); if Throttle.due("fg.siriIndex", every: 3600) { await SiriIndex.refresh(ctx: ctx) }   // Siri finds your tasks, pages, routines
+                    // (Siri's index of your tasks, pages and routines is refreshed by background sync, not while you're using Keel.)
                     await breathe(); if Throttle.due("fg.themeRoll", every: 3600) { ThemeDays.rollForward(ctx: ctx) }    // a missed theme day waits for next week
                     if Throttle.due("fg.goalReminders", every: 86_400) { PeriodGoals.scheduleReminders() }               // set the week's, month's, year's goals
                     await breathe(); await KeelFocusFilter.syncCurrent()
