@@ -138,7 +138,7 @@ struct HomeView: View {
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
             .task(id: dayKey) { rebuild() }
-            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce() }
+            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce(); HomeModules.addWeekGoalsOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
                     try? await Task.sleep(for: .seconds(60))
@@ -878,7 +878,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
          clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
          energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared,
-         captainReplan, captainNudge, captainWeekly, dayCheck, highlight
+         captainReplan, captainNudge, captainWeekly, dayCheck, highlight, weekGoals
     var id: String { rawValue }
 
     /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
@@ -903,6 +903,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .dayReview: "Day in review (evening)"; case .nextPeople: "Who you're meeting next"; case .shared: "Shared to Keel"
         case .captainReplan: "The Captain: re-plan when things slip"; case .captainNudge: "The Captain: next heading"; case .captainWeekly: "The Captain's weekly report"
         case .dayCheck: "Too much today? (and rest mode)"; case .highlight: "Worth remembering (a highlight a day)"
+        case .weekGoals: "This week's goals"
         }
     }
     var icon: String {
@@ -917,7 +918,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"
         case .captainReplan: "arrow.triangle.2.circlepath"; case .captainNudge: "steeringwheel"; case .captainWeekly: "chart.bar.doc.horizontal"
-        case .dayCheck: "scalemass"; case .highlight: "quote.opening"
+        case .dayCheck: "scalemass"; case .highlight: "quote.opening"; case .weekGoals: "target"
         }
     }
 
@@ -952,6 +953,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .captainWeekly: CaptainWeeklyReportCard()
         case .dayCheck: DayCheckCard()
         case .highlight: DailyHighlightCard()
+        case .weekGoals: WeekGoalsCard()
         case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
             if let c = classic { TodayView(only: [c]) }
         }
@@ -986,7 +988,7 @@ enum HomeHero {
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.dayCheck, .captainReplan, .captainNudge, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
+    static let defaults: [HomeModule] = [.dayCheck, .captainReplan, .captainNudge, .weekGoals, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
     }
@@ -1008,11 +1010,24 @@ enum HomeModules {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "home.daycare.added") else { return }
         d.set(true, forKey: "home.daycare.added")
+        d.set(true, forKey: "home.weekgoals.added")
         guard let raw = d.string(forKey: key), !raw.isEmpty else { return }
         var list = raw.split(separator: ",").map(String.init)
         if !list.contains("dayCheck") { list.insert("dayCheck", at: 0) }
         if !list.contains("forecast") { list.insert("forecast", at: min(list.count, 4)) }
         if !list.contains("highlight") { list.append("highlight") }
+        if !list.contains("weekGoals") { list.insert("weekGoals", at: min(list.count, 3)) }
+        d.set(list.joined(separator: ","), forKey: key)
+    }
+
+    /// This week's goals arrived after build 250: put them on Today once for anyone who had already chosen their cards.
+    static func addWeekGoalsOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.weekgoals.added") else { return }
+        d.set(true, forKey: "home.weekgoals.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.split(separator: ",").contains("weekGoals") else { return }
+        var list = raw.split(separator: ",").map(String.init)
+        list.insert("weekGoals", at: min(list.count, 3))
         d.set(list.joined(separator: ","), forKey: key)
     }
 

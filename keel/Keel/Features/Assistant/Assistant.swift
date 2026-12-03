@@ -90,6 +90,28 @@ struct MakeChecklistTool: Tool {
     }
 }
 
+/// "My goal this week is to work out 3 times."
+struct SetGoalTool: Tool {
+    let name = "setGoal"
+    let description = "Set a goal for this week, this month or this year (optionally countable, like 'work out 3 times' or 'read 4 books')."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The goal, short") var title: String
+        @Guide(description: "week, month or year") var horizon: String
+        @Guide(description: "The number if it's countable, else 0") var target: Int
+        @Guide(description: "The unit for the number, like 'workouts' or 'books', or empty") var unit: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        await MainActor.run {
+            let h = GoalHorizon(rawValue: arguments.horizon.lowercased()) ?? .week
+            let g = PeriodGoals.make(arguments.title, h, target: arguments.target > 0 ? Double(arguments.target) : nil, unit: arguments.unit, area: .growth, parent: nil, ctx: Store.ctx)
+            return "Set a goal for \(h.title.lowercased()): “\(g.title)”\(g.target != nil ? " (\(PeriodGoals.progressText(g)))" : ""). It's in Goals and on Today."
+        }
+    }
+}
+
 struct CompleteTaskTool: Tool {
     let name = "completeTask"
     let description = "Mark an existing open task as done by (part of) its title."
@@ -334,7 +356,7 @@ final class KeelAssistant {
     private func makeSession() -> LanguageModelSession {
         let now = Date().formatted(.dateTime.weekday(.wide).month().day().year().hour().minute())
         return LanguageModelSession(
-            tools: [AgendaTool(), AddTaskTool(), MakeChecklistTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
+            tools: [AgendaTool(), AddTaskTool(), MakeChecklistTool(), SetGoalTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
             instructions: """
             \(Captain.persona)
             It is \(now).

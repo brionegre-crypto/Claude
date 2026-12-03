@@ -9,6 +9,7 @@ struct GoalsView: View {
     @Query private var tasks: [TaskItem]
     @AppStorage("year.theme") private var theme = ""
     @State private var newGoalArea: LifeArea?
+    @AppStorage("goals.tab") private var tab = "week"          // week | month | year | big
 
     var body: some View {
         ScrollView {
@@ -22,8 +23,17 @@ struct GoalsView: View {
                             .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                 }
+                Picker("Goals", selection: $tab) {
+                    Text("Week").tag("week"); Text("Month").tag("month"); Text("Year").tag("year"); Text("Big picture").tag("big")
+                }
+                .pickerStyle(.segmented)
+                if let h = GoalHorizon(rawValue: tab) {
+                    PeriodGoalsSection(horizon: h, goals: goals)
+                    if h == .week { PeriodGoalsSection(horizon: .month, goals: goals).opacity(0.85) }      // the month, for context
+                }
+                if tab == "big" {
                 ForEach(LifeArea.allCases) { area in
-                    let areaGoals = goals.filter { $0.area == area }
+                    let areaGoals = goals.filter { $0.area == area && $0.horizon == nil }
                     VStack(alignment: .leading, spacing: DS.Space.s) {
                         HStack {
                             Label(area.title, systemImage: area.icon).font(DS.Font.headline)
@@ -48,9 +58,11 @@ struct GoalsView: View {
                                         Haptics.success()
                                         UndoCenter.shared.offer("Archived “\(g.title)”", undo: { withAnimation(DS.spring) { g.isArchived = false } })
                                     }
+                                    Button("Break into this month and week", systemImage: "steeringwheel") { Task { _ = await PeriodGoals.breakDown(g, ctx: ctx) } }
                                 }
                         }
                     }
+                }
                 }
             }
             .padding()

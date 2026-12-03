@@ -63,6 +63,7 @@
 		23E1D6992032DCF3135485EC /* WebContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 673CB70602EEC869725262FF /* WebContext.swift */; };
 		23E7BDC1C234A3859F884DF0 /* CustomizeEverything.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B26DAA2CA95AD9547BBC1C6 /* CustomizeEverything.swift */; };
 		24397CE2FDBDD2231800E787 /* NutritionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31BC3B9C481D779A808D467 /* NutritionViews.swift */; };
+		24ACFDC38D162C54E8642A11 /* PeriodGoals.swift in Sources */ = {isa = PBXBuildFile; fileRef = B37B762B9FC6434E6AB04717 /* PeriodGoals.swift */; };
 		2621FF728B063EB197EAD514 /* WeeklyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE657C753B3F4DF69C245D83 /* WeeklyReviewView.swift */; };
 		279C426F883634F915CD6255 /* InboxBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331CFFE60977191AF1634689 /* InboxBrain.swift */; };
 		27E9B13DE7B45A5FF13DE173 /* FocusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB947CEC5E491E34C4572D7 /* FocusView.swift */; };
@@ -770,6 +771,7 @@
 		B20532AA531EF53E3211CB48 /* _locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = _locales; path = KeelSafari/Resources/_locales; sourceTree = SOURCE_ROOT; };
 		B27BBAA120F6BC68239768D2 /* UnsubscribePrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsubscribePrompt.swift; sourceTree = "<group>"; };
 		B31BC3B9C481D779A808D467 /* NutritionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionViews.swift; sourceTree = "<group>"; };
+		B37B762B9FC6434E6AB04717 /* PeriodGoals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodGoals.swift; sourceTree = "<group>"; };
 		B3B66ACF0AB320A058F6291F /* ICloudMail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudMail.swift; sourceTree = "<group>"; };
 		B3FE1CF19FEF990C16910AB6 /* KeelUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KeelUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B40B6853FCD11832FC064495 /* MailCustomize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailCustomize.swift; sourceTree = "<group>"; };
@@ -1245,6 +1247,7 @@
 			isa = PBXGroup;
 			children = (
 				8DEEBF528E3474894C68514F /* GoalsView.swift */,
+				B37B762B9FC6434E6AB04717 /* PeriodGoals.swift */,
 			);
 			path = Goals;
 			sourceTree = "<group>";
@@ -2457,6 +2460,7 @@
 				059329ED1A0C2624AC395B26 /* PauseView.swift in Sources */,
 				871C6890757E8ED622D68AD9 /* PeopleView.swift in Sources */,
 				DD0573D6872D27C06BF65623 /* Performance.swift in Sources */,
+				24ACFDC38D162C54E8642A11 /* PeriodGoals.swift in Sources */,
 				74616BD98FC6F77E70C687F3 /* PersonalDiet.swift in Sources */,
 				0DED42EC3384F6091D1B3027 /* PlanAndBook.swift in Sources */,
 				7903994FA9A9B5FCA5984518 /* PlanRitual.swift in Sources */,

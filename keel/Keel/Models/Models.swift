@@ -457,6 +457,14 @@ enum LifeArea: String, Codable, CaseIterable, Identifiable {
     var isArchived: Bool = false
     var createdAt: Date = Date()
     @Attribute(.externalStorage) var visionImage: Data?     // a picture of what achieving it looks like
+    // Weekly, monthly and yearly goals (nil horizon = a long-term goal, as before)
+    var horizon: String?                        // "week" | "month" | "year"
+    var periodStart: Date?                      // the week, month or year it's for (its first day)
+    var target: Double?                         // measurable: "Read 4 books" → 4 (nil = done / not done)
+    var current: Double = 0                     // progress toward the target
+    var unit: String?                           // "books", "miles", "$"
+    var parentId: UUID?                         // the bigger goal it serves (a month goal under a year goal…)
+    var doneAt: Date?                           // ticked off (for goals without a number)
 
     init(title: String, area: LifeArea) {
         self.title = title

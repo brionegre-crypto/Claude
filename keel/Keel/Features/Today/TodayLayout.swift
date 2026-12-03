@@ -3,7 +3,7 @@ import SwiftUI
 /// The cards Today can show, in an order you choose (or Keel's automatic, time-of-day order).
 enum TodayCard: String, CaseIterable, Identifiable {
     case autopilot, meds, planRitual, checkIn, energy, oneThing, aiPlan, upNext, needsYou, pinned, mail, trip,
-         dayReview, countdown, promises, followUps, keepInTouch, weeklyReview, avoided, forecast, body, intention, dayCheck, highlight
+         dayReview, countdown, promises, followUps, keepInTouch, weeklyReview, avoided, forecast, body, intention, dayCheck, highlight, weekGoals
     var id: String { rawValue }
 
     var title: String {
@@ -18,6 +18,7 @@ enum TodayCard: String, CaseIterable, Identifiable {
         case .intention: "Today's intention"
         case .dayCheck: "Too much today? (and rest mode)"
         case .highlight: "Worth remembering"
+        case .weekGoals: "This week's goals"
         }
     }
     var icon: String {
@@ -32,13 +33,14 @@ enum TodayCard: String, CaseIterable, Identifiable {
         case .intention: "scope"
         case .dayCheck: "scalemass"
         case .highlight: "quote.opening"
+        case .weekGoals: "target"
         }
     }
 
     /// Keel's automatic order: plan in the morning, do in the day, wind down at night.
     static func automatic(_ phase: DayPhase) -> [TodayCard] {
         switch phase {
-        case .morning: [.dayCheck, .intention, .autopilot, .body, .meds, .planRitual, .checkIn, .energy, .forecast, .oneThing, .upNext, .needsYou, .aiPlan, .pinned, .mail, .trip, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .avoided, .highlight]
+        case .morning: [.dayCheck, .intention, .weekGoals, .autopilot, .body, .meds, .planRitual, .checkIn, .energy, .forecast, .oneThing, .upNext, .needsYou, .aiPlan, .pinned, .mail, .trip, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .avoided, .highlight]
         case .day: [.dayCheck, .autopilot, .meds, .energy, .body, .forecast, .oneThing, .upNext, .needsYou, .pinned, .aiPlan, .mail, .trip, .checkIn, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .avoided]
         case .evening: [.dayReview, .intention, .body, .autopilot, .meds, .checkIn, .upNext, .needsYou, .oneThing, .pinned, .mail, .trip, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .avoided]
         }

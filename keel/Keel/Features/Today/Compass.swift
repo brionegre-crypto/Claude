@@ -548,7 +548,7 @@ enum HubCatalog {
             t("checklist", "Make a checklist", "checklist", "checklist ai captain steps clean out shed garage job break down plan print") { ChecklistMakerView() },
             t("routineBuilder", "Tasks into routines", "arrow.triangle.2.circlepath", "routine chores repeat tasks clean up calendar morning evening weekly reset") { RoutineBuilderView() },
             t("weekPlan", "Plan the week", "calendar.day.timeline.left", "week schedule") { PlanMyWeekView(embedded: true) },
-            t("goals", "Goals", "target", "goal ambitions areas") { GoalsView() },
+            t("goals", "Goals", "target", "goal ambitions areas weekly monthly yearly week month year resolution target") { GoalsView() },
             t("projects", "Projects", "folder.fill", "project") { ProjectsView() },
             t("habits", "Habit stacks", "link", "habits routine stack") { HabitsView() },
             t("habitLibrary", "Habit library", "books.vertical", "ideas habits") { HabitLibraryView() },

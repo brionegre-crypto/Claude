@@ -121,6 +121,7 @@ struct KeelApp: App {
                     await breathe(); if Throttle.due("fg.missedDose", every: 600) { await MedSafety.checkMissed(ctx: ctx) }
                     await breathe(); if Throttle.due("fg.siriIndex", every: 3600) { await SiriIndex.refresh(ctx: ctx) }   // Siri finds your tasks, pages, routines
                     await breathe(); if Throttle.due("fg.themeRoll", every: 3600) { ThemeDays.rollForward(ctx: ctx) }    // a missed theme day waits for next week
+                    if Throttle.due("fg.goalReminders", every: 86_400) { PeriodGoals.scheduleReminders() }               // set the week's, month's, year's goals
                     await breathe(); await KeelFocusFilter.syncCurrent()
                     await breathe(); await ReadStatus.refresh()          // who opened your tracked emails (every 5 min at most)
                     if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: ctx) }

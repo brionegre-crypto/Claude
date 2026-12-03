@@ -545,6 +545,32 @@ final class KeelTourUITests: XCTestCase {
         tap(app.navigationBars["Add to Keel"].buttons["Done"])
     }
 
+    /// Weekly, monthly and yearly goals: add a countable goal for the week, count one, and see it on the Month/Year tabs.
+    func testPeriodGoals() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        openTool("goals")
+        XCTAssertTrue(app.navigationBars["Goals"].waitForExistence(timeout: 8), "Goals didn't open")
+        let goalTabs = app.segmentedControls.containing(.button, identifier: "Big picture").firstMatch      // Goals' own tabs (Calendar has a Week too)
+        tap(goalTabs.buttons["Week"])
+        tap(app.buttons["Add a goal for this week"])
+        XCTAssertTrue(app.navigationBars["New goal"].waitForExistence(timeout: 8), "the new-goal sheet didn't open")
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == 'e.g. Work out 3 times'")).firstMatch
+        tap(field); field.typeText("Work out")
+        let count = app.switches["Count it"]
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        count.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()     // the switch itself, not its label
+        tap(app.navigationBars["New goal"].buttons["Add"])
+        let row = app.staticTexts["Work out"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the week goal didn't appear")
+        let plus = app.buttons.matching(identifier: "Add one to Work out").allElementsBoundByIndex.first { $0.isHittable }   // Today's card has one too, underneath
+        XCTAssertNotNil(plus, "no visible +1 button")
+        plus?.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 of 3'")).firstMatch.waitForExistence(timeout: 5), "counting didn't work")
+        checkpoint("g1-week-goals")
+        tap(goalTabs.buttons["Year"])
+        checkpoint("g2-year-goals")
+    }
+
     private func openTool(_ id: String) {
         app.open(URL(string: "com.keel.app://tool/\(id)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

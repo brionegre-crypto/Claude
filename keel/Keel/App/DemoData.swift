@@ -28,10 +28,11 @@ enum DemoData {
     @MainActor private static func reset(_ ctx: ModelContext) {
         // Today's and Body's layout too, so one test's customizing doesn't change the next test's screen.
         (HomeHero.all + [HomeModules.key, BodyPageCard.orderKey, BodyPageCard.hiddenKey, "body.page",
-                         "dayload.dismissed", DayLoad.undoKey, RestMode.untilKey, RestMode.daysKey, DailyHighlight.pickKey, DailyHighlight.reviewKey,
+                         "dayload.dismissed", "goals.tab", DayLoad.undoKey, RestMode.untilKey, RestMode.daysKey, DailyHighlight.pickKey, DailyHighlight.reviewKey,
                          FocusTogether.partnerUntilKey, MedSafety.findingsKey, MedSafety.checkedKey]).forEach { UserDefaults.standard.removeObject(forKey: $0) }
         try? ctx.delete(model: TaskItem.self)
         try? ctx.delete(model: Medication.self)
+        try? ctx.delete(model: Goal.self)
         try? ctx.delete(model: Note.self)
         try? ctx.delete(model: EmailMessage.self)
         try? ctx.delete(model: MailAccount.self)

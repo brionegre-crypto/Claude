@@ -294,3 +294,29 @@ final class ThemesAndJobsTests: XCTestCase {
         XCTAssertGreaterThan(pages, 1)
     }
 }
+
+/// Weekly, monthly and yearly goals.
+@MainActor
+final class PeriodGoalsTests: XCTestCase {
+    func testPeriodsAndProgress() throws {
+        // Pure logic, no database (a separate store in the test host was flaky).
+        func goal(_ title: String, _ h: GoalHorizon, target: Double? = nil, unit: String? = nil, start: Date? = nil) -> Goal {
+            let g = Goal(title: title, area: .growth); g.horizon = h.rawValue; g.periodStart = start ?? h.start(); g.target = target; g.unit = unit; return g
+        }
+        let w = goal("Work out", .week, target: 3, unit: "times")
+        XCTAssertEqual(PeriodGoals.progressText(w), "0 of 3 times")
+        w.current = 2; XCTAssertFalse(PeriodGoals.isDone(w)); w.current = 3; XCTAssertTrue(PeriodGoals.isDone(w))
+        let m = goal("Pay off the card", .month)
+        XCTAssertFalse(PeriodGoals.isDone(m)); m.doneAt = Date(); XCTAssertTrue(PeriodGoals.isDone(m))
+        let old = goal("Read", .week, start: GoalHorizon.week.previousStart())
+        let all = [w, m, old]
+        XCTAssertEqual(PeriodGoals.goals(all, .week).map(\.title), ["Work out"])
+        XCTAssertEqual(PeriodGoals.goals(all, .month).count, 1)
+        XCTAssertEqual(PeriodGoals.goals(all, .year).count, 0)
+        XCTAssertEqual(PeriodGoals.unfinishedLast(all, .week).map(\.title), ["Read"])
+        old.periodStart = GoalHorizon.week.start()                 // carried over
+        XCTAssertEqual(PeriodGoals.goals(all, .week).count, 2)
+        XCTAssertTrue(GoalHorizon.year.start() <= Date() && GoalHorizon.year.end() > Date())
+    }
+
+}

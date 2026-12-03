@@ -288,6 +288,7 @@ struct TodayView: View {
         case .intention: IntentionCard()
         case .dayCheck: DayCheckCard()
         case .highlight: DailyHighlightCard()
+        case .weekGoals: WeekGoalsCard()
         }
     }
 
