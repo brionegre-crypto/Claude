@@ -6,7 +6,7 @@ import Foundation
 
 // MARK: - Pages
 
-struct NoteEntity: AppEntity {
+struct NoteEntity: IndexedEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Page"
     static let defaultQuery = NoteEntityQuery()
     let id: UUID

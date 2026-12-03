@@ -96,7 +96,7 @@ struct KeelApp: App {
                 #endif
                 MeetingAutopilot.syncActivity()                         // Lock Screen timer for a meeting in progress
                 KeyboardVoiceSession.shared.keelOpened()                 // keyboard mic ready without a trip to Keel (if chosen)
-                Task { await WaterHealth.refresh() }                     // HidrateSpark, Apple Watch and other apps' water
+                Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge() }   // HidrateSpark, Apple Watch and other apps' water; re-plan reminders
                 // Shared items and the morning rollover: right after the first frame, they change what's on screen.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(600))
@@ -119,6 +119,8 @@ struct KeelApp: App {
                     await breathe(); if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) }            // tonight's wrap-up, up to date
                     await breathe(); if Throttle.due("fg.habits", every: 900) { await HealthHabits.check(ctx: ctx) }
                     await breathe(); if Throttle.due("fg.missedDose", every: 600) { await MedSafety.checkMissed(ctx: ctx) }
+                    await breathe(); if Throttle.due("fg.siriIndex", every: 3600) { await SiriIndex.refresh(ctx: ctx) }   // Siri finds your tasks, pages, routines
+                    await breathe(); if Throttle.due("fg.themeRoll", every: 3600) { ThemeDays.rollForward(ctx: ctx) }    // a missed theme day waits for next week
                     await breathe(); await KeelFocusFilter.syncCurrent()
                     await breathe(); await ReadStatus.refresh()          // who opened your tracked emails (every 5 min at most)
                     if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: ctx) }
@@ -487,6 +489,7 @@ private struct MoreRouterSheets: ViewModifier {
             .sheet(isPresented: $router.showLeaving) { LeavingChecklistView() }
             .sheet(isPresented: $router.showJournal) { JournalEntryView() }
             .sheet(item: $router.openTool) { r in ToolSheet(id: r.id) }
+            .sheet(item: $router.pendingImport) { KeelImportSheet(item: $0) }
             .sheet(isPresented: $router.showQuickOpen) { QuickOpenView() }
             .sheet(isPresented: $router.showShortcuts) { KeyboardShortcutsView() }
             .sheet(isPresented: $router.showVoice) { VoiceNoteView() }

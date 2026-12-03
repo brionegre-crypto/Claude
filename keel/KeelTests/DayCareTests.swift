@@ -215,3 +215,82 @@ final class HeadingAreasTests: XCTestCase {
         XCTAssertEqual(FoodCheck.check(NutritionFacts()), .unchecked)
     }
 }
+
+/// Build 250: theme days, jobs, checklists, links and printing.
+@MainActor
+final class ThemesAndJobsTests: XCTestCase {
+    func testRoutineRunsOnItsDays() {
+        var r = Routine(name: "Bathroom day", icon: "shower.fill", steps: [])
+        XCTAssertTrue(r.runs())                                    // no days: every day
+        let today = Calendar.current.component(.weekday, from: Date())
+        r.days = [today]
+        XCTAssertTrue(r.runs())
+        r.days = [today % 7 + 1]
+        XCTAssertFalse(r.runs())
+        // Old saved routines (no days field) still decode.
+        let old = #"{"id":"\#(UUID().uuidString)","name":"Morning","icon":"sunrise.fill","steps":[]}"#
+        XCTAssertNotNil(try? JSONDecoder().decode(Routine.self, from: Data(old.utf8)))
+    }
+
+    func testThemeNames() {
+        XCTAssertEqual(ThemeDays.themeName(for: "Clean The Bathroom"), "Bathroom day")
+        XCTAssertEqual(ThemeDays.themeName(for: "Living room"), "Living room day")
+        XCTAssertEqual(ThemeDays.icon(for: "Bathroom day"), "shower.fill")
+        let d = ThemeDays.nextDate(weekday: 2)
+        XCTAssertEqual(Calendar.current.component(.weekday, from: d), 2)
+        XCTAssertLessThan(d.timeIntervalSinceNow, 7 * 86_400)
+    }
+
+    func testJobsGroupSameListAndTags() throws {
+        let c = try ModelContainer(for: TaskItem.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let ctx = c.mainContext
+        func task(_ title: String, list: String, tags: [String] = []) -> TaskItem {
+            let t = TaskItem(title: title); t.listName = list; t.tags = tags; ctx.insert(t); return t
+        }
+        let tasks = [task("Sweep", list: "Clean The Bathroom"), task("Call Sam", list: "Inbox"),
+                     task("Mop", list: "Clean The Bathroom"), task("Towels", list: "Clean The Bathroom"),
+                     task("Shower", list: "Inbox", tags: ["~job:Get ready"]), task("Dress", list: "Inbox", tags: ["~job:Get ready"]),
+                     task("Pay rent", list: "Home"), task("Two only", list: "Errands"), task("Two only b", list: "Errands")]
+        let items = DayJobs.group(tasks)
+        let jobs = items.compactMap { if case .job(let n, let ts) = $0 { return (n, ts.count) }; return nil }
+        XCTAssertTrue(jobs.contains { $0.0 == "Clean The Bathroom" && $0.1 == 3 })
+        XCTAssertTrue(jobs.contains { $0.0 == "Get ready" && $0.1 == 2 })
+        XCTAssertFalse(jobs.contains { $0.0 == "Errands" })        // two from a list don't make a job
+        XCTAssertEqual(items.count, 6)                             // 9 tasks → 6 lines
+        // Timed tasks group only when close together.
+        let day = Calendar.current.startOfDay(for: Date())
+        func at(_ h: Int, _ m: Int, _ title: String, _ list: String) -> TaskItem { let t = task(title, list: list); t.dueDate = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: day); return t }
+        let bed = [at(21, 30, "Magnesium", "Bedtime"), at(21, 40, "Alarm", "Bedtime"), at(21, 50, "Journal", "Bedtime")]
+        let spread = [at(8, 0, "Plants", "House"), at(13, 0, "Landlord", "House"), at(20, 0, "Gym clothes", "House")]
+        let timedItems = DayJobs.group(bed + spread)
+        XCTAssertEqual(timedItems.count, 4)                        // one Bedtime job + three separate House tasks
+        let kw = DayJobs.keywordGroups([task("Pick up dry cleaning", list: "x"), task("Buy milk at the store", list: "x"), task("Write report", list: "x")])
+        XCTAssertEqual(kw.first?.0, "Errands")
+    }
+
+    func testChecklistStarterAndTitle() {
+        XCTAssertEqual(ChecklistAI.title(from: "I need to clean out my shed."), "Clean out my shed")
+        let shed = ChecklistAI.starter(for: "I need to clean out my shed")
+        XCTAssertGreaterThanOrEqual(shed.items.count, 6)
+        XCTAssertTrue(shed.items.contains { $0.lowercased().contains("donate") })
+        XCTAssertGreaterThanOrEqual(ChecklistAI.starter(for: "something unusual").items.count, 3)
+    }
+
+    func testImportLinkRoundTripAndRefusals() {
+        let d = ChecklistDraft(title: "Clean out the shed", items: ["Get bins", "Sort", "Sweep"])
+        let url = KeelImport.link(d, kind: .theme, days: [7])
+        XCTAssertEqual(url.scheme, "com.keel.app"); XCTAssertEqual(url.host, "add")
+        let p = KeelImport.parse(url)
+        XCTAssertEqual(p?.t, "Clean out the shed"); XCTAssertEqual(p?.i.count, 3); XCTAssertEqual(p?.k, .theme); XCTAssertEqual(p?.d, [7])
+        XCTAssertNil(KeelImport.parse(URL(string: "com.keel.app://add?c=notbase64!!")!))
+        XCTAssertNil(KeelImport.parse(URL(string: "com.keel.app://add")!))
+    }
+
+    func testChecklistPDF() {
+        let one = ChecklistPrint.pdf(title: "Shed", lines: [.init(text: "Sort"), .init(text: "Done", done: true), .init(text: "Section", heading: true)])
+        XCTAssertTrue(one.starts(with: Data("%PDF".utf8)))
+        let many = ChecklistPrint.pdf(title: "Long", lines: (1...120).map { .init(text: "Step \($0)") })
+        let pages = CGPDFDocument(CGDataProvider(data: many as CFData)!)?.numberOfPages ?? 0
+        XCTAssertGreaterThan(pages, 1)
+    }
+}

@@ -171,6 +171,17 @@ struct TasksView: View {
 
     private var chosen: [TaskItem] { tasks.filter { selectedTasks.contains($0.id) } }
 
+    /// The list on screen as a printable checklist (with real boxes).
+    private func printList() {
+        let items = filtered.filter { !$0.isDone }
+        var lines: [ChecklistPrint.Line] = []
+        for t in items {
+            lines.append(ChecklistPrint.Line(text: t.title + (t.hasDueTime ? "  ·  " + (t.dueDate?.formatted(date: .omitted, time: .shortened) ?? "") : "")))
+            for st in t.microSteps { lines.append(ChecklistPrint.Line(text: st.text, done: st.done, indent: 1)) }
+        }
+        ChecklistPrint.present(title: screenTitle, lines: lines)
+    }
+
     private var taskBulkBar: some View {
         HStack(spacing: DS.Space.l) {
             Button { chosen.forEach { TaskActions.setDone($0, true) }; finishBulk("Completed") } label: { Label("Complete", systemImage: "checkmark.circle") }
@@ -291,6 +302,7 @@ struct TasksView: View {
                         Button(selecting ? "Done Selecting" : "Select Tasks", systemImage: "checkmark.circle") {
                             withAnimation { selecting.toggle(); selectedTasks = [] }
                         }
+                        Button("Print this list", systemImage: "printer") { printList() }
                         NavigationLink { LazyView(TasksCustomizeView()) } label: { Label("Customize Tasks…", systemImage: "slider.horizontal.3") }
                         NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
                         Button(boardMode ? "Show as list" : "Show as board", systemImage: boardMode ? "list.bullet" : "rectangle.split.3x1") {
@@ -1033,6 +1045,11 @@ struct TaskDetailView: View {
                 Button { Task { await breakDown() } } label: {
                     Label(breaking ? "Thinking…" : "Break into tiny steps with AI", systemImage: "sparkles")
                 }.disabled(breaking)
+                if !task.microSteps.isEmpty {
+                    Button("Print as a checklist", systemImage: "printer") {
+                        ChecklistPrint.present(title: task.title, lines: task.microSteps.map { ChecklistPrint.Line(text: $0.text, done: $0.done) })
+                    }
+                }
             } header: { Text("Subtasks") } footer: { Text("Stuck? The first step is always small enough to start right now.") }
 
             if task.isDone || task.completionCount > 0 {

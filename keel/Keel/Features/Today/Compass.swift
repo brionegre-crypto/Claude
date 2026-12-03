@@ -545,6 +545,7 @@ enum HubCatalog {
         HubGroup(id: "ahead", title: "Think ahead", subtitle: "Shape the weeks to come", icon: "binoculars.fill", color: .purple, tools: [
             t("flyer", "Scan a flyer", "doc.viewfinder", "flyer bulletin school schedule invitation photo events import calendar camera") { FlyerScanView() },
             t("calendarAI", "Change my calendar", "sparkles", "ai move delete reschedule cancel rename add event calendar say it") { CalendarAIView() },
+            t("checklist", "Make a checklist", "checklist", "checklist ai captain steps clean out shed garage job break down plan print") { ChecklistMakerView() },
             t("routineBuilder", "Tasks into routines", "arrow.triangle.2.circlepath", "routine chores repeat tasks clean up calendar morning evening weekly reset") { RoutineBuilderView() },
             t("weekPlan", "Plan the week", "calendar.day.timeline.left", "week schedule") { PlanMyWeekView(embedded: true) },
             t("goals", "Goals", "target", "goal ambitions areas") { GoalsView() },

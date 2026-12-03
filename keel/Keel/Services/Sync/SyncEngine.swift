@@ -287,6 +287,7 @@ final class SyncEngine {
                 scheduleNextRefresh()
                 await SyncEngine.shared.syncAll()
                 if let ctx = SyncEngine.shared.container?.mainContext { await MedSafety.checkMissed(ctx: ctx) }   // tell someone about a missed dose
+                await WaterHealth.refresh(); Drinks.scheduleWaterNudge()      // water from other apps: re-plan today's reminders
                 task.setTaskCompleted(success: SyncEngine.shared.lastError == nil)
             }
         }

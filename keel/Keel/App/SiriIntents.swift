@@ -6,7 +6,7 @@ import EventKit
 
 // MARK: - Task entity (lets Siri refer to your tasks by name: "Complete Gym in Keel")
 
-struct TaskEntity: AppEntity {
+struct TaskEntity: IndexedEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Task"
     static let defaultQuery = TaskEntityQuery()
     let id: UUID

@@ -224,11 +224,14 @@ private struct ChartHome: View {
     @State private var showEvents = false
     @State private var showAll = false
     @State private var planning = false
+    @State private var grouping = false
 
     var body: some View {
-        let points = day.waypoints
+        // Tasks that belong together show as one job ("Bathroom day · 5 steps"), so the list stays short.
+        let points = DayJobs.group(day.waypoints.compactMap(\.task))
         let limit = count > 0 ? count : Int.max
         let shown = showAll ? points : Array(points.prefix(limit))
+        let times = Dictionary(day.waypoints.compactMap { e in e.task.map { ($0.id, e.time) } }, uniquingKeysWith: { a, _ in a })
         VStack(alignment: .leading, spacing: 6) {
             if showDate {
                 Text(day.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased() + " · " + day.time(day.now) + " · DAY \(day.dayOfYear)")
@@ -251,11 +254,21 @@ private struct ChartHome: View {
             HStack {
                 ThemedSectionHeader(title: "Waypoints · \(points.count) left · \(day.doneToday) done")
                 Spacer()
+                // Many loose tasks: the Captain groups them into a few jobs.
+                if points.filter({ if case .single = $0 { return true }; return false }).count > 6 {
+                    Button { Task { grouping = true; _ = await DayJobs.captainGroup(day.waypoints.compactMap(\.task), ctx: ctx); grouping = false } } label: {
+                        Label(grouping ? "Grouping…" : "Group my day", systemImage: "steeringwheel").font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered).tint(Nautical.chartRed).disabled(grouping)
+                }
             }
             .padding(.top, 10)
             VStack(spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
-                    if let t = e.task { WaypointRow(number: i + 1, isNext: i == 0, task: t, time: e.time) }
+                ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
+                    switch item {
+                    case .single(let t): WaypointRow(number: i + 1, isNext: i == 0, task: t, time: times[t.id] ?? nil)
+                    case .job(let name, let ts): JobWaypointRow(number: i + 1, isNext: i == 0, name: name, tasks: ts)
+                    }
                 }
                 if points.count > limit {
                     Button { withAnimation(DS.spring) { showAll.toggle() } } label: {
@@ -387,7 +400,7 @@ private struct HomeEventsSheet: View {
     }
 }
 
-private struct DashLine: Shape {
+struct DashLine: Shape {
     func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: 0, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) } }
 }
 

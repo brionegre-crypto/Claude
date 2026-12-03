@@ -147,6 +147,7 @@ final class AppRouter {
     var showCapture = false
     var openTaskId: UUID?
     var openNoteId: UUID?
+    var pendingImport: KeelImport?    // an "Add to Keel" link was opened
     var selectionMode = false         // selecting tasks or emails: the tab bar steps aside for the selection's actions
     var chromeHidden = false          // a page is hiding its bars while you read; the + button steps aside too
     var showSearch = false
@@ -193,6 +194,9 @@ final class AppRouter {
             guard HubCatalog.tool(id) != nil else { return false }
             openTool = ToolRoute(id: id)
         case "groceries": openTool = ToolRoute(id: "mealplan")
+        case "add":            // an "Add to Keel" link: a checklist, task, routine or theme day (asks first)
+            guard let item = KeelImport.parse(url) else { return false }
+            pendingImport = item
         case "focuswith":       // someone invited you to focus alongside them
             guard FocusTogether.accept(url) else { return false }
             openTool = ToolRoute(id: "focusRoom")

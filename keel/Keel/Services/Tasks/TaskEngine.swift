@@ -157,7 +157,7 @@ enum TaskAlerts {
         let med = UNNotificationCategory(identifier: MedEngine.category,
                                          actions: [UNNotificationAction(identifier: MedEngine.takenAction, title: "Taken ✓", options: [])],
                                          intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([task, habit, promise, med, MeetingAutopilot.categoryDefinition, MailNotify.categoryDefinition])
+        UNUserNotificationCenter.current().setNotificationCategories([task, habit, promise, med, MeetingAutopilot.categoryDefinition, MailNotify.categoryDefinition, Drinks.waterCategoryDefinition])
     }
 
     static func schedule(_ t: TaskItem) {
@@ -300,6 +300,13 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
         if let emailId = info["emailId"] as? String, action != UNNotificationDefaultActionIdentifier {
             let text = (response as? UNTextInputNotificationResponse)?.userText
             if await MailNotify.handle(action: action, emailId: emailId, replyText: text) { return }
+        }
+        if info["water"] as? Bool == true {
+            await MainActor.run {
+                if action == Drinks.waterLogAction { Drinks.addWater(ml: Drinks.waterSizes.first?.ml ?? 250) }   // re-plans the rest of the day
+                else { AppRouter.shared.openTool = ToolRoute(id: "drinks") }
+            }
+            return
         }
         if let link = info["deeplink"] as? String, let url = URL(string: link) {
             await MainActor.run { _ = AppRouter.shared.handle(url) }

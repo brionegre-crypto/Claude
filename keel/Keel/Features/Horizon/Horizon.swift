@@ -223,6 +223,7 @@ struct VoyageStop: Identifiable {
     var task: TaskItem?
     var gapEnd: Date?
     var routineId: UUID?
+    var jobTasks: [TaskItem]? = nil         // a job: tasks that belong together, shown as one stop
 }
 
 /// Your day as a route: now at the bow, meetings as ports, timed tasks as waypoints, free time as open water, bedtime as the anchor.
@@ -245,7 +246,7 @@ struct VoyageView: View {
                                   title: listed ? (e.title ?? "Event") : "Busy", detail: "\(e.startDate.formatted(date: .omitted, time: .shortened))–\(e.endDate.formatted(date: .omitted, time: .shortened))", gapEnd: e.endDate))
         }
         // Each timed routine is one stop ("Morning routine · 2 of 6 done"), and no routine's steps also show as tasks.
-        let all = RoutineProgress.shared.routines
+        let all = RoutineProgress.shared.todays
         let stepTitles = Set(all.flatMap { r in r.steps.map { NoteText.fold($0.title) } })
         for r in all where r.startMinute != nil {
             let m = r.startMinute ?? 0
@@ -258,11 +259,22 @@ struct VoyageView: View {
             let pastDue = end <= now
             let at = pastDue && !finished ? now.addingTimeInterval(-60) : start
             let busyUntil = finished ? at : pastDue ? now.addingTimeInterval(Double(RoutineProgress.shared.minutesLeft(r) * 60)) : end
-            out.append(VoyageStop(id: "r" + r.id.uuidString, kind: .waypoint, time: at, title: "\(r.name) routine", gapEnd: busyUntil, routineId: r.id))
+            out.append(VoyageStop(id: "r" + r.id.uuidString, kind: .waypoint, time: at, title: r.isTheme ? r.name : "\(r.name) routine", gapEnd: busyUntil, routineId: r.id))
         }
-        for t in live where t.hasDueTime && t.id != next?.id && !stepTitles.contains(NoteText.fold(t.title)) {
-            if let d = t.dueDate, cal.isDateInToday(d), d >= now.addingTimeInterval(-3600), d < anchor {
-                out.append(VoyageStop(id: "t" + t.id.uuidString, kind: .waypoint, time: d, title: t.title, task: t))
+        let timed = live.filter { t in
+            guard t.hasDueTime, t.id != next?.id, !stepTitles.contains(NoteText.fold(t.title)), let d = t.dueDate else { return false }
+            return cal.isDateInToday(d) && d >= now.addingTimeInterval(-3600) && d < anchor
+        }.sorted { ($0.dueDate ?? now) < ($1.dueDate ?? now) }
+        // Tasks that belong together ride as one stop ("Get ready for work · 4 steps").
+        for item in DayJobs.group(timed) {
+            switch item {
+            case .single(let t):
+                out.append(VoyageStop(id: "t" + t.id.uuidString, kind: .waypoint, time: t.dueDate ?? now, title: t.title, task: t))
+            case .job(let name, let ts):
+                let start = ts.compactMap(\.dueDate).min() ?? now
+                let mins = ts.reduce(0) { $0 + ADHDCoach.minutes($1) }
+                out.append(VoyageStop(id: "j" + name, kind: .waypoint, time: start, title: name, detail: "\(ts.count) steps · ~\(mins) min",
+                                      gapEnd: start.addingTimeInterval(Double(mins * 60)), jobTasks: ts))
             }
         }
         out.sort { $0.time < $1.time }
@@ -325,7 +337,7 @@ struct VoyageView: View {
 
     /// Routines without a set time ride along just below the bow: one line each, ticked off whenever you do them.
     @ViewBuilder private var untimedRoutines: some View {
-        let list = RoutineProgress.shared.routines.filter { $0.startMinute == nil && !$0.steps.isEmpty }
+        let list = RoutineProgress.shared.todays.filter { $0.startMinute == nil && !$0.steps.isEmpty }
         if !list.isEmpty {
             ForEach(list) { r in
                 HStack(alignment: .top, spacing: 12) {
@@ -403,6 +415,23 @@ struct VoyageView: View {
                 default:
                     if let rid = s.routineId, let r = RoutineProgress.shared.routines.first(where: { $0.id == rid }) {
                         RoutineStopRow(routine: r)
+                    } else if let ts = s.jobTasks {
+                        DisclosureGroup {
+                            ForEach(ts.filter { !$0.isDeleted }) { t in
+                                HStack {
+                                    Button { withAnimation(DS.spring) { _ = TaskActions.setDone(t, true) }; try? ctx.save() } label: { Image(systemName: "circle").foregroundStyle(DS.Palette.inkSoft) }
+                                        .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) done")
+                                    Text(t.title).font(DS.Font.body).lineLimit(2)
+                                    Spacer()
+                                }
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(s.title).font(DS.Font.body.weight(.medium))
+                                Text("\(s.time.formatted(date: .omitted, time: .shortened)) · \(s.detail)").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                            }
+                        }
+                        .tint(DS.Palette.ink)
                     } else {
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {

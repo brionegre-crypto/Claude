@@ -39,11 +39,16 @@ enum RoutineAlarms {
         }
     }
 
+    /// The next start on a day the routine runs (theme days ring only on their days).
     static func nextStart(_ r: Routine, now: Date = Date()) -> Date {
         let m = r.startMinute ?? 0
         let cal = Calendar.current
         let today = cal.date(bySettingHour: max(0, m) / 60, minute: max(0, m) % 60, second: 0, of: now) ?? now
-        return today > now ? today : (cal.date(byAdding: .day, value: 1, to: today) ?? today)
+        for offset in 0..<8 {
+            guard let d = cal.date(byAdding: .day, value: offset, to: today), d > now, r.runs(on: d) else { continue }
+            return d
+        }
+        return cal.date(byAdding: .day, value: 1, to: today) ?? today
     }
 
     static func schedule(_ r: Routine, at fire: Date) async {

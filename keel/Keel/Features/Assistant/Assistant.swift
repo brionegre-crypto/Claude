@@ -70,6 +70,26 @@ struct AddTaskTool: Tool {
     }
 }
 
+/// "I need to clean out my shed": the steps, kept as one task for today (one stop on Today) with the steps inside.
+struct MakeChecklistTool: Tool {
+    let name = "makeChecklist"
+    let description = "When the user describes a job with several parts (clean out the shed, get the kids ready, pack for a trip), write the checklist and save it as one task for today with the steps inside. Use instead of adding many separate tasks."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "A short title for the job, like 'Clean out the shed'") var title: String
+        @Guide(description: "The steps in order, short and concrete, each starting with a verb", .count(3...16)) var steps: [String]
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        await MainActor.run {
+            let d = ChecklistDraft(title: arguments.title, items: arguments.steps)
+            let t = ChecklistSave.asTask(d, due: Calendar.current.startOfDay(for: Date()), ctx: Store.ctx)
+            return "Saved “\(t.title)” for today with \(arguments.steps.count) steps: " + arguments.steps.prefix(5).joined(separator: "; ") + (arguments.steps.count > 5 ? "…" : "") + ". It can be printed from the task, or made a theme day in Theme days."
+        }
+    }
+}
+
 struct CompleteTaskTool: Tool {
     let name = "completeTask"
     let description = "Mark an existing open task as done by (part of) its title."
@@ -314,7 +334,7 @@ final class KeelAssistant {
     private func makeSession() -> LanguageModelSession {
         let now = Date().formatted(.dateTime.weekday(.wide).month().day().year().hour().minute())
         return LanguageModelSession(
-            tools: [AgendaTool(), AddTaskTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
+            tools: [AgendaTool(), AddTaskTool(), MakeChecklistTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
             instructions: """
             \(Captain.persona)
             It is \(now).

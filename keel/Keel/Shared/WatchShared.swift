@@ -176,6 +176,15 @@ struct Routine: Codable, Hashable, Identifiable {
     var alarm: Bool? = nil            // full-screen alarm when it's time to start (iPhone)
     var sourceList: String? = nil     // linked to a Reminders / Keel list: its open items are the steps (kept in step by RoutineLists)
     var skipTitles: [String]? = nil   // items of that list taken out of the routine (folded titles)
+    var days: [Int]? = nil            // weekdays it runs (1 = Sunday … 7 = Saturday); nil = every day. A theme day ("Bathroom day") is a routine on its days
+    var theme: Bool? = nil            // shown as a theme day ("Monday · Bathroom day") rather than a routine
+
+    /// Whether it runs on this day.
+    func runs(on date: Date = Date()) -> Bool {
+        guard let days, !days.isEmpty else { return true }
+        return days.contains(Calendar.current.component(.weekday, from: date))
+    }
+    var isTheme: Bool { theme == true }
 
     /// When it starts today: its start time, or worked back from "finish by".
     var startMinute: Int? { startAt ?? finishBy.map { $0 - totalMinutes } }

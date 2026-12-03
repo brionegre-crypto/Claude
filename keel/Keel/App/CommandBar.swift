@@ -111,8 +111,8 @@ struct KeelShortcuts: AppShortcutsProvider {
                     shortTitle: "Brain Dump", systemImageName: "brain.head.profile")
         AppShortcut(intent: StartNowIntent(), phrases: ["Start my next task in \(.applicationName)", "Start now in \(.applicationName)", "Get me going with \(.applicationName)"],
                     shortTitle: "Start Now", systemImageName: "timer")
-        AppShortcut(intent: WhatNowIntent(), phrases: ["What should I do now in \(.applicationName)", "Ask \(.applicationName) what's next"],
-                    shortTitle: "What Now?", systemImageName: "scope")
+        AppShortcut(intent: MakeChecklistIntent(), phrases: ["Make a checklist in \(.applicationName)", "Make a \(.applicationName) checklist", "Break down a job in \(.applicationName)"],
+                    shortTitle: "Make a Checklist", systemImageName: "checklist")
         AppShortcut(intent: StartFocusIntent(), phrases: ["Start focus in \(.applicationName)", "Shut down distractions with \(.applicationName)"],
                     shortTitle: "Focus", systemImageName: "moon.zzz")
         AppShortcut(intent: AddGroceryIntent(), phrases: ["Add to groceries in \(.applicationName)", "Add to my \(.applicationName) grocery list", "\(.applicationName) groceries"],

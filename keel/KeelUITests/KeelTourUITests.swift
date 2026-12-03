@@ -503,6 +503,48 @@ final class KeelTourUITests: XCTestCase {
         if focusBar.exists { XCTAssertFalse(focusBar.isHittable, "the tab bar should step aside while selecting") }
     }
 
+    /// Build 250: jobs on Today, theme days, the checklist maker, an Add to Keel link and printing.
+    func testThemesJobsChecklists() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        // The demo's three Bedtime tasks fold into one job on Today.
+        let job = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Bedtime, 3 steps'")).firstMatch
+        scrollTo(job)
+        XCTAssertTrue(job.exists, "same-list tasks weren't grouped into one job")
+        checkpoint("j1-job-on-today")
+        job.tap()
+        checkpoint("j2-job-open")
+
+        openTool("themeDays")
+        XCTAssertTrue(app.navigationBars["Theme days"].waitForExistence(timeout: 8), "Theme days didn't open")
+        checkpoint("j3-theme-days")
+        closeSheet()
+
+        openTool("checklist")
+        XCTAssertTrue(app.navigationBars["Make a checklist"].waitForExistence(timeout: 8), "checklist maker didn't open")
+        let field = app.textFields.firstMatch
+        tap(field)
+        field.typeText("I need to clean out my shed")
+        tap(app.buttons["Make my checklist"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' steps'")).firstMatch.waitForExistence(timeout: 40), "no checklist was made")
+        checkpoint("j4-checklist")
+        scrollTo(app.buttons["A checklist page in Notes"])
+        tap(app.buttons["A checklist page in Notes"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Notes'")).firstMatch.waitForExistence(timeout: 5))
+        closeSheet()
+
+        // An Add to Keel link asks before adding.
+        let payload = #"{"v":1,"t":"Pack for the trip","i":["Passport","Chargers","Meds"],"k":"note"}"#
+        let b64 = Data(payload.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        app.open(URL(string: "com.keel.app://add?c=\(b64)")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.buttons["Open"].waitForExistence(timeout: 2) { springboard.buttons["Open"].tap() }
+        XCTAssertTrue(app.navigationBars["Add to Keel"].waitForExistence(timeout: 8), "the link didn't open the Add sheet")
+        checkpoint("j5-add-link")
+        tap(app.navigationBars["Add to Keel"].buttons["Add"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added'")).firstMatch.waitForExistence(timeout: 5))
+        tap(app.navigationBars["Add to Keel"].buttons["Done"])
+    }
+
     private func openTool(_ id: String) {
         app.open(URL(string: "com.keel.app://tool/\(id)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

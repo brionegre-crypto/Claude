@@ -25,6 +25,8 @@ final class RoutineProgress {
     }
 
     func reload() { routines = RoutineStore.all }
+    /// The routines that run today (theme days only on their days).
+    var todays: [Routine] { routines.filter { $0.runs() } }
 
     private static func stamp(_ d: Date = Date()) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: d)

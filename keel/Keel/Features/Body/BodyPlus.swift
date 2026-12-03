@@ -143,23 +143,60 @@ enum Drinks {
         scheduleWaterNudge()
     }
 
-    /// One gentle "drink some water" nudge at the next even hour (10 AM–6 PM) if you're behind your pace.
+    // MARK: Water reminders
+
+    static let waterCategory = "WATER", waterLogAction = "WATER_LOG"
+    static let nudgeEveryKey = "drinks.nudge.every", nudgeStartKey = "drinks.nudge.start", nudgeEndKey = "drinks.nudge.end"
+    static var nudgeEvery: Int { let v = UserDefaults.standard.integer(forKey: nudgeEveryKey); return v > 0 ? v : 2 }      // hours
+    static var nudgeStart: Int { let v = UserDefaults.standard.integer(forKey: nudgeStartKey); return v > 0 ? v : 9 }      // 9 AM
+    static var nudgeEnd: Int { let v = UserDefaults.standard.integer(forKey: nudgeEndKey); return v > 0 ? v : 19 }         // 7 PM
+
+    /// The whole day's water reminders, planned ahead (today's remaining ones and tomorrow's), so they come even when
+    /// Keel isn't opened. A reminder you're already on pace for is skipped, and the plan is redone whenever water is
+    /// logged here, on your Apple Watch, or by your HidrateSpark or another app through Apple Health.
+    /// (It used to plan one reminder at a time and only when Keel was open, so most never came.)
     static func scheduleWaterNudge(now: Date = Date()) {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["drinks.water"])
-        guard UserDefaults.standard.object(forKey: "drinks.nudge") as? Bool ?? true else { return }
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: now)
-        let nextHour = h % 2 == 0 ? h + 2 : h + 1
-        guard nextHour >= 10, nextHour <= 18, let at = cal.date(bySettingHour: nextHour, minute: 0, second: 0, of: now) else { return }
-        let pace = Double(goal) * Double(nextHour - 8) / 12            // spread across 8 AM–8 PM
-        guard Double(waterToday) < pace * 0.8 else { return }
-        let c = UNMutableNotificationContent()
-        c.title = "Time for some water"
-        c.body = "\(format(waterToday)) of \(format(goal)) so far today. Tap Water in Keel → Body when you've had a glass."
-        c.userInfo = ["deeplink": "com.keel.app://tool/body"]
-        center.addKeel(UNNotificationRequest(identifier: "drinks.water", content: c,
-                                         trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
+        let on = UserDefaults.standard.object(forKey: "drinks.nudge") as? Bool ?? true
+        let water = waterToday, goalToday = goal, goalTomorrow = baseGoal
+        let every = max(1, nudgeEvery), first = min(nudgeStart, 22), last = max(first, min(nudgeEnd, 23))
+        Task {
+            let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("drinks.water") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            guard on else { return }
+            let cal = Calendar.current
+            for dayOffset in 0...1 {
+                let goal = dayOffset == 0 ? goalToday : goalTomorrow
+                if dayOffset == 0 && water >= goal { continue }                       // today's goal reached: no more today
+                guard let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: now)) else { continue }
+                for h in stride(from: first, through: last, by: every) {
+                    guard let at = cal.date(bySettingHour: h, minute: 0, second: 0, of: day), at > now.addingTimeInterval(60) else { continue }
+                    // How much you'd want by then, spread evenly across the reminder hours.
+                    let share = Double(h - first + every) / Double(last - first + every)
+                    let pace = Int(Double(goal) * min(1, share))
+                    if dayOffset == 0 && water >= pace { continue }                    // already on pace for this one
+                    let c = UNMutableNotificationContent()
+                    c.title = "Time for some water"
+                    c.body = dayOffset == 0
+                        ? "\(format(water)) so far. Aim for about \(format(pace)) by \(at.formatted(date: .omitted, time: .shortened))."
+                        : "Aim for about \(format(pace)) by \(at.formatted(date: .omitted, time: .shortened)). Tap Log a glass when you've had one."
+                    c.sound = .default
+                    c.categoryIdentifier = waterCategory
+                    c.userInfo = ["water": true]
+                    c.threadIdentifier = "water"
+                    try? await center.addKeel(UNNotificationRequest(identifier: "drinks.water.\(dayOffset).\(h)", content: c,
+                        trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
+                }
+            }
+        }
+    }
+
+    /// "Log a glass" on a water reminder: logged without opening Keel (and saved to Apple Health).
+    static var waterCategoryDefinition: UNNotificationCategory {
+        let glass = waterSizes.first?.label ?? "a glass"
+        return UNNotificationCategory(identifier: waterCategory,
+                                      actions: [UNNotificationAction(identifier: waterLogAction, title: "Log \(glass.lowercased()) 💧", options: [])],
+                                      intentIdentifiers: [])
     }
 }
 

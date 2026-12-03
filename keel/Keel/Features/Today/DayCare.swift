@@ -203,12 +203,18 @@ struct DayCheckCard: View {
     @AppStorage(RestMode.untilKey) private var restUntil = 0.0
     @AppStorage("dayload.dismissed") private var dismissedDay = ""
     @State private var result: String?
+    @State private var load: DayLoad.Load?          // worked out when tasks change, not on every redraw of Today
     @State private var choosing = false
     @State private var picking = false
 
     private var todayKey: String { Calendar.current.startOfDay(for: Date()).formatted(.iso8601.year().month().day()) }
 
     var body: some View {
+        VStack(spacing: 0) { content }
+            .task(id: open.count) { load = DayLoad.load(open) }     // calendar free time is read only when tasks change
+    }
+
+    @ViewBuilder private var content: some View {
         let _ = restUntil
         if RestMode.isOn {
             restBanner
@@ -219,9 +225,10 @@ struct DayCheckCard: View {
                 Button("Undo") { DayLoad.undo(ctx: ctx); self.result = nil; dismissedDay = "" }.font(DS.Font.caption.weight(.semibold))
             }
             .padding(DS.Space.m).background { PremiumSurface() }
-        } else if dismissedDay != todayKey {
-            let load = DayLoad.load(open)
-            if load.overloaded { overload(load) }
+        } else if dismissedDay != todayKey, let load, load.overloaded {
+            overload(load)
+        } else {
+            Color.clear.frame(height: 0)
         }
     }
 

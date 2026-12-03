@@ -74,7 +74,7 @@ enum KitCatalog {
             t("practice", "Practice log", "music.note.list", "practice skill hours learning") { KitPracticeView() },
         ],
         "ahead": [
-            t("themeDays", "Theme days", "calendar.day.timeline.left", "theme days weekday batching") { KitThemeDaysView() },
+            t("themeDays", "Theme days", "calendar.day.timeline.left", "theme day bathroom day living room kitchen zone cleaning chores weekday batching routine") { ThemeDaysView() },
             t("ifThen", "If-then plans", "arrow.right.circle.fill", "if then implementation intention plan habit") { KitIfThenView() },
             t("dontDo", "Don't-do list", "hand.raised.fill", "dont do not to do list boundaries") { KitDontDoView() },
             t("decide", "Decide for me", "arrow.triangle.branch", "decide choose options coin flip") { KitDecideView() },

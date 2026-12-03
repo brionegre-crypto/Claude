@@ -1276,6 +1276,9 @@ struct NoteEditor: View {
                 Divider()
                 Button("Export as Markdown", systemImage: "doc.plaintext") { exportURL = NoteExport.markdownFile(note) }
                 Button("Export as PDF", systemImage: "doc.richtext") { exportURL = NoteExport.pdfFile(note) }
+                if note.blocks.contains(where: { $0.kind == .todo }) {
+                    Button("Print checklist", systemImage: "printer") { ChecklistPrint.present(title: note.title.isEmpty ? "Checklist" : note.title, lines: ChecklistPrint.lines(for: note)) }
+                }
                 Divider()
                 Button("Delete page", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")

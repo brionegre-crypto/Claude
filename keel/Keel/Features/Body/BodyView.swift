@@ -98,6 +98,12 @@ struct BodyView: View {
     @AppStorage(SmartWake.key) private var wakeAlarm = false
     @AppStorage(Drinks.goalKey) private var waterGoal = 2_000
     @AppStorage(Drinks.adaptiveKey) private var waterAdaptive = true
+    @AppStorage(Drinks.nudgeEveryKey) private var nudgeEvery = 2
+    @AppStorage(Drinks.nudgeStartKey) private var nudgeStart = 9
+    @AppStorage(Drinks.nudgeEndKey) private var nudgeEnd = 19
+    static func hourLabel(_ h: Int) -> String {
+        (Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date()) ?? Date()).formatted(date: .omitted, time: .shortened)
+    }
     @AppStorage("drinks.nudge") private var waterNudge = true
     @State private var extras = HealthExtras.last ?? HealthExtras()       // last numbers at once, no pop-in
     @AppStorage("body.page") private var pageRaw = BodyPage.today.rawValue
@@ -627,6 +633,15 @@ struct BodyView: View {
             Toggle("Raise it on hot days, after workouts and when I'm sick", isOn: $waterAdaptive)
             Toggle("Remind me to drink water", isOn: $waterNudge)
                 .onChange(of: waterNudge) { Drinks.scheduleWaterNudge() }
+            if waterNudge {
+                Picker("How often", selection: $nudgeEvery) { Text("Every hour").tag(1); Text("Every 2 hours").tag(2); Text("Every 3 hours").tag(3) }
+                    .onChange(of: nudgeEvery) { Drinks.scheduleWaterNudge() }
+                Picker("From", selection: $nudgeStart) { ForEach(6...12, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
+                    .onChange(of: nudgeStart) { Drinks.scheduleWaterNudge() }
+                Picker("Until", selection: $nudgeEnd) { ForEach(15...22, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
+                    .onChange(of: nudgeEnd) { Drinks.scheduleWaterNudge() }
+                Text("Reminders skip times you're already on pace for, and stop once you reach your goal. Each has a Log a glass button.").foregroundStyle(DS.Palette.inkSoft)
+            }
         }
         .font(DS.Font.caption)
     }
