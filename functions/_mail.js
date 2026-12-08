@@ -95,6 +95,9 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // Pass the request context so the email goes out after the visitor's response
 // (ctx.waitUntil); never throws, so a failed alert can't break a sign-up.
 export function notifyBrian(env, ctx, { subject, rows, replyTo }) {
+  // A test by Brian with his own address: he already gets the man's email, so no second copy.
+  const self = [BRIAN, ...String(env.ADMIN_EMAILS || "").split(",")].map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (replyTo && self.includes(String(replyTo).trim().toLowerCase())) return;
   const html = `<div style="font:16px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1d1f;max-width:520px">` +
     `<p style="margin:0 0 12px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#b8730f">Be The Man · new activity</p>` +
     `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse">` +

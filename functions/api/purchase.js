@@ -71,11 +71,11 @@ export async function onRequestPost(context) {
       const c = await upsertContact(env, { email, name, tags: ["Founding Cohort"], source: "Founding Cohort" });
       if (c) await putContact(env, await enroll(env, c, "cohort"));
     } catch (e) {}
-    // His portal account, and the email with his sign-in link.
-    try { const { created } = await ensureRecord(env, email, { role: "cohort", name }); if (created) await sendWelcome(env, email, "cohort"); } catch (e) {}
+    // His portal account. The one email he gets (below) carries his sign-in link.
+    try { await ensureRecord(env, email, { role: "cohort", name }); } catch (e) {}
   }
 
-  const emailed = await sendEmail(env, {
+  const emailed = data.o === "cohort" ? await sendWelcome(env, email.toLowerCase(), "cohort", { purchase: true }) : await sendEmail(env, {
     to: email,
     subject: offer.files.length ? `Your downloads: ${offer.name}` : `You're in: ${offer.name}`,
     html: (offer.files.length ? downloadsEmail : enrolledEmail)({

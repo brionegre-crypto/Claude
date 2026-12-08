@@ -404,7 +404,7 @@ export async function graduate(env, pd) {
 export { DAY };
 
 // First email when a portal is made for him (payment, Club, Brian). The link works for 7 days.
-export async function sendWelcome(env, email, role) {
+export async function sendWelcome(env, email, role, { purchase } = {}) {
   const t = await sign(env, { p: "plogin", e: email, x: Math.floor(now() / 1000) + 7 * 86400 });
   const url = `${SITE}/api/portal/verify?t=${t}`;
   const c = await getContact(env, email);
@@ -412,6 +412,12 @@ export async function sendWelcome(env, email, role) {
   const what = role === "club"
     ? "Your Club membership includes the Be The Man portal: your four steps, your daily scorecard, your Sunday review and private messages with me."
     : "Your Founding Cohort seat includes the Be The Man portal. It's where you'll work the four steps, tap your commitments each day, do your Sunday review and message me privately.";
+  if (purchase) {
+    // The one email a Founding Cohort buyer gets: his seat, the first session, and his portal.
+    const d = new Date(COHORT_DATES[0] + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+    return sendEmail(env, { to: email, subject: "You're in: The Founding Cohort",
+      html: emailHtml(bodyHtml(`${first}, you're in. Your seat in the Founding Cohort is held.\n\n**First session:** ${d}, 7 PM Central, on Google Meet. Six Thursdays in a row. I'll email you the Meet link the day before.\n\n**Your portal is ready now.** It's where you work the four steps, tap your commitments each day, do your Sunday review and message me privately. Step 1, The Calling, is open, so you can start before the first call.\n\n[[Open my portal|${url}]]\n\nThis button signs you in for the next 7 days. After that, sign in any time at ${SITE}/portal with your email. No password.\n\nPrefer paper? Every worksheet prints, and you can report your number or upload a photo of your paper Ledger.\n\nQuestions? Just reply.\n\nBrian`, c || {}), null) });
+  }
   return sendEmail(env, { to: email, subject: "Your Be The Man portal is ready",
     html: emailHtml(bodyHtml(`${first}, ${what}\n\nStep 1, The Calling, is open now.\n\n[[Open my portal|${url}]]\n\nThis button signs you in for the next 7 days. After that, sign in any time at ${SITE}/portal with your email. No password.\n\nOn your phone? Once you're in, add it to your home screen so it opens like an app.\n\nPrefer paper? Every worksheet prints, and you can report your number or upload a photo of your paper Ledger.\n\nBrian`, c || {}), null) });
 }
