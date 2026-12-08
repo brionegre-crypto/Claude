@@ -2,14 +2,14 @@
  "_note": "Edit here to change the cohort date, price and sessions site-wide. Do not hard-code them in pages.",
  "cohort": {
   "name": "The Founding Cohort",
-  "start": "2026-12-10",
+  "start": "2027-01-21",
   "sessions": [
-   "2026-12-10",
-   "2026-12-17",
-   "2027-01-07",
-   "2027-01-14",
    "2027-01-21",
-   "2027-01-28"
+   "2027-01-28",
+   "2027-02-04",
+   "2027-02-11",
+   "2027-02-18",
+   "2027-02-25"
   ],
   "time": "Thursdays, 7 to 8 PM Central",
   "seats": 10,

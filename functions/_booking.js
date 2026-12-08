@@ -16,14 +16,14 @@ const MIN_NOTICE_MS = 12 * 3600 * 1000;
 export const OFF_DAYS = ["2026-12-24", "2026-12-31"]; // Christmas Eve and New Year's Eve
 
 // Founding Cohort session dates (keep in step with web/site-config.json and the calendar).
-export const COHORT_DATES = ["2026-12-10", "2026-12-17", "2027-01-07", "2027-01-14", "2027-01-21", "2027-01-28"];
+export const COHORT_DATES = ["2027-01-21", "2027-01-28", "2027-02-04", "2027-02-11", "2027-02-18", "2027-02-25"]; // moved from Dec 10 on Dec 8, 2026
 
 // Brian's standing commitments (from his calendar), as [from, to) in Central time.
 function busy(date, dow, dayOfMonth) {
   const out = [];
-  // Founding Cohort: Thursdays 7 to 8 PM (no class Dec 24 or 31).
+  // Founding Cohort: Thursdays 7 to 8 PM, Jan 21 to Feb 25, 2027.
   if (COHORT_DATES.includes(date)) out.push(["19:00", "20:00"]);
-  // Club live call: second Tuesday of the month, 7 to 8 PM, from February 2027 (after the first cohort).
+  // Club live call: second Tuesday of the month, 7 to 8 PM, from February 2027.
   if (dow === 2 && dayOfMonth >= 8 && dayOfMonth <= 14 && date >= "2027-02-01") out.push(["19:00", "20:00"]);
   return out;
 }

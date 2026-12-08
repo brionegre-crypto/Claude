@@ -109,26 +109,26 @@ Brian`,
     kind: "dated",
     emails: [
       {
-        at: "2026-12-09T10:00:00-06:00",
+        at: "2027-01-20T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 1, The Calling",
         body: `{{first_name}}, the Founding Cohort starts tomorrow, Thursday, at 7 PM Central on Google Meet.
 
 [[Join the call|${MEET}]]
 
-Week 1 is The Calling. Bring your Step 1 worksheet, finished or not. If you haven't started it, do the first move tonight: list your roles.
+Week 1 is The Calling. Bring your Step 1 sentence, finished or not. If you haven't started, do the first move tonight in your portal: list your roles.
 
-[Open the worksheet](${SITE}/step-1/worksheet/)
+[Open my portal](${SITE}/portal/#step-1)
 
 Join two minutes early from a quiet room. See you there.
 
 Brian`,
       },
       {
-        at: "2026-12-10T17:00:00-06:00",
+        at: "2027-01-21T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 1). Join here: ${MEET}",
       },
       {
-        at: "2026-12-16T10:00:00-06:00",
+        at: "2027-01-27T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 2, The Commitments",
         body: `{{first_name}}, Week 2 is tomorrow, Thursday, at 7 PM Central.
 
@@ -136,31 +136,29 @@ Brian`,
 
 We cut your list to three commitments you can check. Bring your sentence and every commitment you are carrying right now, even the ones you have been avoiding.
 
-After tomorrow we break for Christmas and New Year's. No call December 24 or 31. Week 3 is Thursday, January 7.
-
 Brian`,
       },
       {
-        at: "2026-12-17T17:00:00-06:00",
+        at: "2027-01-28T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 2). Join here: ${MEET}",
       },
       {
-        at: "2027-01-06T10:00:00-06:00",
+        at: "2027-02-03T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 3, The Floor",
-        body: `{{first_name}}, we are back tomorrow, Thursday, at 7 PM Central.
+        body: `{{first_name}}, Week 3 is tomorrow, Thursday, at 7 PM Central.
 
 [[Join the call|${MEET}]]
 
-Week 3 is The Floor, part one: a day, a time, a place and a trigger for each commitment. Bring your three commitments and one honest line on how the holidays went. No shame. It is information.
+Week 3 is The Floor, part one: a day, a time, a place and a trigger for each commitment. Bring your three commitments and one honest line on how this week went. No shame. It is information.
 
 Brian`,
       },
       {
-        at: "2027-01-07T17:00:00-06:00",
+        at: "2027-02-04T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 3). Join here: ${MEET}",
       },
       {
-        at: "2027-01-13T10:00:00-06:00",
+        at: "2027-02-10T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 4, the bad-day version",
         body: `{{first_name}}, Week 4 is tomorrow, Thursday, at 7 PM Central.
 
@@ -171,28 +169,28 @@ The Floor, part two: the two-minute version of every commitment, so one bad Wedn
 Brian`,
       },
       {
-        at: "2027-01-14T17:00:00-06:00",
+        at: "2027-02-11T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 4). Join here: ${MEET}",
       },
       {
-        at: "2027-01-20T10:00:00-06:00",
+        at: "2027-02-17T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 5, The Ledger",
         body: `{{first_name}}, Week 5 is tomorrow, Thursday, at 7 PM Central.
 
 [[Join the call|${MEET}]]
 
-The Ledger: score, report, take grace, reset. Print the scorecard and fill in this week before the call.
+The Ledger: score, report, take grace, reset. Mark this week in your portal before the call, or print the scorecard if you keep it on paper.
 
 [Print the Ledger](${SITE}/downloads/the-ledger-weekly-scorecard.pdf)
 
 Brian`,
       },
       {
-        at: "2027-01-21T17:00:00-06:00",
+        at: "2027-02-18T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 5). Join here: ${MEET}",
       },
       {
-        at: "2027-01-27T10:00:00-06:00",
+        at: "2027-02-24T10:00:00-06:00",
         subject: "Tomorrow, 7 PM Central: Week 6, the reset",
         body: `{{first_name}}, our last session is tomorrow, Thursday, at 7 PM Central.
 
@@ -203,7 +201,7 @@ Bring every Ledger you have kept. We read the numbers together, decide what stay
 Brian`,
       },
       {
-        at: "2027-01-28T17:00:00-06:00",
+        at: "2027-02-25T17:00:00-06:00",
         text: "Founding Cohort tonight, 7 PM Central (Week 6). Join here: ${MEET}",
       },
     ],

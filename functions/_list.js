@@ -544,6 +544,8 @@ export async function runContact(env, c, budget = Infinity) {
     if (st.done || !st.next || st.next > now() || sent >= budget) continue;
     const def = await getSequence(env, id);
     if (!def) { st.done = true; continue; }
+    // Dated series whose dates moved after he joined: wait for the step's own date.
+    if (def.kind === "dated" && def.emails[st.step]) { const due = dueAt(def, st, st.step); if (due > now() + 60000) { st.next = due; continue; } }
     const email = def.emails[st.step];
     if (email && email.text && !st.texted) {
       // A text in a series step goes to men who opted in to texts (sending hours apply).
