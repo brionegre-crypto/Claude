@@ -25,15 +25,17 @@ const DEFAULT_ROUTE = { model: "claude-opus-5-5", effort: "medium" as const, max
 
 type AIRequest = { task: string; system: string; user: string; schema: Record<string, unknown> };
 
-export async function handleAI(req: Request, env: Env): Promise<Response> {
+export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<Response> {
   const body = (await req.json()) as AIRequest;
   if (!body || typeof body.task !== "string" || typeof body.user !== "string") return json({ error: "bad request" }, 400);
   const route = ROUTES[body.task] ?? DEFAULT_ROUTE;
 
   // Daily quota so a sync bug can never run up your bill.
-  const key = `quota:${new Date().toISOString().slice(0, 10)}`;
+  // Each member has their own allowance; the owner's is DAILY_AI_LIMIT.
+  const key = uid === "owner" ? `quota:${new Date().toISOString().slice(0, 10)}` : `u:${uid}:quota:${new Date().toISOString().slice(0, 10)}`;
+  const limit = uid === "owner" ? Number(env.DAILY_AI_LIMIT) : Number(env.MEMBER_AI_LIMIT ?? 100);
   const used = Number((await env.KEEL.get(key)) ?? 0);
-  if (used >= Number(env.DAILY_AI_LIMIT)) return json({ error: "daily AI limit reached" }, 429);
+  if (used >= limit) return json({ error: "daily AI limit reached" }, 429);
   await env.KEEL.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });

@@ -506,16 +506,10 @@ struct QuickOpenView: View {
 
 struct UnlinkedMentions: View {
     let note: Note
-    let notes: [Note]
+    let hits: [Note]                      // found in the background by NoteLinksSection
 
     var body: some View {
         let title = note.title.trimmingCharacters(in: .whitespaces)
-        let texts = LinkIndex.texts(notes)
-        let lowTitle = title.lowercased(), url = RichText.pageURL(note.id)
-        let hits: [Note] = title.count < 3 ? [] : notes.filter { other in
-            guard other.id != note.id, !other.isLocked, !other.isTemplate, let low = texts.lower[other.id], low.contains(lowTitle) else { return false }
-            return !low.contains("[[\(lowTitle)]]") && !(texts.raw[other.id] ?? "").contains(url)
-        }
         if !hits.isEmpty {
             Text("MENTIONED IN").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).padding(.top, DS.Space.s)
             ForEach(hits.prefix(10)) { other in

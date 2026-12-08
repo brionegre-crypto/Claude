@@ -4,7 +4,9 @@ import { json } from "./ai";
 /**
  * Sign in with Apple. The app sends Apple's identity token; we check Apple's signature and claims,
  * then give the device its own access key (stored in KV) so Claude works without typing a code.
- * Only the owner gets one: the first Apple Account to sign in claims the server (or set OWNER_APPLE_SUB).
+ * The first Apple Account to sign in owns the server (or set OWNER_APPLE_SUB). Anyone else signing in from the Keel
+ * app (Apple only issues these tokens to people who have Keel installed: your TestFlight testers) becomes a member,
+ * with their own private storage and AI allowance. Set MEMBERS_CLOSED=1 to go back to owner-only.
  */
 const APPLE_ISSUER = "https://appleid.apple.com";
 const BUNDLE_IDS = ["com.briangreenejr.keel"];
@@ -50,12 +52,29 @@ export async function handleAppleAuth(req: Request, env: Env): Promise<Response>
     owner = who.sub;
     claimed = true;
   }
-  if (who.sub !== owner) return json({ error: "not the owner" }, 403);
+  const member = who.sub !== owner;
+  if (member && env.MEMBERS_CLOSED === "1") return json({ error: "not the owner" }, 403);
+  if (member) await env.KEEL.put(`member:${who.sub}`, JSON.stringify({ email: who.email ?? "", device: (body.device ?? "").slice(0, 60), since: Date.now() }));
 
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = "ks_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   await env.KEEL.put(`session:${token}`, JSON.stringify({ sub: who.sub, device: (body.device ?? "").slice(0, 60), at: Date.now() }));
-  return json({ token, claimed });
+  return json({ token, claimed, member });
+}
+
+/** Who a device key belongs to: the owner, or a member (by their Apple account id). */
+export async function sessionUser(bearer: string | undefined, env: Env): Promise<{ sub: string; owner: boolean } | null> {
+  if (!bearer || !bearer.startsWith("ks_")) return null;
+  const raw = await env.KEEL.get(`session:${bearer}`);
+  if (!raw) return null;
+  const sub = (JSON.parse(raw) as { sub: string }).sub;
+  const owner = env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"));
+  return { sub, owner: sub === owner };
+}
+
+/** A storage key in this person's own space. The owner keeps the original keys (nothing moves for them). */
+export function ns(uid: string, key: string): string {
+  return uid === "owner" ? key : `u:${uid}:${key}`;
 }
 
 /** True when the bearer is a device key handed out by Sign in with Apple. */
@@ -80,6 +99,20 @@ export async function handleDeleteAccount(bearer: string | undefined, env: Env):
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
+  // A member's account: only their own space goes (never the owner's).
+  const owner = env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"));
+  if (sub !== owner) {
+    await env.KEEL.delete(`member:${sub}`);
+    const bid = await env.KEEL.get(`u:${sub}:booking:id`);
+    if (bid) { await env.KEEL.delete(`book:${bid}`); await env.KEEL.delete(`book:${bid}:requests`); }
+    let c: string | undefined;
+    do {
+      const pg = await env.KEEL.list({ prefix: `u:${sub}:`, cursor: c });
+      for (const k of pg.keys) await env.KEEL.delete(k.name);
+      c = pg.list_complete ? undefined : pg.cursor;
+    } while (c);
+    return json({ deleted: true });
+  }
   // Everything else this server holds for you: the Claude connector's copy of your day, queued actions,
   // push addresses, your booking page and pending bookings, Claude connector sign-ins, and crash reports.
   for (const k of ["snapshot", "actions", "push:devices", "push:last", "push:jwt", "booking:requests"]) await env.KEEL.delete(k);

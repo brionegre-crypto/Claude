@@ -66,7 +66,9 @@ final class KeelAccount {
                 KeelServer.save(address: base.absoluteString, accessCode: token)
                 serverMessage = (json?["claimed"] as? Bool == true)
                     ? "You're the owner of this Keel server. Claude now works on every device you sign in on."
-                    : "Connected to your Keel server. Claude works on this device."
+                    : (json?["member"] as? Bool == true)
+                        ? "Connected to Keel's server with your own private space. The Captain's Claude help works on this device."
+                        : "Connected to your Keel server. Claude works on this device."
             } else if code == 403 {
                 serverMessage = "Signed in. Claude on this Keel server belongs to its owner; you can add your own AI key in AI & Privacy."
             } else {

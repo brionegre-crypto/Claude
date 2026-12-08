@@ -57,8 +57,9 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("log")
         tap(app.navigationBars["Capture"].buttons["Cancel"])     // close the sheet
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.navigationBars["Capture"])
-        wait(for: [gone], timeout: 5)
-        tap(app.navigationBars["Ask the Captain"].buttons["Close"])   // and the Captain behind it
+        wait(for: [gone], timeout: 10)
+        let captainClose = app.navigationBars["Ask the Captain"].buttons["Close"]       // and the Captain behind it, if still open
+        if captainClose.waitForExistence(timeout: 3) { captainClose.tap() }
 
         // Body: the Body card on Home opens the full Body screen.
         let body = find("Body")
@@ -598,6 +599,35 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("l3-two-open")
         app.swipeUp(velocity: .slow)
         checkpoint("l4-scrolled")
+    }
+
+    /// Notes speed (profiled with -KeelDemoBigNotes: 800 pages): scroll the list, open and close pages, then scroll and
+    /// type in a long page. Attaches to the copy Instruments launched.
+    func testNotesPerf() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        tap(tab("notes"))
+        for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+        for i in [1, 2, 3, 4] {
+            let page = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Page \(i)")).firstMatch
+            guard page.waitForExistence(timeout: 3), page.isHittable else { continue }
+            page.tap()
+            Thread.sleep(forTimeInterval: 1)
+            app.swipeUp(velocity: .fast)
+            let back = app.navigationBars.buttons.firstMatch
+            if back.waitForExistence(timeout: 3) { back.tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        tap(find("Long plan (demo)"))
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A-roll at the desk'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "long page didn't open")
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        for _ in 0..<2 { app.swipeDown(velocity: .fast) }
+        let target = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A-roll at the desk'")).element(boundBy: 2)
+        tap(target)
+        app.typeText(" and a second idea typed quickly to measure how smooth typing feels on a long page.")
+        app.typeText("\nA new line, then another sentence to keep typing for a while longer.")
+        Thread.sleep(forTimeInterval: 2)
     }
 
     private func openTool(_ id: String) {

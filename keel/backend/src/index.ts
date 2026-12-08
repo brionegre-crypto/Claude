@@ -1,7 +1,7 @@
 import { handleAI, json } from "./ai";
 import { handleMCP } from "./mcp";
 import { handleNotion, infoPage, privacyPage, termsPage } from "./notion";
-import { handleAppleAuth, handleDeleteAccount, isSession } from "./auth";
+import { handleAppleAuth, handleDeleteAccount, ns, sessionUser } from "./auth";
 import { handleShare } from "./share";
 import { handleTeam } from "./team";
 import { handleBooking } from "./booking";
@@ -19,6 +19,8 @@ export interface Env {
   NOTION_CLIENT_ID: string;      // public integration (Sign in with Notion)
   NOTION_CLIENT_SECRET: string;
   OWNER_APPLE_SUB?: string;      // optional: pin the owner's Apple account (otherwise the first sign-in claims it)
+  MEMBERS_CLOSED?: string;       // "1": only the owner can sign in (otherwise every Keel tester can, each in their own space)
+  MEMBER_AI_LIMIT?: string;      // daily AI requests per member (default 100)
   APNS_KEY?: string;             // instant mail alerts (see push.ts)
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
@@ -47,7 +49,11 @@ export default {
     const url = new URL(req.url);
     const bearer = req.headers.get("authorization")?.replace(/^Bearer /, "");
     // Never match when a secret is unset (undefined === undefined would otherwise let anyone in).
-    const device = (!!env.KEEL_DEVICE_TOKEN && bearer === env.KEEL_DEVICE_TOKEN) || (await isSession(bearer, env));
+    const ownerCode = !!env.KEEL_DEVICE_TOKEN && bearer === env.KEEL_DEVICE_TOKEN;
+    const who = ownerCode ? null : await sessionUser(bearer, env);
+    const device = ownerCode || !!who;
+    // Whose space this request uses: the owner's original keys, or a member's own ("u:<id>:…").
+    const uid = ownerCode || who?.owner ? "owner" : (who?.sub ?? "owner");
     const mcp = !!env.KEEL_MCP_TOKEN && bearer === env.KEEL_MCP_TOKEN;
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/setup")) return infoPage(req, env);
@@ -65,7 +71,7 @@ export default {
       if (r) return r;
     }
     if (/^\/(booking|b)(\/|$)/.test(url.pathname)) {
-      const r = await handleBooking(req, env, url, device);
+      const r = await handleBooking(req, env, url, device, uid);
       if (r) return r;
     }
     if (/^\/r(\/|$)/.test(url.pathname)) return handleRead(req, env, url, device);     // read statuses (opt-in)
@@ -83,17 +89,17 @@ export default {
       return device ? json({ ok: true }) : unauthorized();
     }
     if (url.pathname === "/v1/messages" && req.method === "POST") {
-      return device ? handleAI(req, env) : unauthorized();
+      return device ? handleAI(req, env, uid) : unauthorized();
     }
     if (url.pathname === "/snapshot" && req.method === "POST") {
       if (!device) return unauthorized();
-      await env.KEEL.put("snapshot", await req.text());
+      await env.KEEL.put(ns(uid, "snapshot"), await req.text());
       return json({ ok: true });
     }
     if (url.pathname === "/actions" && req.method === "GET") {
       if (!device) return unauthorized();
-      const actions = (await env.KEEL.get("actions")) ?? "[]";
-      await env.KEEL.put("actions", "[]");
+      const actions = (await env.KEEL.get(ns(uid, "actions"))) ?? "[]";
+      await env.KEEL.put(ns(uid, "actions"), "[]");
       return new Response(actions, { headers: { "content-type": "application/json" } });
     }
     // Claude connector: signed in through OAuth (oauth.ts), or with the KEEL_MCP_TOKEN directly.

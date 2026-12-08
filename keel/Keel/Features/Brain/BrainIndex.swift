@@ -142,9 +142,55 @@ enum LinkIndex {
     private static var lower: [UUID: String] = [:]
     private static var raw: [UUID: String] = [:]
 
-    /// Plain text of every page, rebuilt only when a page changes.
+    /// What every page says and points at, worked out in the background (pages, links, embeds). Opening a page used
+    /// to read every block of every page on the main thread to find its backlinks: a 0.2–0.3 s freeze per page.
+    struct Snapshot: Sendable {
+        var raw: [UUID: String] = [:]
+        var lower: [UUID: String] = [:]
+        var embeds: [UUID: Set<String>] = [:]          // page → pages it embeds as sub-pages
+        var titles: [UUID: String] = [:]
+        var skip: Set<UUID> = []                       // locked pages and templates
+    }
+    private static var snap: Snapshot?
+    private static var snapStamp = ""
+    private static var building: Task<Snapshot, Never>?
+
+    static func stampOf(_ notes: [Note]) -> String {
+        "\(notes.count)|\(notes.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })"
+    }
+
+    /// The index for this state of your pages; built once per change, off the main thread.
+    static func snapshot(for notes: [Note]) async -> Snapshot {
+        let s = stampOf(notes)
+        if s == snapStamp, let snap { return snap }
+        if let building, s == pendingStamp { return await building.value }
+        pendingStamp = s
+        let container = KeelStore.container
+        let task = Task.detached(priority: .userInitiated) { () -> Snapshot in
+            let ctx = ModelContext(container)
+            var out = Snapshot()
+            for n in (try? ctx.fetch(FetchDescriptor<Note>())) ?? [] {
+                if n.isLocked || n.isTemplate { out.skip.insert(n.id); continue }
+                let text = n.plainText
+                out.raw[n.id] = text
+                out.lower[n.id] = text.lowercased()
+                out.titles[n.id] = n.title
+                let refs = n.blocks.compactMap { $0.kind == .page ? $0.refId : nil }
+                if !refs.isEmpty { out.embeds[n.id] = Set(refs) }
+            }
+            return out
+        }
+        building = task
+        let built = await task.value
+        snap = built; snapStamp = s; building = nil
+        raw = built.raw; lower = built.lower; stamp = s           // the quick path below stays in step
+        return built
+    }
+    private static var pendingStamp = ""
+
+    /// Plain text of every page, rebuilt only when a page changes (main thread; the brain map uses it).
     static func texts(_ notes: [Note]) -> (lower: [UUID: String], raw: [UUID: String]) {
-        let s = "\(notes.count)|\(notes.map(\.updatedAt.timeIntervalSince1970).max() ?? 0)"
+        let s = stampOf(notes)
         if s != stamp {
             stamp = s
             raw = Dictionary(notes.map { ($0.id, $0.plainText) }, uniquingKeysWith: { a, _ in a })

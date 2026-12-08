@@ -15,42 +15,68 @@ struct NoteLinksSection: View {
             .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     }
 
+    @State private var backlinks: [Note] = []
+    @State private var mentions: [Note] = []
+    @State private var outgoing: [String] = []
+
     var body: some View {
-        let outgoing = Self.linkTitles(in: note.plainText)
-        let url = RichText.pageURL(note.id)
-        let texts = LinkIndex.texts(notes)          // cached: pages are read once per change, not on every redraw
-        let wiki = "[[\(note.title.lowercased())]]"
-        let backlinks = notes.filter { other in
-            other.id != note.id && !other.isLocked &&
-            ((texts.raw[other.id] ?? "").contains(url) || (!note.title.isEmpty && (texts.lower[other.id] ?? "").contains(wiki))
-             || other.blocks.contains { $0.kind == .page && $0.refId == note.id.uuidString })
-        }
-        UnlinkedMentions(note: note, notes: notes)
-        if !outgoing.isEmpty || !backlinks.isEmpty {
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                Divider().padding(.vertical, DS.Space.s)
-                if !outgoing.isEmpty {
-                    Text("LINKS").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
-                    ForEach(outgoing, id: \.self) { title in
-                        if let target = notes.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
-                            NavigationLink { LazyView(NoteEditor(note: target)) } label: { Label(target.title, systemImage: "arrow.up.right.square") }
-                        } else {
-                            Button {
-                                ctx.insert(Note(title: title))
-                                Haptics.tap()
-                            } label: { Label("Create “\(title)”", systemImage: "plus.square.dashed") }
+        VStack(alignment: .leading, spacing: 0) {
+            if !mentions.isEmpty { UnlinkedMentions(note: note, hits: mentions) }
+            if !outgoing.isEmpty || !backlinks.isEmpty {
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    Divider().padding(.vertical, DS.Space.s)
+                    if !outgoing.isEmpty {
+                        Text("LINKS").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        ForEach(outgoing, id: \.self) { title in
+                            if let target = notes.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
+                                NavigationLink { LazyView(NoteEditor(note: target)) } label: { Label(target.title, systemImage: "arrow.up.right.square") }
+                            } else {
+                                Button {
+                                    ctx.insert(Note(title: title))
+                                    Haptics.tap()
+                                } label: { Label("Create “\(title)”", systemImage: "plus.square.dashed") }
+                            }
+                        }
+                    }
+                    if !backlinks.isEmpty {
+                        Text("LINKED FROM").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).padding(.top, DS.Space.s)
+                        ForEach(backlinks) { b in
+                            NavigationLink { LazyView(NoteEditor(note: b)) } label: { Label(b.title, systemImage: "arrow.down.left.square") }
                         }
                     }
                 }
-                if !backlinks.isEmpty {
-                    Text("LINKED FROM").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).padding(.top, DS.Space.s)
-                    ForEach(backlinks) { b in
-                        NavigationLink { LazyView(NoteEditor(note: b)) } label: { Label(b.title, systemImage: "arrow.down.left.square") }
-                    }
-                }
+                .font(DS.Font.body)
             }
-            .font(DS.Font.body)
         }
+        // Worked out after the page appears, from the background index, and again only when pages change:
+        // typing in this page no longer re-reads the whole library on every redraw.
+        .task(id: "\(note.id)|\(LinkIndex.stampOf(notes))") { await refresh() }
+    }
+
+    private func refresh() async {
+        let snap = await LinkIndex.snapshot(for: notes)
+        let url = RichText.pageURL(note.id)
+        let id = note.id
+        let title = note.title.trimmingCharacters(in: .whitespaces)
+        // Searching every page's text runs in the background too.
+        let (back, ment) = await Task.detached(priority: .userInitiated) { Self.find(id: id, title: title, url: url, in: snap) }.value
+        let byId = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        backlinks = back.compactMap { byId[$0] }.sorted { $0.updatedAt > $1.updatedAt }
+        mentions = Array(ment.compactMap { byId[$0] }.sorted { $0.updatedAt > $1.updatedAt }.prefix(10))
+        outgoing = Self.linkTitles(in: snap.raw[id] ?? note.plainText)
+    }
+
+    nonisolated static func find(id: UUID, title: String, url: String, in snap: LinkIndex.Snapshot) -> (back: [UUID], ment: [UUID]) {
+        let idString = id.uuidString
+        let lowTitle = title.lowercased(), wiki = "[[\(lowTitle)]]"
+        var back: [UUID] = [], ment: [UUID] = []
+        for (other, low) in snap.lower where other != id && !snap.skip.contains(other) {
+            let raw = snap.raw[other] ?? ""
+            let linked = raw.contains(url) || (!lowTitle.isEmpty && low.contains(wiki)) || (snap.embeds[other]?.contains(idString) ?? false)
+            if linked { back.append(other) }
+            else if title.count >= 3, low.contains(lowTitle) { ment.append(other) }
+        }
+        return (back, ment)
     }
 }
 

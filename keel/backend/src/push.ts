@@ -30,7 +30,7 @@ export async function handlePush(req: Request, env: Env, url: URL, device: boole
     const b = (await req.json()) as { token?: string; sandbox?: boolean };
     if (!b.token || !/^[a-f0-9]{32,200}$/i.test(b.token)) return json({ error: "bad token" }, 400);
     const list = ((await env.KEEL.get("push:devices", "json")) ?? []) as Device[];
-    const next = [{ token: b.token, sandbox: !!b.sandbox, at: Date.now() }, ...list.filter((d) => d.token !== b.token)].slice(0, 10);
+    const next = [{ token: b.token, sandbox: !!b.sandbox, at: Date.now() }, ...list.filter((d) => d.token !== b.token)].slice(0, 40);      // every member's devices (new mail wakes them; each checks only its own mail)
     await env.KEEL.put("push:devices", JSON.stringify(next));
     return json({ ok: true, ready: apnsReady(env) });
   }

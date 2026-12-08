@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AuthenticationServices
 import UserNotifications
 
 /// First run: a few minutes that leave Keel set up for you. Every step can be skipped.
@@ -8,6 +9,8 @@ struct OnboardingFlow: View {
     @AppStorage("onboarding.done") private var done = false
     @Query private var accounts: [MailAccount]
     @State private var step = 0
+    @State private var account = KeelAccount.shared
+    @Environment(\.colorScheme) private var scheme
     @State private var showMail = false
     @State private var showMeds = false
     @State private var showHabits = false
@@ -84,7 +87,22 @@ struct OnboardingFlow: View {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 bullet("1.circle.fill", "One thing at a time", "Today shows your single best next step, not a wall of everything.")
                 bullet("sparkles", "Keel does the prep", "Replies drafted, your day balanced, inbox sorted. You approve with a tap.")
-                bullet("lock.shield.fill", "Private by design", "AI runs on your iPhone with Apple Intelligence. Keel has no servers of its own.")
+                bullet("lock.shield.fill", "Private by design", "AI runs on your iPhone with Apple Intelligence. Your notes, tasks and mail stay on your devices and in your own iCloud.")
+            }
+            // One tap: your devices stay in sync through your iCloud, and Keel's server gives you the Captain's
+            // Claude help (with your own private space and daily allowance). Optional; Skip works too.
+            if account.isSignedIn {
+                Label(account.serverMessage ?? "Signed in with Apple.", systemImage: "checkmark.circle.fill")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.calm).multilineTextAlignment(.leading)
+            } else {
+                VStack(spacing: 6) {
+                    SignInWithAppleButton(.signIn) { req in req.requestedScopes = [.fullName, .email] }
+                        onCompletion: { result in Task { await account.handle(result) } }
+                        .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
+                        .frame(height: 48)
+                    Text("Keeps your devices in sync and turns on the Captain's Claude help. You can skip and do it later in Settings → Account.")
+                        .font(.caption2).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
+                }
             }
         }
     }

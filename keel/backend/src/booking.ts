@@ -1,3 +1,4 @@
+import { ns } from "./auth";
 import type { Env } from "./index";
 import { json } from "./ai";
 
@@ -18,14 +19,15 @@ const rid = (n = 16) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const html = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 
-export async function handleBooking(req: Request, env: Env, url: URL, device: boolean): Promise<Response | null> {
+export async function handleBooking(req: Request, env: Env, url: URL, device: boolean, uid = "owner"): Promise<Response | null> {
+  const idKey = ns(uid, "booking:id");
   const p = url.pathname;
 
   if (p === "/booking" && req.method === "POST") {
     if (!device) return json({ error: "unauthorized" }, 401);
     const b = (await req.json()) as { title?: string; minutes?: number; owner?: string; note?: string; slots?: Slot[] };
-    const id = (await env.KEEL.get("booking:id")) ?? rid();
-    await env.KEEL.put("booking:id", id);
+    const id = (await env.KEEL.get(idKey)) ?? rid();
+    await env.KEEL.put(idKey, id);
     const booking: Booking = {
       title: (b.title ?? "Meet").slice(0, 100),
       minutes: Math.max(10, Math.min(240, Number(b.minutes) || 30)),
@@ -39,16 +41,20 @@ export async function handleBooking(req: Request, env: Env, url: URL, device: bo
   }
   if (p === "/booking" && req.method === "DELETE") {
     if (!device) return json({ error: "unauthorized" }, 401);
-    const id = await env.KEEL.get("booking:id");
-    if (id) await env.KEEL.delete(`book:${id}`);
-    await env.KEEL.delete("booking:id");
+    const id = await env.KEEL.get(idKey);
+    if (id) { await env.KEEL.delete(`book:${id}`); await env.KEEL.delete(`book:${id}:requests`); }
+    await env.KEEL.delete(idKey);
     return json({ ok: true });
   }
   if (p === "/booking/requests" && req.method === "GET") {
     if (!device) return json({ error: "unauthorized" }, 401);
-    const raw = (await env.KEEL.get("booking:requests")) ?? "[]";
-    await env.KEEL.put("booking:requests", "[]");
-    return new Response(raw, { headers: { "content-type": "application/json" } });
+    // Each booking page keeps its own requests (the owner's older ones may still be under the shared key).
+    const id = await env.KEEL.get(idKey);
+    const mine = id ? (JSON.parse((await env.KEEL.get(`book:${id}:requests`)) ?? "[]") as Request_[]) : [];
+    const legacy = uid === "owner" ? (JSON.parse((await env.KEEL.get("booking:requests")) ?? "[]") as Request_[]) : [];
+    if (id) await env.KEEL.put(`book:${id}:requests`, "[]");
+    if (uid === "owner") await env.KEEL.put("booking:requests", "[]");
+    return new Response(JSON.stringify([...legacy, ...mine]), { headers: { "content-type": "application/json" } });
   }
 
   const m = p.match(/^\/b\/([a-f0-9]{32})$/);
@@ -70,10 +76,11 @@ export async function handleBooking(req: Request, env: Env, url: URL, device: bo
     if (!slot || !name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return html(page("Couldn't book", `<p>That time was just taken or something was missing. <a href="/b/${m[1]}">Pick another time</a>.</p>`), 400);
     }
-    const reqs = JSON.parse((await env.KEEL.get("booking:requests")) ?? "[]") as Request_[];
+    const reqKey = `book:${m[1]}:requests`;
+    const reqs = JSON.parse((await env.KEEL.get(reqKey)) ?? "[]") as Request_[];
     if (reqs.length >= 50) return html(page("Busy", `<p>Too many pending requests right now. Please try again later.</p>`), 429);
     reqs.push({ start: slot.start, end: slot.end, name, email, note: (form.note ?? "").slice(0, 600), at: now });
-    await env.KEEL.put("booking:requests", JSON.stringify(reqs));
+    await env.KEEL.put(reqKey, JSON.stringify(reqs));
     // Take the slot (and anything overlapping it) off the page straight away.
     const s0 = Date.parse(slot.start), e0 = Date.parse(slot.end);
     booking.slots = booking.slots.filter((s) => Date.parse(s.end) <= s0 || Date.parse(s.start) >= e0);

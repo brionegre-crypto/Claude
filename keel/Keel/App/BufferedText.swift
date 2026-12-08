@@ -85,7 +85,9 @@ struct BlockTextField: View {
                 } else {
                     pending?.cancel()
                     pending = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(450))
+                        // A real pause, not a breath between words: each save redraws the page, and at 0.45 s it often
+                        // landed as you started typing again (a hitch mid-word on long pages).
+                        try? await Task.sleep(for: .milliseconds(1200))
                         guard !Task.isCancelled else { return }
                         flushNow()
                     }
@@ -97,6 +99,7 @@ struct BlockTextField: View {
                 synced = v; text = v
             }
             .onDisappear { flushNow() }
+            .onChange(of: focus.wrappedValue) { _, f in if f != id { flushNow() } }      // moved to another line: save this one now
             // Leaving Keel mid-sentence (home, app switcher, a call): save what's typed right away.
             .onChange(of: scenePhase) { _, p in if p != .active { flushNow() } }
     }

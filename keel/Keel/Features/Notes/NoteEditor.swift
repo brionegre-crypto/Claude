@@ -13,8 +13,28 @@ struct NoteEditor: View {
     @Bindable var note: Note
     /// Open scrolled to this line (from a line link, supertag collection or search).
     var focusBlock: UUID? = nil
-    @Query private var allNotes: [Note]
+    /// Every page, loaded when this page opens (for links, embeds and @-mentions) and refreshed when this page adds
+    /// one. It was a live query: every save while typing re-read the whole library (~0.1 s per pause on 800 pages).
+    @State private var allNotes: [Note] = []
+    /// This page's sub-pages, live.
+    @Query private var childPages: [Note]
     @Query(sort: \Person.name) private var people: [Person]
+
+    init(note: Note, focusBlock: UUID? = nil) {
+        self.note = note
+        self.focusBlock = focusBlock
+        let id = note.id
+        _childPages = Query(filter: #Predicate<Note> { $0.parentId == id && !$0.isTemplate })
+    }
+
+    /// A page by id: from the loaded list, or straight from the store if it's newer than this page's list.
+    private func page(_ id: UUID) -> Note? {
+        allNotes.first { $0.id == id } ?? (try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.id == id })))?.first
+    }
+
+    private func loadAllNotes() {
+        allNotes = (try? ctx.fetch(FetchDescriptor<Note>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
+    }
 
     @FocusState private var focused: UUID?
     @State private var editedSinceStamp = false
@@ -248,7 +268,8 @@ struct NoteEditor: View {
             Button("Delete page", role: .destructive) {
                 // Pages inside move up a level; the page waits in Recently deleted for 30 days.
                 let n = note
-                for child in allNotes where child.parentId == n.id { if n.isDatabase { NoteTrash.delete(child, ctx: ctx) } else { child.parentId = n.parentId } }
+                let nid = n.id
+                for child in (try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.parentId == nid }))) ?? [] { if n.isDatabase { NoteTrash.delete(child, ctx: ctx) } else { child.parentId = n.parentId } }
                 dismissPage()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
@@ -338,7 +359,7 @@ struct NoteEditor: View {
         .environment(\.editMode, .constant(reordering ? .active : .inactive))
         .scrollDismissesKeyboard(.interactively)
         .environment(\.openURL, OpenURLAction { url in
-            if let id = RichText.pageId(from: url), let target = allNotes.first(where: { $0.id == id }) {
+            if let id = RichText.pageId(from: url), let target = page(id) {
                 openPage = target
                 return .handled
             }
@@ -349,13 +370,14 @@ struct NoteEditor: View {
             }
             if let link = BlockLinks.parse(url) {
                 let (nid, bid) = link
-                if nid == note.id { scrollTarget = bid } else if let target = allNotes.first(where: { $0.id == nid }) { openAt = bid; openPage = target }
+                if nid == note.id { scrollTarget = bid } else if let target = page(nid) { openAt = bid; openPage = target }
                 return .handled
             }
             return .systemAction
         })
         .navigationDestination(item: $openPage) { NoteEditor(note: $0, focusBlock: openAt) }
         .task {
+            if allNotes.isEmpty { loadAllNotes() }
             supertagDefs = Supertags.all(ctx)
             if let focusBlock { try? await Task.sleep(for: .milliseconds(350)); scrollTarget = focusBlock }
         }
@@ -465,7 +487,7 @@ struct NoteEditor: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            let children = allNotes.filter { $0.parentId == note.id && !$0.isTemplate }
+            let children = childPages
                 .filter { child in !note.blocks.contains { $0.kind == .page && $0.refId == child.id.uuidString } }
                 .sorted { $0.sortIndex < $1.sortIndex }
             if !children.isEmpty {
@@ -989,7 +1011,7 @@ struct NoteEditor: View {
             let sub = Note(title: "")
             sub.parentId = note.id
             sub.sortIndex = Date().timeIntervalSince1970
-            ctx.insert(sub)
+            ctx.insert(sub); allNotes.insert(sub, at: 0)
             b.wrappedValue.kind = .page
             b.wrappedValue.refId = sub.id.uuidString
             editing = nil
@@ -1044,7 +1066,7 @@ struct NoteEditor: View {
             }
             if !q.isEmpty {
                 mentionRow("➕", "New page “\(mentionQuery)”") {
-                    let p = Note(title: mentionQuery); p.parentId = note.id; ctx.insert(p)
+                    let p = Note(title: mentionQuery); p.parentId = note.id; ctx.insert(p); allNotes.insert(p, at: 0)
                     finishMention(b, with: "[\(p.title)](\(RichText.pageURL(p.id)))")
                 }
             }
