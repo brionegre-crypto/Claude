@@ -16,7 +16,7 @@ enum DemoData {
     @MainActor static func prepare() {
         guard isOn else { return }
         let d = UserDefaults.standard
-        d.set(true, forKey: "onboarding.done")
+        d.set(!d.bool(forKey: "KeelDemoOnboarding"), forKey: "onboarding.done")   // -KeelDemoOnboarding YES: walk the welcome tour
         d.set(Discover.version, forKey: Discover.seenKey)
         d.set(true, forKey: "alarms.asked")
         if d.bool(forKey: "KeelDemoReset") { reset(KeelStore.container.mainContext) }   // -KeelDemoReset YES: each UI test starts fresh

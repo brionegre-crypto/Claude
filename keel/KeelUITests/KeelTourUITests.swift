@@ -572,6 +572,43 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("g2-year-goals")
     }
 
+    /// First run (launched with -KeelDemoOnboarding): the welcome tour connects apps and walks through each part of Keel.
+    func testWelcomeTour() {
+        app.terminate()
+        app.launchArguments += ["-KeelDemoOnboarding", "YES"]
+        app.launch()
+        let cont = app.buttons["Continue"]
+        XCTAssertTrue(cont.waitForExistence(timeout: 30), "the welcome tour didn't show")
+        checkpoint("w1-welcome")
+        tap(cont)
+        XCTAssertTrue(app.staticTexts["Connect your apps"].waitForExistence(timeout: 8), "no connect step")
+        XCTAssertTrue(app.staticTexts["onboarding.connectedCount"].exists, "no connected count")
+        XCTAssertTrue(app.buttons["connect.mail"].exists, "no email connector")
+        checkpoint("w2-connect")
+        tap(app.buttons["connect.mail"])
+        let done = app.navigationBars.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 8), "email setup didn't open")
+        tap(done)
+        tap(cont)
+        XCTAssertTrue(app.staticTexts["A quick tour"].waitForExistence(timeout: 8), "no tour step")
+        checkpoint("w3-tour-today")
+        let next = app.buttons["tour.next"]
+        tap(next); tap(next)
+        XCTAssertTrue(app.buttons["tour.try.capture"].waitForExistence(timeout: 5), "swiping the tour didn't reach Notes")
+        checkpoint("w4-tour-notes")
+        for _ in 0..<6 { tap(next) }
+        XCTAssertTrue(app.buttons["tour.try.sos"].waitForExistence(timeout: 5), "the tour didn't reach the last part")
+        tap(cont)   // Today style
+        tap(cont)   // about you
+        tap(cont)   // Claude
+        checkpoint("w5-claude")
+        tap(cont)
+        let open = app.buttons["Open Today"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8), "no last step")
+        tap(open)
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 15), "the tour didn't finish into the app")
+    }
+
     /// Sync while Notes is open (launched with -KeelDemoBigNotes and -KeelDemoSyncStorm by the profiling script):
     /// opens Notes and stays there while saves arrive.
     func testNotesDuringSync() {

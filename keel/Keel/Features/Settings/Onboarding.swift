@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 import AuthenticationServices
 import UserNotifications
+import Contacts
+import EventKit
 
 /// First run: a few minutes that leave Keel set up for you. Every step can be skipped.
 struct OnboardingFlow: View {
@@ -21,7 +23,16 @@ struct OnboardingFlow: View {
     @State private var focusTime = ""
     @State private var aboutMe = ""
 
-    private let steps = 9
+    @State private var healthOn = HealthService.shared.isAuthorizedHint
+    @State private var blockingOn = ShutdownManager.shared.isAuthorized
+    @State private var contactsOn = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+    @State private var notesImported = false
+    @State private var showConnected = false
+    @State private var showDiscover = false
+    @State private var page = 0
+
+    /// welcome · connect your apps · tour of Keel · Today style · about you · Claude · done
+    private let steps = 7
     @State private var showImport = false
     @State private var claudeKey = ""
     @State private var keyTesting = false
@@ -36,13 +47,11 @@ struct OnboardingFlow: View {
                 VStack(spacing: DS.Space.l) {
                     switch step {
                     case 0: welcome
-                    case 1: email
-                    case 2: permissions
+                    case 1: connect
+                    case 2: explore
                     case 3: today
                     case 4: you
                     case 5: ownClaude
-                    case 6: bringStuff
-                    case 7: discover
                     default: finished
                     }
                 }
@@ -65,7 +74,9 @@ struct OnboardingFlow: View {
         .sheet(isPresented: $showMail) { NavigationStack { MailAccountsSettings().toolbar { Button("Done") { showMail = false } } } }
         .sheet(isPresented: $showMeds) { NavigationStack { MedsView().toolbar { Button("Done") { showMeds = false } } } }
         .sheet(item: $tryTool) { ToolSheet(id: $0.id) }
-        .sheet(isPresented: $showImport) { NavigationStack { ImportView() } }
+        .sheet(isPresented: $showImport, onDismiss: { notesImported = true }) { NavigationStack { ImportView() } }
+        .sheet(isPresented: $showConnected) { NavigationStack { ConnectedAppsView().toolbar { Button("Done") { showConnected = false } } } }
+        .sheet(isPresented: $showDiscover) { NavigationStack { ScrollView { DiscoverList { tryTool = ToolRoute(id: $0) }.padding() }.navigationTitle("More to find").toolbar { Button("Done") { showDiscover = false } } } }
         .sheet(isPresented: $showHabits) { NavigationStack { HabitLibraryView().toolbar { Button("Done") { showHabits = false } } } }
     }
 
@@ -117,36 +128,202 @@ struct OnboardingFlow: View {
         }
     }
 
-    private var email: some View {
+    // MARK: Connect your apps: one list, each with why it helps, a live status and one tap to connect.
+
+    private var connectedCount: Int {
+        connectors.filter(\.on).count
+    }
+
+    private struct Connector: Identifiable {
+        let id: String, icon: String, color: Color, title: String, why: String, on: Bool, action: String
+    }
+
+    private var connectors: [Connector] {
+        var c: [Connector] = [
+            Connector(id: "mail", icon: "envelope.fill", color: .blue, title: "Email",
+                      why: "Gmail, Outlook, iCloud, Yahoo or any account. Keel sorts it and finds what needs you.",
+                      on: !accounts.isEmpty, action: accounts.isEmpty ? "Connect" : "Add another"),
+            Connector(id: "calendar", icon: "calendar", color: .red, title: "Calendar & Reminders",
+                      why: "Every calendar on this device, and Apple Reminders synced both ways.",
+                      on: calendarAllowed, action: "Allow"),
+            Connector(id: "notify", icon: "bell.badge.fill", color: .orange, title: "Notifications",
+                      why: "Nudges for tasks, medications, water and focus. Never more than you choose.",
+                      on: notificationsAllowed, action: "Allow"),
+            Connector(id: "notes", icon: "doc.richtext.fill", color: .teal, title: "Your notes",
+                      why: "Bring in Notion, Obsidian, Evernote, Google Keep, Apple Notes or Bear, with folders and links.",
+                      on: notesImported, action: "Import"),
+        ]
+        if BodyHealth.available {
+            c.append(Connector(id: "health", icon: "heart.fill", color: .pink, title: "Apple Health",
+                               why: "Sleep sets your energy for the day; water, steps and workouts fill in Body by themselves.",
+                               on: healthOn, action: "Connect"))
+        }
+        #if !targetEnvironment(macCatalyst)
+        c.append(Connector(id: "screentime", icon: "hourglass", color: .indigo, title: "Screen Time",
+                           why: "Lets Focus block the apps that pull you away, only while you're focusing.",
+                           on: blockingOn, action: "Allow"))
+        #endif
+        c.append(Connector(id: "contacts", icon: "person.crop.circle.fill", color: .gray, title: "Contacts",
+                           why: "Birthdays become countdowns, and Keep in touch knows who matters.",
+                           on: contactsOn, action: "Allow"))
+        return c
+    }
+
+    private var connect: some View {
         VStack(spacing: DS.Space.l) {
-            hero("envelope.badge.fill", .blue, "Bring in your email", "Gmail, Outlook, iCloud, Yahoo, AOL or any other account. Keel sorts it, finds what needs you and clears the noise.")
-            Button { showMail = true } label: {
-                Label(accounts.isEmpty ? "Connect an account" : "Add another account", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
+            hero("link.circle.fill", .blue, "Connect your apps", "Each one makes Keel more useful. Connect what you like now; the rest can wait.")
+            Text("\(connectedCount) of \(connectors.count) connected")
+                .font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+                .accessibilityIdentifier("onboarding.connectedCount")
+            VStack(spacing: DS.Space.s) {
+                ForEach(connectors) { c in connectorRow(c) }
             }
-            .buttonStyle(.bordered).controlSize(.large).tint(DS.Palette.accent)
-            ForEach(accounts) { a in
-                Label("\(a.provider.displayName) · \(a.address)", systemImage: "checkmark.circle.fill").foregroundStyle(DS.Palette.calm).font(DS.Font.caption)
+            Button { showConnected = true } label: {
+                Label("More: Photos, Messages, Siri and Shortcuts", systemImage: "ellipsis.circle").font(DS.Font.caption)
             }
+            .buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
+            Text("Everything here stays on your devices. Change any of it later in Settings → Connected Apps.")
+                .font(.caption2).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
+        }
+        .task {
+            calendarAllowed = CalendarService.shared.hasCalendarAccess
+            notificationsAllowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
         }
     }
 
-    private var permissions: some View {
-        VStack(spacing: DS.Space.l) {
-            hero("calendar.badge.checkmark", .red, "Your calendar and reminders", "Keel shows every calendar on this iPhone and syncs Reminders both ways. Notifications keep tasks, meds and focus on track.")
-            Button {
-                Task { await CalendarService.shared.requestAccess(); calendarAllowed = CalendarService.shared.hasCalendarAccess }
-            } label: {
-                Label(calendarAllowed ? "Calendars & Reminders allowed" : "Allow Calendars & Reminders", systemImage: calendarAllowed ? "checkmark.circle.fill" : "calendar").frame(maxWidth: .infinity)
+    private func connectorRow(_ c: Connector) -> some View {
+        HStack(alignment: .top, spacing: DS.Space.m) {
+            Image(systemName: c.icon).font(.title3).foregroundStyle(c.color.gradient)
+                .frame(width: 40, height: 40).background(c.color.opacity(0.14), in: .rect(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.title).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                Text(c.why).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true)
+                if c.id == "mail" {
+                    ForEach(accounts) { a in
+                        Label(a.address, systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(DS.Palette.calm)
+                    }
+                }
             }
-            .buttonStyle(.bordered).controlSize(.large).tint(calendarAllowed ? DS.Palette.calm : DS.Palette.accent)
-            Button {
-                Task { notificationsAllowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false }
-            } label: {
-                Label(notificationsAllowed ? "Notifications allowed" : "Allow notifications", systemImage: notificationsAllowed ? "checkmark.circle.fill" : "bell.badge").frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+            if c.on && c.id != "mail" && c.id != "notes" {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(DS.Palette.calm)
+                    .accessibilityLabel("\(c.title) connected")
+            } else {
+                Button(c.on && c.id == "notes" ? "More" : c.action) { Task { await connectNow(c.id) } }
+                    .buttonStyle(.bordered).controlSize(.small).tint(DS.Palette.accent)
+                    .accessibilityIdentifier("connect.\(c.id)")
             }
-            .buttonStyle(.bordered).controlSize(.large).tint(notificationsAllowed ? DS.Palette.calm : DS.Palette.accent)
         }
-        .task { calendarAllowed = CalendarService.shared.hasCalendarAccess }
+        .padding(DS.Space.m)
+        .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
+    }
+
+    private func connectNow(_ id: String) async {
+        switch id {
+        case "mail": showMail = true
+        case "notes": showImport = true
+        case "calendar":
+            await CalendarService.shared.requestAccess(); calendarAllowed = CalendarService.shared.hasCalendarAccess
+        case "notify":
+            notificationsAllowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        case "health":
+            await HealthService.shared.requestAccess()
+            _ = await BodyHealth.requestAccess()
+            healthOn = HealthService.shared.isAuthorizedHint
+        case "screentime":
+            await ShutdownManager.shared.authorize(); blockingOn = ShutdownManager.shared.isAuthorized
+        case "contacts":
+            _ = try? await CNContactStore().requestAccess(for: .contacts)
+            contactsOn = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        default: break
+        }
+        Haptics.tap()
+    }
+
+    // MARK: A swipeable tour of Keel, each part with what it's for and a "Try it".
+
+    private struct Area { let icon: String, color: Color, title: String, what: String, tips: [String], tryID: String, tryLabel: String }
+
+    private let areas: [Area] = [
+        Area(icon: "sun.max.fill", color: .orange, title: "Today", what: "Your day as a few clear jobs and one next step, not a wall of everything.",
+             tips: ["The sky follows your day; what needs you sits above the waterline.", "Feeling overloaded? \"Too much today\" moves what can wait."],
+             tryID: "plan", tryLabel: "Plan my day"),
+        Area(icon: "checklist", color: .blue, title: "Tasks & routines", what: "Capture anything in plain words; Keel adds the date, list and time it really takes.",
+             tips: ["Hold a task to start it now with a Lock Screen timer.", "Turn repeated tasks into a routine that runs itself."],
+             tryID: "routines", tryLabel: "See routines"),
+        Area(icon: "doc.text.fill", color: .teal, title: "Notes & second brain", what: "Pages, links, databases and meeting notes, all searchable and connected.",
+             tips: ["Type [[ to link a page; backlinks show up by themselves.", "Ask your notes a question and get an answer with sources."],
+             tryID: "capture", tryLabel: "Open Capture"),
+        Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "Every account in one inbox, sorted, with replies drafted for you to approve.",
+             tips: ["What needs you rises to the top; newsletters and noise wait below.", "Clear five emails in a minute with Quick replies."],
+             tryID: "quickReplies", tryLabel: "Quick replies"),
+        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything: plan the week, change your calendar, find a note, draft a message.",
+             tips: ["Hold the mic and just talk; Keel turns it into tasks and events.", "It can do things for you, and always asks first."],
+             tryID: "ask", tryLabel: "Ask the Captain"),
+        Area(icon: "scope", color: .red, title: "Focus", what: "Timers, a focus room with company, and blocking of the apps that pull you away.",
+             tips: ["Focus forecast shows your sharpest hours.", "Soft focus hides the inbox; hard focus blocks apps."],
+             tryID: "focusRoom", tryLabel: "Focus room"),
+        Area(icon: "heart.fill", color: .pink, title: "Body & health", what: "Medications, water, food, sleep and training, with Apple Health filling in the rest.",
+             tips: ["Log a meal by describing it or scanning it.", "Water reminders adjust to what you've already had."],
+             tryID: "drinks", tryLabel: "Water & caffeine"),
+        Area(icon: "target", color: .green, title: "Goals", what: "Weekly, monthly and yearly goals that turn into this week's steps.",
+             tips: ["Plan the week on Sunday in two minutes.", "Reviews show how far you've come."],
+             tryID: "goals", tryLabel: "Set a goal"),
+        Area(icon: "wind", color: .mint, title: "When it's too much", what: "A one-minute reset, breathing, and one tiny step to get going again.",
+             tips: ["Tap the lifebuoy on Today any time.", "The Dopamine menu has easy wins when you're low."],
+             tryID: "sos", tryLabel: "Try a reset"),
+    ]
+
+    private var explore: some View {
+        VStack(spacing: DS.Space.m) {
+            Text("A quick tour").font(DS.Font.hero)
+            Text("Swipe through the parts of Keel. Tap Try it to open one; close it to come back here.")
+                .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
+            TabView(selection: $page) {
+                ForEach(areas.indices, id: \.self) { i in areaCard(areas[i]).tag(i).padding(.horizontal, 2) }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: 390)
+            HStack(spacing: 6) {
+                ForEach(areas.indices, id: \.self) { i in
+                    Circle().fill(i == page ? DS.Palette.accent : DS.Palette.inkSoft.opacity(0.3)).frame(width: 7, height: 7)
+                }
+            }
+            .accessibilityElement().accessibilityLabel("Part \(page + 1) of \(areas.count)")
+            HStack {
+                Button { withAnimation { page = max(0, page - 1) } } label: { Label("Back", systemImage: "chevron.left") }.disabled(page == 0)
+                Spacer()
+                Button { withAnimation { page = min(areas.count - 1, page + 1) } } label: { Label("Next", systemImage: "chevron.right").labelStyle(.titleAndIcon) }
+                    .disabled(page == areas.count - 1).accessibilityIdentifier("tour.next")
+            }
+            .font(DS.Font.caption).buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
+            Button { showDiscover = true } label: { Label("More to find: vault, errands, shared lists and more", systemImage: "square.grid.2x2") }
+                .font(DS.Font.caption).buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
+        }
+    }
+
+    private func areaCard(_ a: Area) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            HStack(spacing: DS.Space.m) {
+                Image(systemName: a.icon).font(.system(size: 30, weight: .semibold)).foregroundStyle(a.color.gradient)
+                    .frame(width: 60, height: 60).background(a.color.opacity(0.14), in: .rect(cornerRadius: 16))
+                Text(a.title).font(DS.Font.title).foregroundStyle(DS.Palette.ink)
+            }
+            Text(a.what).font(DS.Font.body).foregroundStyle(DS.Palette.ink).fixedSize(horizontal: false, vertical: true)
+            ForEach(a.tips, id: \.self) { t in
+                Label { Text(t).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true) }
+                    icon: { Image(systemName: "lightbulb.fill").foregroundStyle(a.color) }
+            }
+            Spacer(minLength: 0)
+            Button { tryTool = ToolRoute(id: a.tryID) } label: {
+                Label("Try it: \(a.tryLabel)", systemImage: "play.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).tint(a.color)
+            .accessibilityIdentifier("tour.try.\(a.tryID)")
+        }
+        .padding(DS.Space.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.card))
     }
 
     private var today: some View {
@@ -202,6 +379,8 @@ struct OnboardingFlow: View {
             }
             if keyOK {
                 Label("Claude is connected", systemImage: "checkmark.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
+            } else if account.isSignedIn {
+                Label("Claude help is on through your Keel account. No key needed.", systemImage: "checkmark.circle.fill").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
             } else if KeelServer.isConfigured {
                 Label("Claude is already set up through your Keel server", systemImage: "checkmark.circle.fill").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
             } else {
@@ -242,28 +421,6 @@ struct OnboardingFlow: View {
             keyResult = nil
             withAnimation(DS.spring) { keyOK = true }
             Haptics.success()
-        }
-    }
-
-    private var bringStuff: some View {
-        VStack(spacing: DS.Space.l) {
-            hero("square.and.arrow.down.on.square.fill", .teal, "Bring your stuff", "Move in everything at once. You can also do this any time from Settings → Data & Storage.")
-            Button { showImport = true } label: {
-                Label("Import notes and tasks", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered).controlSize(.large).tint(DS.Palette.accent)
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                bullet("doc.richtext", "Notes", "Notion (sign in, or an export), Obsidian, Evernote, Google Keep, Apple Notes and Bear, with folders, links and databases.")
-                bullet("checklist", "Tasks", "Apple Reminders syncs both ways by itself. Todoist and other apps come in from a CSV export.")
-                bullet("envelope.fill", "Mail and calendar", "Your accounts from the email step, and every calendar on this device, already show up.")
-            }
-        }
-    }
-
-    private var discover: some View {
-        VStack(spacing: DS.Space.l) {
-            hero("square.grid.2x2.fill", .purple, "A few things Keel can do", "Tap any of them to take a look. Nothing here needs setting up now.")
-            DiscoverList { tryTool = ToolRoute(id: $0) }
         }
     }
 
