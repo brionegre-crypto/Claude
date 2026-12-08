@@ -404,13 +404,27 @@ struct MetricGuideIndex: View {
 }
 
 /// The ⓘ on a Body card: opens that metric's guide.
+extension View {
+    /// The ⓘ for a card's guide, sitting on the card's top corner (a badge) so it never covers the card's own
+    /// numbers or buttons (it used to sit inside the corner, on top of scores like Nutrition 68).
+    func metricInfo(_ id: String) -> some View {
+        overlay(alignment: .topTrailing) {
+            MetricInfoButton(id: id, badge: true).offset(x: 6, y: -12)
+        }
+    }
+}
+
 struct MetricInfoButton: View {
     let id: String
+    var badge = false
     var body: some View {
         if let g = MetricGuides.guide(id) {
             NavigationLink { MetricGuideView(guide: g) } label: {
-                Image(systemName: "info.circle").font(.body).foregroundStyle(DS.Palette.inkSoft)
-                    .padding(6).contentShape(Rectangle())
+                Image(systemName: "info.circle").font(badge ? .footnote : .body).foregroundStyle(DS.Palette.inkSoft)
+                    .padding(badge ? 4 : 6)
+                    .background { if badge { Circle().fill(DS.Palette.canvas).overlay(Circle().stroke(DS.Palette.inkSoft.opacity(0.25), lineWidth: 0.5)) } }
+                    .padding(badge ? 6 : 0)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("About \(g.name)")

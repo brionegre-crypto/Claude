@@ -293,6 +293,9 @@ private struct ChartHome: View {
                     Text("Open water: no tasks charted for today.").font(.system(.body, design: .serif).italic()).foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 12)
                 }
             }
+            // The list changes without animation: ticking a step can regroup the day (a job splits, numbers move), and
+            // animating that cross-faded old and new rows on top of each other.
+            .transaction { $0.animation = nil }
         }
         .padding(.top, 2)
         .sheet(isPresented: $showEvents) { HomeEventsSheet(events: day.events) }

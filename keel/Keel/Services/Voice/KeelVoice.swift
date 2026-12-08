@@ -175,25 +175,47 @@ final class KeelVoice {
     // MARK: SpeechAnalyzer (iOS 26)
 
     private func startAnalyzer(vocabulary: [String]) async throws -> Bool {
+        // Apple's dictation model (what the system keyboard's dictation uses) is built for dictation and honours your
+        // own words (names, places, your field's terms). The general transcriber Keel used before ignored them:
+        // the "wrong words" you saw. It stays as the fallback where the dictation model isn't available.
+        if let locale = await DictationTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) {
+            let dictation = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+                                                 reportingOptions: [.volatileResults], attributeOptions: [])
+            let lines = AsyncThrowingStream<(String, Bool), Error> { c in
+                Task { do { for try await r in dictation.results { c.yield((String(r.text.characters), r.isFinal)) }; c.finish() } catch { c.finish(throwing: error) } }
+            }
+            if (try? await install([dictation])) != nil, let ok = try? await run(dictation, lines: lines, vocabulary: vocabulary), ok { return true }
+        }
         guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) else { return false }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
-        // The language model downloads once (Apple keeps it on the device); after that dictation starts at once.
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await install.downloadAndInstall() }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        try await install([transcriber])
+        let lines = AsyncThrowingStream<(String, Bool), Error> { c in
+            Task { do { for try await r in transcriber.results { c.yield((String(r.text.characters), r.isFinal)) }; c.finish() } catch { c.finish(throwing: error) } }
+        }
+        return try await run(transcriber, lines: lines, vocabulary: vocabulary)
+    }
+
+    /// The language model downloads once (Apple keeps it on the device); after that dictation starts at once.
+    private func install(_ modules: [any SpeechModule]) async throws {
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) { try await request.downloadAndInstall() }
+    }
+
+    private func run(_ module: any SpeechModule, lines: AsyncThrowingStream<(String, Bool), Error>, vocabulary: [String]) async throws -> Bool {
+        let analyzer = SpeechAnalyzer(modules: [module])
         if !vocabulary.isEmpty {
             let context = AnalysisContext()
             context.contextualStrings[.general] = Array(vocabulary.prefix(100))
             try? await analyzer.setContext(context)
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return false }
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else { return false }
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         try await analyzer.start(inputSequence: stream)
         resultsTask = Task { @MainActor [weak self] in
             do {
-                for try await r in transcriber.results {
+                for try await (raw, isFinal) in lines {
                     guard let self else { return }
-                    let text = String(r.text.characters).trimmingCharacters(in: .whitespaces)
-                    if r.isFinal {
+                    let text = raw.trimmingCharacters(in: .whitespaces)
+                    if isFinal {
                         if !text.isEmpty { self.finalized += (self.finalized.isEmpty ? "" : " ") + text }
                         self.volatile = ""
                     } else {

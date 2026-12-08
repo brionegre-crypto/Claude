@@ -143,7 +143,7 @@ struct JobWaypointRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(DS.spring) { open.toggle() } } label: {
+            Button { open.toggle() } label: {
                 HStack(spacing: 12) {
                     ZStack {
                         Circle().fill(isNext ? Nautical.chartRed : DS.Palette.ink)
@@ -165,7 +165,7 @@ struct JobWaypointRow: View {
             if open {
                 ForEach(tasks) { t in
                     HStack(spacing: 12) {
-                        Button { withAnimation(DS.spring) { _ = TaskActions.setDone(t, true) }; try? ctx.save(); Haptics.tap() } label: {
+                        Button { _ = TaskActions.setDone(t, true); try? ctx.save(); Haptics.tap() } label: {
                             Image(systemName: "circle").font(.title3).foregroundStyle(DS.Palette.inkSoft)
                         }
                         .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) done")

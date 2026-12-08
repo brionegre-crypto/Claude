@@ -580,6 +580,26 @@ final class KeelTourUITests: XCTestCase {
         app.swipeUp(velocity: .slow); app.swipeDown(velocity: .slow)
     }
 
+    /// The owner's day (launched with -KeelDemoJobs): open a job and check nothing overlaps.
+    func testJobsLayout() {
+        app.terminate()
+        app.launchArguments += ["-KeelDemoJobs", "YES"]
+        app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        let job = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Coming Home'")).firstMatch
+        scrollTo(job)
+        checkpoint("l1-jobs")
+        job.tap()
+        Thread.sleep(forTimeInterval: 1)
+        checkpoint("l2-coming-home-open")
+        let lineage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My Lineage'")).firstMatch
+        scrollTo(lineage); lineage.tap()
+        Thread.sleep(forTimeInterval: 1)
+        checkpoint("l3-two-open")
+        app.swipeUp(velocity: .slow)
+        checkpoint("l4-scrolled")
+    }
+
     private func openTool(_ id: String) {
         app.open(URL(string: "com.keel.app://tool/\(id)")!)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

@@ -147,6 +147,7 @@ struct BodyView: View {
             .padding(.bottom, DS.Space.l)
             .animation(.easeOut(duration: 0.16), value: pageRaw)
         }
+        .scrollEdgeEffectStyle(.hard, for: .top)          // cards stop cleanly under the page tabs (they ghosted under the title)
         .premiumBackground(BodyStyle.tide)
         .navigationTitle(ChartNames.title("body", fallback: "Body"))
         .navigationBarTitleDisplayMode(.inline)
@@ -248,7 +249,7 @@ struct BodyView: View {
         switch c {
         case .move: if PaletteCache.look == .chart && isToday { ConditionWaypoint(text: BodyEngine.advice(t?.tide)) }
         case .food: if isToday { GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } } }
-        case .illness: if isToday { IllnessWarningCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "illness").padding(6) } }
+        case .illness: if isToday { IllnessWarningCard(days: engine.days).metricInfo("illness") }
         case .advice: if isToday { adviceCard }
         case .stressNow: if isToday { StressNowCard(rhr: BodyDash.average(.rhr, days: engine.days, count: 30), hrvNormal: BodyDash.average(.hrv, days: engine.days, count: 30)) }
         case .recoveryPlan: if isToday { RecoveryPlanCard(tide: t?.tide) }
@@ -262,11 +263,11 @@ struct BodyView: View {
             }
             .buttonStyle(.plain)
         case .stress: stressCard
-        case .nap: if isToday { NapAdvisorCard(tide: t?.tide).overlay(alignment: .topTrailing) { MetricInfoButton(id: "sleepDebt").padding(6) } }
+        case .nap: if isToday { NapAdvisorCard(tide: t?.tide).metricInfo("sleepDebt") }
         case .workout: if isToday { WorkoutPickCard(tide: t?.tide, swell: t?.swell ?? 0) }
         case .week: BodyWeekCard(days: engine.days)
         case .monthly: NavigationLink { LazyView(MonthlyBodyReportView()) } label: { linkTile("Monthly report", "calendar.badge.clock", BodyStyle.tide) }.buttonStyle(.plain)
-        case .drivers: RecoveryDriversCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "tide").padding(6) }
+        case .drivers: RecoveryDriversCard(days: engine.days).metricInfo("tide")
         case .goals: BodyGoalsCard(days: engine.days)
         case .drinks: DrinksCard()
         case .experiments: BodyExperimentsCard()
@@ -280,7 +281,7 @@ struct BodyView: View {
             if isToday { SleepPlannerCard(days: engine.days) }   // when to wind down, lights out, and the wake alarm
             BodyMetricsGrid(day: t, days: engine.days, metrics: [.sleep, .efficiency, .deep, .rem], title: "Sleep metrics")
             SleepScheduleCard(days: engine.days)
-            SleepDebtCard(days: engine.days, base: need).overlay(alignment: .topTrailing) { MetricInfoButton(id: "sleepDebt").padding(6) }
+            SleepDebtCard(days: engine.days, base: need).metricInfo("sleepDebt")
             tideCard
         } else if BodyHealth.available {
             BodyNeedsHealthCard(what: "your sleep stages, schedule and sleep debt") { Task { await engine.connect() } }
@@ -297,11 +298,11 @@ struct BodyView: View {
             if isToday { BuildWorkoutCard(tide: t?.tide, extras: extras) }
             swellCard
             if isToday {
-                ActivityTodayCard(x: extras).overlay(alignment: .topTrailing) { MetricInfoButton(id: "activity").padding(6) }
-                if extras.zoneMinutes.reduce(0, +) > 0 { ZonesCard(minutes: extras.zoneMinutes).overlay(alignment: .topTrailing) { MetricInfoButton(id: "zones").padding(6) } }
+                ActivityTodayCard(x: extras).metricInfo("activity")
+                if extras.zoneMinutes.reduce(0, +) > 0 { ZonesCard(minutes: extras.zoneMinutes).metricInfo("zones") }
                 WorkoutPickCard(tide: t?.tide, swell: t?.swell ?? 0)
             }
-            CardioLoadCard(days: engine.days).overlay(alignment: .topTrailing) { MetricInfoButton(id: "cardioLoad").padding(6) }
+            CardioLoadCard(days: engine.days).metricInfo("cardioLoad")
             MuscleRadarCard(days: engine.days)
             BodyMetricsGrid(day: t, days: engine.days, metrics: [.vo2, .rhr], title: "Fitness")
         } else if BodyHealth.available {
@@ -321,9 +322,9 @@ struct BodyView: View {
 
     @ViewBuilder private var healthPage: some View {
         BodyMedsCard()
-        if BodyHealth.available { BioAgeCard().overlay(alignment: .topTrailing) { MetricInfoButton(id: "bioAge").padding(6) } }
+        if BodyHealth.available { BioAgeCard().metricInfo("bioAge") }
         if BodyHealth.available { PaceOfAgingCard() }
-        NutritionScoreCard().overlay(alignment: .topTrailing) { MetricInfoButton(id: "nutritionScore").padding(6) }
+        NutritionScoreCard().metricInfo("nutritionScore")
         HStack(spacing: 10) {
             NavigationLink { LazyView(HealthRecordsView()) } label: { linkTile("Health records", "cross.vial.fill", .red) }
             NavigationLink { LazyView(BiologyView()) } label: { linkTile("Biology", "drop.fill", .red) }
@@ -331,7 +332,7 @@ struct BodyView: View {
         .buttonStyle(.plain)
         if live {
             vitalsCard
-            CycleCard(x: extras).overlay(alignment: .topTrailing) { MetricInfoButton(id: "cycle").padding(6) }
+            CycleCard(x: extras).metricInfo("cycle")
             CycleCoachCard(x: extras)                           // training and sleep advice for this phase
         }
         NavigationLink { LazyView(MonthlyBodyReportView()) } label: { linkTile("Monthly report", "calendar.badge.clock", BodyStyle.tide) }
@@ -767,6 +768,7 @@ struct BodyQuickLog: View {
         }
         .id(tick)
         .task { await WaterHealth.refresh(); tick += 1 }   // asks for Health only when you log a drink
+        .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")
     }

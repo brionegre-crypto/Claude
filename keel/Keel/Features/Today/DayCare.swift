@@ -16,7 +16,10 @@ enum DayLoad {
         var tasks: [TaskItem]          // due today or overdue, open
         var minutes: Int               // their realistic length
         var capacity: Int              // free minutes left today, scaled by your energy
-        var overloaded: Bool { tasks.count > maxTasks || (tasks.count > 3 && minutes > Int(Double(capacity) * 1.15)) }
+        /// Things to do, counting a job (a list's steps, a routine run) once, and only flexible tasks as movable.
+        @MainActor var units: Int { DayJobs.group(tasks).count }
+        var movable: Int { tasks.filter { !$0.hasDueTime && $0.recurrence == nil }.count }
+        @MainActor var overloaded: Bool { movable > 3 && (units > maxTasks + 4 || minutes > Int(Double(capacity) * 1.15)) }
         var maxTasks: Int { RestMode.isOn ? 3 : 8 }
     }
 
@@ -36,12 +39,12 @@ enum DayLoad {
     /// The few worth keeping today: fixed times first (meetings, appointments), then pinned, then the most important
     /// and the ones that keep slipping. Everything else is flexible.
     static func keepers(_ tasks: [TaskItem], count: Int) -> [TaskItem] {
-        let fixed = tasks.filter(\.hasDueTime)
-        let rest = tasks.filter { !$0.hasDueTime }.sorted { a, b in
+        // Only flexible (untimed) tasks are candidates: timed ones stay where they are regardless.
+        let flexible = tasks.filter { !$0.hasDueTime }.sorted { a, b in
             func score(_ t: TaskItem) -> Int { (t.isPinned ? 100 : 0) + t.priority.rawValue * 10 + min(t.timesRescheduled, 5) * 2 + (t.dueDate.map { $0 < Calendar.current.startOfDay(for: Date()) } == true ? 1 : 0) }
             return score(a) > score(b)
         }
-        return Array((fixed + rest).prefix(max(count, fixed.count)))
+        return Array(flexible.prefix(count))
     }
 
     struct Moved: Codable { var id: UUID; var due: Date? }
@@ -52,7 +55,8 @@ enum DayLoad {
     @discardableResult
     static func lighten(_ open: [TaskItem], keep: [TaskItem], ctx: ModelContext) -> Int {
         let keepIds = Set(keep.map(\.id))
-        let move = todays(open).filter { !keepIds.contains($0.id) }
+        // Timed tasks keep their time and their day; routines' and lists' repeating steps stay too.
+        let move = todays(open).filter { !keepIds.contains($0.id) && !$0.hasDueTime && $0.recurrence == nil }
             .sorted { ($0.priority.rawValue, -$0.timesRescheduled) > ($1.priority.rawValue, -$1.timesRescheduled) }
         guard !move.isEmpty else { return 0 }
         let cal = Calendar.current
@@ -250,7 +254,7 @@ struct DayCheckCard: View {
         let hours = Double(load.minutes) / 60, cap = Double(load.capacity) / 60
         return VStack(alignment: .leading, spacing: 10) {
             Label("The Captain", systemImage: "steeringwheel").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.accent)
-            Text("Today holds \(load.tasks.count) things, about \(String(format: "%.0f", hours)) hours of work, and you have about \(String(format: "%.0f", max(1, cap))) good hours left. No one could do all of it. Keep these \(keep.count) and I'll spread the rest over the coming days?")
+            Text("Today holds \(load.units) things, about \(String(format: "%.0f", hours)) hours of work, and you have about \(String(format: "%.0f", max(1, cap))) good hours left. Your timed things and routines stay. Of the \(load.movable) flexible tasks, keep these \(keep.count) and I'll spread the rest over the coming days?")
                 .font(DS.Font.body).foregroundStyle(DS.Palette.ink)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(keep) { t in

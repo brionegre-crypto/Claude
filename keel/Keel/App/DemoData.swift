@@ -81,6 +81,8 @@ enum DemoData {
             ("Plan Saturday hike", at(2, 0), .low, "Personal", .medium),
             ("Update team roadmap slide", at(2, 11), .medium, "Work", .medium),
             ("Water the plants", today, .none, "Home", .low),
+            ("Return library books", today, .low, "Errands", .low),
+            ("Clean out the car", today, .none, "Home", .medium),
             ("Reply to landlord about lease", at(0, 16), .high, "Home", .medium),
             ("Order printer ink", nil, .none, "Errands", .low),
             ("Read chapter 4 of Deep Work", nil, .low, "Reading", .medium),
@@ -188,6 +190,28 @@ enum DemoData {
             e.triagedAt = Date()
             e.toLine = acct.address
             ctx.insert(e)
+        }
+        // -KeelDemoJobs YES: a real family day (lists that fold into jobs, timed and untimed), as on the owner's phone.
+        if UserDefaults.standard.bool(forKey: "KeelDemoJobs") {
+            let lists: [(String, [String], Int?)] = [
+                ("Coming Home", ["Bring in mail and packages", "Shoes and coats put away", "Kids put away shoes, coats, and bags", "Ask each child about their day",
+                                 "Kids empty backpacks and hand over papers and notes", "Lunch containers emptied and washed", "Homework done", "Unpack bags, put keys and wallet in one spot"], 16),
+                ("My Lineage", ["Pray for each child", "Write one line in the family journal", "Call Dad", "Plan Saturday with the kids", "Read one chapter together"], nil),
+                ("Be The Man", ["Morning devotion", "Workout", "Plan tomorrow", "Text my wife something kind", "Read 10 pages", "No phone at dinner"], nil),
+                ("Kids Bedtime Routine", ["Bath", "Pajamas", "Brush teeth", "Pick out clothes", "Story", "Prayers", "Water by the bed", "Lights out"], 19),
+            ]
+            for (list, items, hour) in lists {
+                for (i, title) in items.enumerated() {
+                    let t = TaskItem(title: title, dueDate: hour.map { at(0, $0, i * 6) } ?? today)
+                    t.listName = list
+                    t.recurrence = Recurrence(frequency: .daily)
+                    t.estimatedMinutes = 5
+                    ctx.insert(t)
+                }
+            }
+            for (title, h, m) in [("Set up the kids drawing Instagram", 9, 0), ("Sign-Up for 401k", 9, 0), ("Make sure she's had lunch", 12, 30)] {
+                let t = TaskItem(title: title, dueDate: at(0, h, m)); t.listName = "Personal"; ctx.insert(t)
+            }
         }
         // -KeelDemoBigNotes YES: 800 more pages of about 20 blocks each, a real-sized Notes library.
         if UserDefaults.standard.bool(forKey: "KeelDemoBigNotes") {

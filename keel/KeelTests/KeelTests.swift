@@ -1128,6 +1128,11 @@ final class KeelTests: XCTestCase {
         XCTAssertFalse(VoiceCleanup.looksFaithful("Budget.", to: said), "too much dropped")
         XCTAssertFalse(VoiceCleanup.looksFaithful("Priya Shah, thanks for the deck. Can we move it to Wednesday?",
                                                   to: "hey Sam thanks for the deck can we move it to Wednesday"), "a name I didn't say")
+        // A cleanup that swaps words I said for other words isn't a cleanup.
+        let sermon = "this sunday I'm preaching on grace and the prodigal son from Luke fifteen and how the father ran to meet him"
+        XCTAssertTrue(VoiceCleanup.looksFaithful("This Sunday I'm preaching on grace and the prodigal son from Luke 15, and how the father ran to meet him.", to: sermon))
+        XCTAssertFalse(VoiceCleanup.looksFaithful("This Sunday I'm reaching on race and the prodigious sun from Luke 15, and how the farther ran to greet him.", to: sermon),
+                       "swapped words")
         XCTAssertEqual(VoiceCleanup.stripChatter("Here's the cleaned text:\nCall Sam at 3."), "Call Sam at 3.")
         XCTAssertEqual(VoiceCleanup.stripChatter("\"Call Sam at 3.\""), "Call Sam at 3.")
     }

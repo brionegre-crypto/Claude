@@ -311,6 +311,7 @@ struct VoyageView: View {
         }
         .padding(DS.Space.m)
         .background(DS.Palette.elevated, in: .rect(cornerRadius: 22, style: .continuous))
+        .transaction { $0.animation = nil }          // stops rows sliding over each other when the route changes
         .task { RoutineLists.refresh(ctx) }          // routines linked to a Reminders list follow it
         .sheet(item: $addingInto) { s in
             NavigationStack {
@@ -374,7 +375,7 @@ struct VoyageView: View {
                             try? ctx.save()
                         }
                         .buttonStyle(.bordered)
-                        Button { withAnimation(DS.spring) { TaskActions.setDone(t, true) } } label: { Label("Done", systemImage: "checkmark") }
+                        Button { TaskActions.setDone(t, true) } label: { Label("Done", systemImage: "checkmark") }
                             .buttonStyle(.bordered).tint(DS.Palette.calm)
                             .accessibilityLabel("Mark \(t.title) done")
                     }
@@ -419,7 +420,7 @@ struct VoyageView: View {
                         DisclosureGroup {
                             ForEach(ts.filter { !$0.isDeleted }) { t in
                                 HStack {
-                                    Button { withAnimation(DS.spring) { _ = TaskActions.setDone(t, true) }; try? ctx.save() } label: { Image(systemName: "circle").foregroundStyle(DS.Palette.inkSoft) }
+                                    Button { _ = TaskActions.setDone(t, true); try? ctx.save() } label: { Image(systemName: "circle").foregroundStyle(DS.Palette.inkSoft) }
                                         .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) done")
                                     Text(t.title).font(DS.Font.body).lineLimit(2)
                                     Spacer()

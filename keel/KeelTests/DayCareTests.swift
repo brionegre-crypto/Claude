@@ -34,7 +34,7 @@ final class DayCareTests: XCTestCase {
         tasks[7].priority = .high
         let keep = DayLoad.keepers(tasks, count: 3)
         XCTAssertEqual(keep.count, 3)
-        XCTAssertTrue(keep.contains { $0.title == "t3" })
+        XCTAssertFalse(keep.contains { $0.title == "t3" })           // timed: it stays where it is anyway, not a pick
         XCTAssertTrue(keep.contains { $0.title == "t5" })
         XCTAssertTrue(keep.contains { $0.title == "t7" })
     }

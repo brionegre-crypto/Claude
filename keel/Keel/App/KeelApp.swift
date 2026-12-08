@@ -96,7 +96,7 @@ struct KeelApp: App {
                 #endif
                 MeetingAutopilot.syncActivity()                         // Lock Screen timer for a meeting in progress
                 KeyboardVoiceSession.shared.keelOpened()                 // keyboard mic ready without a trip to Keel (if chosen)
-                Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge() }   // HidrateSpark, Apple Watch and other apps' water; re-plan reminders
+                Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge(); WaterHealth.startObserving() }   // HidrateSpark, Apple Watch and other apps' water, live while Keel runs
                 // Shared items and the morning rollover: right after the first frame, they change what's on screen.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(600))

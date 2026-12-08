@@ -237,6 +237,9 @@ struct DrinksCard: View {
                     }
                     if !WaterHealth.otherSources.isEmpty {
                         Text("Includes " + WaterHealth.otherSources.joined(separator: ", ")).font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                    } else if WaterHealth.lastChecked != nil {
+                        Text("No water from other apps today. Using HidrateSpark? Turn on Apple Health → Water in its settings, and in iPhone Settings → Health → Data Access → Keel, allow Water.")
+                            .font(.caption2).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 16)
@@ -253,6 +256,8 @@ struct DrinksCard: View {
                 Button("Undo last", systemImage: "arrow.uturn.backward") { Drinks.undoLast(); tick += 1 }.font(.caption)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
+        .task { await WaterHealth.refresh(); tick += 1 }
         .padding(DS.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { PremiumSurface() }
@@ -431,9 +436,37 @@ enum WaterHealth {
         let pred = HKQuery.predicateForSamples(withStart: start, end: Date().addingTimeInterval(60))
         let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
         guard let found = try? await desc.result(for: store) else { return }
-        let mine = Bundle.main.bundleIdentifier ?? ""
-        let others = found.filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) }
-        otherAppsToday = Int(others.reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
-        otherSources = Array(Set(others.map { $0.sourceRevision.source.name })).sorted()
+        // Skip only the drinks this iPhone already counts (matched by their id). Skipping everything "from Keel" also
+        // dropped water logged with Keel on your Apple Watch or another device: water that never showed up here.
+        let local = Set(await MainActor.run { Drinks.today.map(\.id.uuidString) })
+        let others = found.filter { s in !((s.metadata?[HKMetadataKeyExternalUUID] as? String).map(local.contains) ?? false) }
+        let total = Int(others.reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
+        let names = Array(Set(others.map { $0.sourceRevision.source.name })).sorted()
+        lastChecked = Date()
+        if total != otherAppsToday || names != otherSources {
+            otherAppsToday = total
+            otherSources = names
+            await MainActor.run { NotificationCenter.default.post(name: changed, object: nil) }     // water cards redraw
+        }
+    }
+
+    /// Posted when water from Apple Health changes, so every water card shows it at once.
+    static let changed = Notification.Name("keel.water.changed")
+    static var lastChecked: Date?
+    private static var observer: HKObserverQuery?
+
+    /// While Keel runs, Apple Health tells it the moment new water arrives (your HidrateSpark syncing, a glass on
+    /// your Apple Watch): the total updates and the day's reminders re-plan, without reopening Keel.
+    static func startObserving() {
+        guard observer == nil, HKHealthStore.isHealthDataAvailable(), UserDefaults.standard.bool(forKey: "water.health.asked.v2") else { return }
+        let q = HKObserverQuery(sampleType: water, predicate: nil) { _, done, _ in
+            Task { @MainActor in
+                await WaterHealth.refresh()
+                Drinks.scheduleWaterNudge()
+                done()
+            }
+        }
+        observer = q
+        store.execute(q)
     }
 }
