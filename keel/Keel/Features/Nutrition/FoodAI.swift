@@ -74,7 +74,7 @@ enum FoodAI {
         return try? await s.respond(to: "Meal: \(text)\nAbout the person: \(context(ctx: ctx))", generating: Breakdown.self).content
     }
 
-    /// "Only half", "no cheese", "make it a large", "split with Brittney": the same meal, changed.
+    /// "Only half", "no cheese", "make it a large", "split it with my sister": the same meal, changed.
     static func revise(_ b: Breakdown, instruction: String) async -> Breakdown? {
         guard isAvailable else { return nil }
         let s = LanguageModelSession(instructions: breakdownRules + " You are changing a meal already broken down; keep what wasn't mentioned.")
