@@ -29,6 +29,7 @@ struct OnboardingFlow: View {
     @State private var notesImported = false
     @State private var showConnected = false
     @State private var showDiscover = false
+    @State private var showClaudeConnector = false
     @State private var page = 0
 
     /// welcome · connect your apps · tour of Keel · Today style · about you · Claude · done
@@ -75,6 +76,7 @@ struct OnboardingFlow: View {
         .sheet(isPresented: $showMeds) { NavigationStack { MedsView().toolbar { Button("Done") { showMeds = false } } } }
         .sheet(item: $tryTool) { ToolSheet(id: $0.id) }
         .sheet(isPresented: $showImport, onDismiss: { notesImported = true }) { NavigationStack { ImportView() } }
+        .sheet(isPresented: $showClaudeConnector) { NavigationStack { UseKeelInClaudeView().toolbar { Button("Done") { showClaudeConnector = false } } } }
         .sheet(isPresented: $showConnected) { NavigationStack { ConnectedAppsView().toolbar { Button("Done") { showConnected = false } } } }
         .sheet(isPresented: $showDiscover) { NavigationStack { ScrollView { DiscoverList { tryTool = ToolRoute(id: $0) }.padding() }.navigationTitle("More to find").toolbar { Button("Done") { showDiscover = false } } } }
         .sheet(isPresented: $showHabits) { NavigationStack { HabitLibraryView().toolbar { Button("Done") { showHabits = false } } } }
@@ -377,6 +379,17 @@ struct OnboardingFlow: View {
                 bullet("key.fill", "Your key, your bill", "With a Claude API key, requests go straight from your device to Anthropic, which bills you per use. Most people spend a few dollars a month.")
                 bullet("exclamationmark.circle", "Not the same as Claude Pro", "A Claude Pro or Max chat subscription can't be connected to other apps. You need an API key from the Anthropic Console, with a payment method added there.")
             }
+            Button { showClaudeConnector = true } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Already pay for Claude? Use Keel inside your Claude app", systemImage: "arrow.left.arrow.right.circle.fill").font(DS.Font.headline)
+                    Text("Add Keel as a connector in Claude (Pro, Max or free). No key, nothing extra to pay.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(DS.Space.m)
+                .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("onboarding.useInClaude")
             if keyOK {
                 Label("Claude is connected", systemImage: "checkmark.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
             } else if KeelServer.serverClaude {

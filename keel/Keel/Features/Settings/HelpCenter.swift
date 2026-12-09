@@ -290,7 +290,7 @@ enum HelpLibrary {
               steps: ["Settings → AI & Privacy → AI Model → choose the model → its Key screen → Show Key.", "Unlock with Face ID; copy it if you need it (it clears from the clipboard after 2 minutes)."],
               keywords: "api key show copy claude chatgpt gemini lost"),
         HowTo(id: "connector", area: .ai, question: "Let Claude read my Keel day",
-              steps: ["In Claude: Settings → Connectors → Add custom connector → your Keel server address followed by /mcp.", "Tap Connect and enter your connector password (KEEL_MCP_TOKEN from Cloudflare), then Allow.", "Claude can then see your plan, tasks, notes and promises, and add tasks."],
+              steps: ["In Keel: Settings → Use Keel in Claude. Copy the address and tap Get a connect code.", "In Claude: Settings → Connectors → Add custom connector, name it Keel and paste the address.", "Tap Connect, type the connect code, then Allow. Claude can then see your plan, tasks, notes and promises, and add tasks. It uses your own Claude plan; no API key needed."],
               keywords: "claude connector mcp chat assistant"),
         HowTo(id: "instantmail", area: .inbox, question: "Get new-mail alerts instantly",
               steps: ["Needs your Keel server with its Apple push key. Help → Keel status shows whether it's on.", "Outlook works once that's set; Gmail also needs Google's notice service (see the setup guide). iCloud and other mail use background refresh."],

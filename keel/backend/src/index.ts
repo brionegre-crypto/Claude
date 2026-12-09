@@ -8,7 +8,7 @@ import { handleBooking } from "./booking";
 import { handlePush } from "./push";
 import { handleSupport } from "./support";
 import { handleRead } from "./read";
-import { handleOAuth, isMcpAccess, mcpUnauthorized } from "./oauth";
+import { handleOAuth, mcpUser, mcpUnauthorized, newConnectCode } from "./oauth";
 
 export interface Env {
   KEEL: KVNamespace;
@@ -37,6 +37,7 @@ export interface Env {
  *   GET  /actions       iPhone pulls actions Claude queued (add_task, start_focus), then clears. [device token]
  *   /r/new, /r/<id>.gif, /r/status   Read statuses for emails you choose to track (see read.ts).
  *   /team, /t/:id       Team boards: shared tasks with assignees, comments, @mentions, activity.   [link]
+ *   POST /connect/code  One-time code to connect your own Keel in your Claude app.             [device token]
  *   POST /mcp           Remote MCP server for Claude / Claude Duet custom connectors.             [MCP token]
  *   POST /push/*        Instant mail alerts: Gmail/Outlook notices → silent push to wake the app (see push.ts).
  *   GET  /support       Support page and contact form (App Store Support URL).
@@ -102,15 +103,21 @@ export default {
       await env.KEEL.put(ns(uid, "actions"), "[]");
       return new Response(actions, { headers: { "content-type": "application/json" } });
     }
+    // The Keel app asks for a one-time code to connect this person's own Keel in their Claude app.
+    if (url.pathname === "/connect/code" && req.method === "POST") {
+      if (!device) return unauthorized();
+      return json({ code: await newConnectCode(env, uid), expiresIn: 900, server: `${url.origin}/mcp` });
+    }
     // Claude connector: signed in through OAuth (oauth.ts), or with the KEEL_MCP_TOKEN directly.
     if (url.pathname.startsWith("/.well-known/") || url.pathname.startsWith("/oauth/") || (url.pathname === "/mcp" && req.method === "OPTIONS")) {
       const r = await handleOAuth(req, env, url);
       if (r) return r;
     }
     if (url.pathname === "/mcp") {
-      if (!(mcp || (await isMcpAccess(bearer, env)))) return mcpUnauthorized(url);
+      const mcpUid = mcp ? "owner" : await mcpUser(bearer, env);
+      if (!mcpUid) return mcpUnauthorized(url);
       if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST", "access-control-allow-origin": "*" } });
-      const r = await handleMCP(req, env);
+      const r = await handleMCP(req, env, mcpUid);
       const h = new Headers(r.headers); h.set("access-control-allow-origin", "*");
       return new Response(r.body, { status: r.status, headers: h });
     }

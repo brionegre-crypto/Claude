@@ -5,14 +5,15 @@ import type { Env } from "./index";
  *   GET  /.well-known/oauth-protected-resource[/mcp]   which sign-in service protects /mcp
  *   GET  /.well-known/oauth-authorization-server       where to register, approve and get tokens
  *   POST /oauth/register     Claude registers itself (gets a client id)
- *   GET  /oauth/authorize    the approval page: you type your connector password (KEEL_MCP_TOKEN) to say yes
+ *   GET  /oauth/authorize    the approval page: a one-time connect code from the Keel app (each person's own space),
+ *                            or the owner's connector password (KEEL_MCP_TOKEN)
  *   POST /oauth/authorize    checks it and sends Claude back with a one-time code
  *   POST /oauth/token        code (or refresh token) → access token for /mcp
  * Access tokens last 1 hour and renew themselves; refresh tokens last 90 days. Turning access off:
  * change KEEL_MCP_TOKEN in Cloudflare (old approvals stop at their next renewal).
  */
 type Client = { redirect_uris: string[]; name: string; at: number };
-type Grant = { client_id: string; redirect_uri: string; challenge: string; gen: string };
+type Grant = { client_id: string; redirect_uri: string; challenge: string; gen: string; uid?: string };
 
 const rid = (n = 24) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -31,11 +32,23 @@ async function s256(verifier: string): Promise<string> {
   return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** True when the bearer is an access token Claude got by signing in. */
-export async function isMcpAccess(bearer: string | undefined, env: Env): Promise<boolean> {
-  if (!bearer || !bearer.startsWith("kat_")) return false;
-  const gen = await env.KEEL.get(`oauth:at:${bearer}`);
-  return gen !== null && gen === (await generation(env));
+/** Whose Keel this access token opens ("owner" or a tester's id), or null when it isn't valid. */
+export async function mcpUser(bearer: string | undefined, env: Env): Promise<string | null> {
+  if (!bearer || !bearer.startsWith("kat_")) return null;
+  const raw = await env.KEEL.get(`oauth:at:${bearer}`);
+  if (raw === null) return null;
+  const t = raw.startsWith("{") ? (JSON.parse(raw) as { gen: string; uid: string }) : { gen: raw, uid: "owner" };   // older tokens: the owner's
+  if (t.gen !== (await generation(env))) return null;
+  if (t.uid !== "owner" && !(await env.KEEL.get(`member:${t.uid}`))) return null;   // account deleted
+  return t.uid;
+}
+
+/** The Keel app asks for a one-time code (Settings → Use Keel in Claude) to type on the approval page. */
+export async function newConnectCode(env: Env, uid: string): Promise<string> {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => letters[b % letters.length]).join("");
+  await env.KEEL.put(`oauth:pair:${code}`, uid, { expirationTtl: 15 * 60 });
+  return code;
 }
 
 /** The 401 that tells Claude where to sign in. */
@@ -88,7 +101,6 @@ export async function handleOAuth(req: Request, env: Env, url: URL): Promise<Res
     const client = raw ? (JSON.parse(raw) as Client) : null;
     if (!client || !client.redirect_uris.includes(redirect)) return page("Can't connect", `<p>This sign-in link isn't valid. Start again from the app that sent you here.</p>`, 400);
     if (!challenge || method !== "S256") return page("Can't connect", `<p>This app didn't send a secure sign-in request (PKCE S256).</p>`, 400);
-    if (!env.KEEL_MCP_TOKEN) return page("Not set up yet", `<p>Add a <b>KEEL_MCP_TOKEN</b> secret to your Keel server in Cloudflare first, then try again.</p>`, 503);
 
     const hidden = (["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"] as const)
       .map((k) => `<input type="hidden" name="${k}" value="${esc(q.get(k) ?? "")}">`).join("");
@@ -97,8 +109,8 @@ export async function handleOAuth(req: Request, env: Env, url: URL): Promise<Res
       <p>It will be able to read your tasks, today's plan, notes and promises, and add tasks or suggest a focus session.</p>
       ${err ? `<p class="err">${err}</p>` : ""}
       <form method="post">${hidden}
-        <label>Your Keel connector password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
-        <p class="muted">It's the KEEL_MCP_TOKEN you saved in Cloudflare (keel-backend → Settings → Variables and Secrets).</p>
+        <label>Your Keel connect code<input name="password" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required autofocus></label>
+        <p class="muted">In the Keel app: Settings → Use Keel in Claude → Get a connect code. It works once, for 15 minutes, and connects only your own Keel.</p>
         <button type="submit" name="decision" value="allow">Allow</button>
         <button type="submit" name="decision" value="deny" class="secondary" formnovalidate>Cancel</button>
       </form>`);
@@ -115,12 +127,20 @@ export async function handleOAuth(req: Request, env: Env, url: URL): Promise<Res
     const ip = req.headers.get("cf-connecting-ip") ?? "x";
     const tries = Number((await env.KEEL.get(`oauth:tries:${ip}`)) ?? 0);
     if (tries >= 8) return form("Too many tries. Wait an hour and try again.");
-    if ((q.get("password") ?? "") !== env.KEEL_MCP_TOKEN) {
+    const typed = (q.get("password") ?? "").trim();
+    let uid: string | null = null;
+    if (env.KEEL_MCP_TOKEN && typed === env.KEEL_MCP_TOKEN) uid = "owner";
+    else if (/^[A-Za-z0-9]{8}$/.test(typed)) {
+      const k = `oauth:pair:${typed.toUpperCase()}`;
+      uid = await env.KEEL.get(k);
+      if (uid) await env.KEEL.delete(k);                                  // one use only
+    }
+    if (!uid) {
       await env.KEEL.put(`oauth:tries:${ip}`, String(tries + 1), { expirationTtl: 3600 });
-      return form("That password doesn't match. Check KEEL_MCP_TOKEN in Cloudflare.");
+      return form("That code doesn't work. Get a new one in the Keel app (codes last 15 minutes and work once).");
     }
     const code = "kcode_" + rid();
-    const grant: Grant = { client_id: clientId, redirect_uri: redirect, challenge, gen: await generation(env) };
+    const grant: Grant = { client_id: clientId, redirect_uri: redirect, challenge, gen: await generation(env), uid };
     await env.KEEL.put(`oauth:code:${code}`, JSON.stringify(grant), { expirationTtl: 300 });
     back.searchParams.set("code", code);
     if (state) back.searchParams.set("state", state);
@@ -133,10 +153,10 @@ export async function handleOAuth(req: Request, env: Env, url: URL): Promise<Res
       ? new URLSearchParams(Object.entries((await req.json().catch(() => ({}))) as Record<string, string>))
       : new URLSearchParams(await req.text());
     const gen = await generation(env);
-    const issue = async (clientId: string) => {
+    const issue = async (clientId: string, uid = "owner") => {
       const access = "kat_" + rid(), refresh = "krt_" + rid();
-      await env.KEEL.put(`oauth:at:${access}`, gen, { expirationTtl: 3600 });
-      await env.KEEL.put(`oauth:rt:${refresh}`, JSON.stringify({ client_id: clientId, gen }), { expirationTtl: 90 * 86_400 });
+      await env.KEEL.put(`oauth:at:${access}`, JSON.stringify({ gen, uid }), { expirationTtl: 3600 });
+      await env.KEEL.put(`oauth:rt:${refresh}`, JSON.stringify({ client_id: clientId, gen, uid }), { expirationTtl: 90 * 86_400 });
       return j({ access_token: access, token_type: "Bearer", expires_in: 3600, refresh_token: refresh, scope: "keel" });
     };
 
@@ -150,16 +170,16 @@ export async function handleOAuth(req: Request, env: Env, url: URL): Promise<Res
       if (f.get("client_id") && f.get("client_id") !== g.client_id) return j({ error: "invalid_client" }, 400);
       if ((await s256(f.get("code_verifier") ?? "")) !== g.challenge) return j({ error: "invalid_grant", error_description: "PKCE check failed" }, 400);
       if (g.gen !== gen) return j({ error: "invalid_grant" }, 400);
-      return issue(g.client_id);
+      return issue(g.client_id, g.uid ?? "owner");
     }
     if (f.get("grant_type") === "refresh_token") {
       const rt = f.get("refresh_token") ?? "";
       const raw = await env.KEEL.get(`oauth:rt:${rt}`);
       if (!raw) return j({ error: "invalid_grant" }, 400);
-      const r = JSON.parse(raw) as { client_id: string; gen: string };
+      const r = JSON.parse(raw) as { client_id: string; gen: string; uid?: string };
       if (r.gen !== gen) { await env.KEEL.delete(`oauth:rt:${rt}`); return j({ error: "invalid_grant" }, 400); }
       await env.KEEL.delete(`oauth:rt:${rt}`);                            // rotate
-      return issue(r.client_id);
+      return issue(r.client_id, r.uid ?? "owner");
     }
     return j({ error: "unsupported_grant_type" }, 400);
   }

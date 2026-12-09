@@ -1,3 +1,4 @@
+import { ns } from "./auth";
 import type { Env } from "./index";
 import { json } from "./ai";
 
@@ -174,7 +175,7 @@ type Snapshot = {
 
 const emptyNote = "No snapshot yet: open Keel on the iPhone once (with Settings → Claude connector on).";
 
-export async function handleMCP(req: Request, env: Env): Promise<Response> {
+export async function handleMCP(req: Request, env: Env, uid = "owner"): Promise<Response> {
   const msg = (await req.json()) as { id?: number | string; method: string; params?: any };
   const reply = (result: unknown) => json({ jsonrpc: "2.0", id: msg.id, result });
 
@@ -194,7 +195,7 @@ export async function handleMCP(req: Request, env: Env): Promise<Response> {
     case "tools/list":
       return reply({ tools: TOOLS });
     case "tools/call": {
-      const snap = ((await env.KEEL.get("snapshot", "json")) ?? {}) as Snapshot;
+      const snap = ((await env.KEEL.get(ns(uid, "snapshot"), "json")) ?? {}) as Snapshot;
       const args = msg.params?.arguments ?? {};
       const text = (t: unknown) => reply({ content: [{ type: "text", text: typeof t === "string" ? t : JSON.stringify(t, null, 2) }] });
       switch (msg.params?.name) {
@@ -236,9 +237,9 @@ export async function handleMCP(req: Request, env: Env): Promise<Response> {
           return text(snap.top3 && snap.top3.items ? snap.top3 : "No Top 3 picked today.");
         default: {
           if (QUEUED.has(msg.params?.name)) {
-            const queue = ((await env.KEEL.get("actions", "json")) ?? []) as unknown[];
+            const queue = ((await env.KEEL.get(ns(uid, "actions"), "json")) ?? []) as unknown[];
             queue.push({ type: msg.params.name, args, at: new Date().toISOString() });
-            await env.KEEL.put("actions", JSON.stringify(queue.slice(-200)));
+            await env.KEEL.put(ns(uid, "actions"), JSON.stringify(queue.slice(-200)));
             const sendNote = msg.params.name === "draft_email" || msg.params.name === "draft_text"
               ? " It won't be sent: the user checks and sends it on their iPhone."
               : "";

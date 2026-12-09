@@ -602,6 +602,12 @@ final class KeelTourUITests: XCTestCase {
         tap(cont)   // about you
         tap(cont)   // Claude
         checkpoint("w5-claude")
+        let useInClaude = app.buttons["onboarding.useInClaude"]
+        XCTAssertTrue(useInClaude.waitForExistence(timeout: 5), "no Use Keel in Claude link")
+        tap(useInClaude)
+        XCTAssertTrue(app.navigationBars["Use Keel in Claude"].waitForExistence(timeout: 8), "Use Keel in Claude didn't open")
+        checkpoint("w6-use-in-claude")
+        tap(app.navigationBars.buttons["Done"].firstMatch)
         tap(cont)
         let open = app.buttons["Open Today"]
         XCTAssertTrue(open.waitForExistence(timeout: 8), "no last step")

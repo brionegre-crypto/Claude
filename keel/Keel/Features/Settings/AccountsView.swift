@@ -106,6 +106,7 @@ struct AccountsView: View {
                     SettingsRow(title: "Appearance", symbol: "textformat.size", color: .gray, value: appearance.capitalized) { AppearanceSettings() }
                     SettingsRow(title: "Siri & Shortcuts", symbol: "waveform", color: .purple) { SiriSettings() }
                     SettingsRow(title: "AI & Privacy", symbol: "hand.raised.fill", color: .blue, value: privateMode ? "Private" : nil) { PrivacySettings() }
+                    SettingsRow(title: "Use Keel in Claude", symbol: "sparkles", color: .orange) { UseKeelInClaudeView() }
                 } header: { Text("Look & Feel, AI") }
 
                 Section {
@@ -1388,6 +1389,7 @@ private struct SettingsSearchResults: View {
             e("Appearance & Text Size", "textformat.size", .gray, "appearance dark light theme color accent icon text size bigger font calm haptics") { AppearanceSettings() },
             e("Siri & Shortcuts", "waveform", .purple, "siri shortcuts voice") { SiriSettings() },
             e("AI & Privacy", "hand.raised.fill", .blue, "ai claude chatgpt gemini key server private apple intelligence memory") { PrivacySettings() },
+            e("Use Keel in Claude", "sparkles", .orange, "claude connector mcp pro max subscription plan app") { UseKeelInClaudeView() },
             e("Help: How do I…", "questionmark.bubble.fill", .indigo, "help how guide tutorial") { HelpCenterView() },
             e("How Keel Works", "questionmark", .teal, "features guide explained") { FeatureGuideView() },
             e("Data & Storage", "externaldrive.fill", .gray, "backup restore export everything zip markdown erase import storage crash reports diagnostics") { DataSettings() },
