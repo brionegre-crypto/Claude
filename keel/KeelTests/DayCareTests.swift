@@ -320,3 +320,23 @@ final class PeriodGoalsTests: XCTestCase {
     }
 
 }
+
+/// Snap a meal on a real photo (run with TEST_RUNNER_KEEL_MEAL_PHOTO=/path/to.jpg): prints what each reader finds.
+@MainActor
+final class MealPhotoTests: XCTestCase {
+    func testReadsAMealPhoto() async throws {
+        guard let path = ProcessInfo.processInfo.environment["KEEL_MEAL_PHOTO"], let img = UIImage(contentsOfFile: path) else {
+            throw XCTSkip("no meal photo given")
+        }
+        let old = await MealVision.onDevice(img)
+        print("MEAL old labels:", old.map { "\($0.food.name) \(Int($0.food.facts.calories ?? 0)) kcal" })
+        print("MEAL appleCanSee:", MealVision.appleCanSee)
+        guard MealVision.appleCanSee else { throw XCTSkip("Apple Intelligence can't read photos here") }
+        let new = await MealVision.withApple(img)
+        for d in new {
+            print("MEAL apple:", d.food.name, "|", d.food.serving, "|", Int(d.food.grams ?? 0), "g |", Int(d.food.facts.calories ?? 0), "kcal | P",
+                  Int(d.food.facts.protein ?? 0), "C", Int(d.food.facts.carbs ?? 0), "F", Int(d.food.facts.fat ?? 0), "| conf", d.confidence)
+        }
+        XCTAssertFalse(new.isEmpty, "Apple Intelligence found nothing on a plate of food")
+    }
+}

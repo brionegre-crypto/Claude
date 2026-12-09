@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftData
 import PhotosUI
 import Vision
+import FoundationModels
 
 // MARK: - A food you can pick: from Keel's catalog, your own history, your scanned library, or the open food database
 
@@ -850,7 +851,7 @@ enum MealVision {
         let labels: [(String, Double)] = await Task.detached(priority: .userInitiated) {
             let req = VNClassifyImageRequest()
             try? VNImageRequestHandler(cgImage: cg, orientation: .up).perform([req])
-            return (req.results ?? []).filter { $0.confidence > 0.12 }.sorted { $0.confidence > $1.confidence }.prefix(12)
+            return (req.results ?? []).filter { $0.confidence > 0.3 }   // low-confidence labels were the wrong guesses.sorted { $0.confidence > $1.confidence }.prefix(12)
                 .map { ($0.identifier.replacingOccurrences(of: "_", with: " "), Double($0.confidence)) }
         }.value
         var out: [DetectedFood] = []
@@ -869,6 +870,81 @@ enum MealVision {
             }
         }
         return out
+    }
+
+    // MARK: Apple's own AI reads the photo on this iPhone (iOS 27). Private Cloud Compute needs an Apple-granted
+    // entitlement Keel doesn't have yet; without it FoundationModels stops the app, so it's never used here.
+
+    @Generable
+    struct PlateRead {
+        @Generable struct Item {
+            @Guide(description: "The specific food or drink, e.g. 'white rice', 'grilled chicken breast', 'ranch dressing'") var name: String
+            @Guide(description: "The portion in everyday words, e.g. '1 cup', '2 slices', '1 medium'") var portion: String
+            @Guide(description: "Estimated weight of this portion in grams") var grams: Double
+            @Guide(description: "Calories for this portion") var calories: Double
+            @Guide(description: "Protein grams for this portion") var protein: Double
+            @Guide(description: "Carbohydrate grams for this portion") var carbs: Double
+            @Guide(description: "Fat grams for this portion") var fat: Double
+            @Guide(description: "Fiber grams for this portion") var fiber: Double
+            @Guide(description: "How sure you are this item and portion are right, from 0 to 1") var confidence: Double
+        }
+        @Guide(description: "Each distinct food or drink you can actually see; empty if there's no food", .maximumCount(10)) var items: [Item]
+    }
+
+    static let plateInstructions = """
+        You are a careful dietitian looking at one meal photo. List only foods and drinks you can actually see; never guess \
+        dishes that aren't there. Name each one specifically (the cooking method matters: fried vs grilled). Judge the portion \
+        from the plate, bowl, cup, hand or utensils (a dinner plate is about 27 cm across). Count visible oil, butter, cheese \
+        and sauces as their own items. Give realistic numbers for that portion. Use a low confidence when unsure.
+        """
+
+    /// True when this iPhone's Apple Intelligence can look at photos (iOS 27 and later).
+    static var appleCanSee: Bool {
+        if #available(iOS 27.0, *) {
+            return SystemLanguageModel.default.isAvailable && SystemLanguageModel.default.capabilities.contains(.vision)
+        }
+        return false
+    }
+
+    static func withApple(_ image: UIImage) async -> [DetectedFood] {
+        guard #available(iOS 27.0, *), let cg = resized(image, maxSide: 1024).cgImage else { return [] }
+        func ask(_ session: LanguageModelSession) async -> PlateRead? {
+            try? await session.respond(generating: PlateRead.self) {
+                "What's on this plate? Each item with its portion and nutrition."
+                Attachment(cg)
+            }.content
+        }
+        guard SystemLanguageModel.default.capabilities.contains(.vision),
+              let read = await ask(LanguageModelSession(model: SystemLanguageModel.default, instructions: plateInstructions)) else { return [] }
+        return read.items.compactMap { i in
+            guard !i.name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+            var f = NutritionFacts()
+            f.calories = i.calories; f.protein = i.protein; f.carbs = i.carbs; f.fat = i.fat; f.fiber = i.fiber
+            return detected(name: i.name, portion: i.portion, grams: i.grams, facts: f, confidence: i.confidence)
+        }
+    }
+
+    /// One found item, checked against real food data: when Keel's catalog (USDA) has the same food with a known weight,
+    /// its numbers are used for the estimated grams; otherwise the AI's numbers, with calories kept consistent with the macros.
+    static func detected(name: String, portion: String, grams: Double, facts: NutritionFacts, confidence: Double, emoji: String? = nil) -> DetectedFood {
+        var f = facts
+        let label = portion.isEmpty ? "1 serving" : portion
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        let lower = clean.lowercased()
+        if grams > 0, let m = FoodCatalog.search(clean, in: FoodCatalog.all, limit: 1).first, let mg = m.grams, mg > 0 {
+            let mn = m.name.lowercased()
+            if mn == lower || mn.hasPrefix(lower) || lower.hasPrefix(mn) {
+                f = m.facts.scaled(grams / mg)
+            }
+        }
+        // Calories should roughly equal 4·protein + 4·carbs + 9·fat; a model's total that's far off gets corrected.
+        let fromMacros = 4 * (f.protein ?? 0) + 4 * (f.carbs ?? 0) + 9 * (f.fat ?? 0)
+        if fromMacros > 20, let c = f.calories, abs(c - fromMacros) / fromMacros > 0.25 { f.calories = fromMacros.rounded() }
+        f.servingLabel = label
+        let food = CatalogFood(id: "p:" + UUID().uuidString, emoji: emoji ?? FoodCatalog.emoji(for: clean),
+                               name: clean.prefix(1).uppercased() + clean.dropFirst(), serving: label,
+                               grams: grams > 0 ? grams : nil, facts: f, source: .photo)
+        return DetectedFood(food: food, confidence: min(1, max(0, confidence)))
     }
 
     static var canSharpen: Bool { DirectAI.isConfigured }
@@ -891,7 +967,7 @@ enum MealVision {
                                      "properties": ["items": ["type": "array", "items": item] as [String: Any]]]
         let data = try await DirectAI.json(
             task: "meal_photo",
-            system: "You are a careful dietitian estimating what is in a meal photo. List each distinct food or drink separately (e.g. rice, chicken, sauce, drink). Estimate the visible portion from plate, bowl and utensil sizes, and give realistic totals for that portion, including cooking oil and sauces you can see. Confidence is 0 to 1. Use one food emoji per item. If nothing edible is visible, return no items.",
+            system: plateInstructions + " Confidence is 0 to 1. Use one food emoji per item. If nothing edible is visible, return no items.",
             user: "What's in this meal, with portions and nutrition for each item?",
             schema: schema, images: [jpeg])
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let items = obj["items"] as? [[String: Any]] else { return [] }
@@ -902,11 +978,8 @@ enum MealVision {
             f.calories = n(d, "calories"); f.protein = n(d, "protein"); f.carbs = n(d, "carbs"); f.fat = n(d, "fat")
             f.fiber = n(d, "fiber"); f.sugar = n(d, "sugar"); f.sodiumMg = n(d, "sodium_mg")
             let portion = (d["portion"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving"
-            f.servingLabel = portion
-            let emoji = (d["emoji"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(2)) } ?? FoodCatalog.emoji(for: name)
-            let food = CatalogFood(id: "p:" + UUID().uuidString, emoji: emoji, name: name.prefix(1).uppercased() + name.dropFirst(), serving: portion,
-                                   grams: n(d, "grams") > 0 ? n(d, "grams") : nil, facts: f, source: .photo)
-            return DetectedFood(food: food, confidence: min(1, max(0, n(d, "confidence"))))
+            let emoji = (d["emoji"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(2)) }
+            return detected(name: name, portion: portion, grams: n(d, "grams"), facts: f, confidence: n(d, "confidence"), emoji: emoji)
         }
     }
 
@@ -924,11 +997,11 @@ enum MealVision {
 struct MealScanView: View {
     var onAdd: ([PlateItem]) -> Void
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("nutrition.photo.autoSharpen") private var autoSharpen = false
     @State private var image: UIImage?
     @State private var found: [DetectedFood] = []
     @State private var busy = false
     @State private var sharpened = false
+    @State private var readBy = ""          // who read this photo, for the footer
     @State private var error: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var showCamera = false
@@ -1006,12 +1079,12 @@ struct MealScanView: View {
                     }
                 } header: { Text("On the plate") } footer: {
                     Text(sharpened ? "Portions estimated by \(MealVision.sharpenName) from your photo. Adjust anything that looks off." :
-                         "Found on this iPhone. Portions start at one typical serving; adjust them with + and −.")
+                         !readBy.isEmpty ? "Portions estimated by \(readBy) from your photo, checked against USDA food data where Keel has it. Adjust anything that looks off." :
+                         "A rough guess: this iPhone can only name broad foods from a photo. Check each item, or add your own AI key in Settings → AI & Privacy for an accurate read.")
                 }
                 if MealVision.canSharpen && !sharpened {
                     Section {
                         Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "wand.and.stars") }
-                        Toggle("Always do this for meal photos", isOn: $autoSharpen)
                     } footer: { Text("Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
                 }
                 if let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
@@ -1051,15 +1124,26 @@ struct MealScanView: View {
         }
     }
 
+    /// The best reader available goes first: your own AI key, then Apple Intelligence's photo reading (iOS 27),
+    /// and only then the basic on-device labels (which can only name broad foods).
     private func analyze(_ img: UIImage) async {
         let upright = MealVision.resized(img, maxSide: 1600)
         withAnimation { image = upright }
-        busy = true
         sharpened = false
         error = nil
+        found = []
+        if MealVision.canSharpen {
+            await sharpen()
+            if sharpened && !found.isEmpty { return }
+        }
+        busy = true
+        defer { busy = false }
+        if MealVision.appleCanSee {
+            let items = await MealVision.withApple(upright)
+            if !items.isEmpty { withAnimation(DS.spring) { found = items }; readBy = "Apple Intelligence"; error = nil; return }
+        }
         found = await MealVision.onDevice(upright)
-        busy = false
-        if autoSharpen && MealVision.canSharpen { await sharpen() }
+        readBy = ""
     }
 
     private func sharpen() async {
