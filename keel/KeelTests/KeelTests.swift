@@ -1157,7 +1157,7 @@ final class KeelTests: XCTestCase {
     func testKeelVoiceTranscribesSpeech() async throws {
         guard let url = Bundle(for: KeelTests.self).url(forResource: "dictation-sample", withExtension: "aiff") else { throw XCTSkip("no fixture") }
         let text: String
-        do { text = try await KeelVoice.transcribe(file: url, vocabulary: ["Priya Shah"]) }
+        do { text = try await KeelVoice.transcribe(file: url, vocabulary: ["Priya Shah"], timeout: .seconds(120)) }
         catch { throw XCTSkip("speech recognition unavailable here: \(error.localizedDescription)") }
         XCTAssertFalse(text.isEmpty, "heard nothing")
         XCTAssertTrue(text.localizedCaseInsensitiveContains("budget"), text)

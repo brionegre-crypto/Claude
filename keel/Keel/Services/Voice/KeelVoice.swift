@@ -256,8 +256,30 @@ final class KeelVoice {
 
     // MARK: Files (imports, and the engine's own tests)
 
-    /// Transcribes a recording. Uses SpeechAnalyzer when it can, else the older recognizer.
-    static func transcribe(file url: URL, vocabulary: [String] = []) async throws -> String {
+    struct TimedOut: LocalizedError { var errorDescription: String? { "Transcription took too long. Try again in a moment." } }
+
+    /// Transcribes a recording, but never waits forever: if the speech model doesn't download or answer in time
+    /// (no network, a stuck system service), it gives up with an error instead of spinning. The time allowed
+    /// scales with the recording's length.
+    static func transcribe(file url: URL, vocabulary: [String] = [], timeout: Duration? = nil) async throws -> String {
+        let seconds = (try? AVAudioFile(forReading: url)).map { Double($0.length) / max(1, $0.fileFormat.sampleRate) } ?? 60
+        let limit = timeout ?? .seconds(max(90, seconds * 3))
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<String, Error>) in
+            let once = ResumeOnce(c)
+            let work = Task { @MainActor in
+                do { once.resume(.success(try await transcribeNow(file: url, vocabulary: vocabulary))) }
+                catch { once.resume(.failure(error)) }
+            }
+            Task {
+                try? await Task.sleep(for: limit)
+                work.cancel()
+                once.resume(.failure(TimedOut()))
+            }
+        }
+    }
+
+    /// Uses SpeechAnalyzer when it can, else the older recognizer.
+    private static func transcribeNow(file url: URL, vocabulary: [String]) async throws -> String {
         if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) {
             let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
             if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await install.downloadAndInstall() }
@@ -351,5 +373,16 @@ private final class Feeder: @unchecked Sendable {
         for i in 0..<Int(buffer.frameLength) { sum += ch[i] * ch[i] }
         let rms = (sum / Float(buffer.frameLength)).squareRoot()
         return min(1, max(0, (20 * log10(max(rms, 1e-6)) + 50) / 50))        // -50 dB … 0 dB
+    }
+}
+
+/// Resumes a continuation exactly once, whichever side (the work or its time limit) finishes first.
+private final class ResumeOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var c: CheckedContinuation<String, Error>?
+    init(_ c: CheckedContinuation<String, Error>) { self.c = c }
+    func resume(_ r: Result<String, Error>) {
+        lock.lock(); let cont = c; c = nil; lock.unlock()
+        cont?.resume(with: r)
     }
 }

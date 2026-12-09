@@ -21,16 +21,23 @@ struct KeelApp: App {
         MailRevision.startListening()           // the Inbox redraws its list only when mail actually changed
         UNUserNotificationCenter.current().delegate = NotificationHandler.shared
         TaskAlerts.registerCategories()
-        WatchBridge.shared.activate()
         KeelDiagnostics.shared.start()
-        LagWatch.shared.start()                 // notes any freeze over 250 ms and where (Settings → Data & Storage)           // crash & hang reports (kept on device; shared only if you turn it on)
-        if !KeelRuntime.isTesting {
-            KeelTips.configure()                 // one-time tips that explain features where you use them
-            KeychainStore.moveToICloudKeychain() // AI keys and sign-ins follow you to your Mac and iPad
+        LagWatch.shared.start()                 // notes any freeze over 250 ms and where (Settings → Data & Storage)
+        // Opening fast: only what the first screen needs runs before it draws. The rest waits a moment, so the
+        // first frame and your first taps never queue behind setup.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(700))
+            WatchBridge.shared.activate()
+            if !KeelRuntime.isTesting {
+                KeelTips.configure()                 // one-time tips that explain features where you use them
+                KeychainStore.moveToICloudKeychain() // AI keys and sign-ins follow you to your Mac and iPad (once)
+            }
+            if Throttle.due("launch.reminders", every: 6 * 3600) {
+                if !UserDefaults.standard.bool(forKey: Prefs.reviewReminderOff) { WeeklyReview.scheduleReminder() }
+                if !UserDefaults.standard.bool(forKey: "dayReview.off") { DayReviewView.scheduleReminder() }
+                Journal.scheduleReminder()
+            }
         }
-        if !UserDefaults.standard.bool(forKey: Prefs.reviewReminderOff) { WeeklyReview.scheduleReminder() }
-        if !UserDefaults.standard.bool(forKey: "dayReview.off") { DayReviewView.scheduleReminder() }
-        Journal.scheduleReminder()
     }
 
     var body: some Scene {
@@ -54,21 +61,23 @@ struct KeelApp: App {
                     if KeelRuntime.isDemo { await DemoData.seedEvents(); SyncEngine.shared.configure(container: container); return }   // nothing real: no sync, no prompts
                     #endif
                     _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                    SyncEngine.shared.configure(container: container)
+                    try? await Task.sleep(for: .milliseconds(600))     // the first screen draws and answers taps first
                     if !KeelRuntime.isTesting {
                         SettingsSync.shared.start()                          // your settings on every device
                         MailAccountSync.adopt(ctx: container.mainContext)    // mail accounts added on your other devices
                         MailAccountSync.publish(ctx: container.mainContext)
                     }
-                    SyncEngine.shared.configure(container: container)
-                    MedEngine.scheduleAll(ctx: container.mainContext)
+                    // Medication alerts read every dose you've logged; once a few hours is plenty (and on any change).
+                    if Throttle.due("launch.meds", every: 3 * 3600) { MedEngine.scheduleAll(ctx: container.mainContext) }
                     // Asks once for full-screen task alarms, but never on top of onboarding or What's new.
                     let d = UserDefaults.standard
                     if TaskAlarms.globalOn, d.bool(forKey: "onboarding.done"), d.string(forKey: Discover.seenKey) == Discover.version {
                         _ = await TaskAlarms.authorize()
                     }
                     BreakReminders.schedule()
-                    TaskDedupe.run(ctx: container.mainContext)           // clears duplicate tasks left by older builds
-                    try? await Task.sleep(for: .seconds(1.5))           // let the first screen draw before the big sync
+                    try? await Task.sleep(for: .seconds(1))             // let the first screen settle before the big sync
+                    if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: container.mainContext) }   // duplicates left by older builds
                     await SyncEngine.shared.syncMail()                   // new mail now; housekeeping only if 10+ minutes since the last
                     SyncEngine.scheduleNextRefresh()
                     try? await Task.sleep(for: .seconds(2))
