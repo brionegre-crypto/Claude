@@ -16,7 +16,7 @@ final class CloudAI {
             return try JSONDecoder().decode(T.self, from: data)
         }
         // Optional Keel server; when neither is set up, fail fast so AIRouter uses Apple Intelligence.
-        guard let endpoint = KeelServer.endpoint("v1/messages"), KeelServer.isConfigured else { throw CloudError.notConfigured }
+        guard let endpoint = KeelServer.endpoint("v1/messages"), KeelServer.serverClaude else { throw CloudError.notConfigured }
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

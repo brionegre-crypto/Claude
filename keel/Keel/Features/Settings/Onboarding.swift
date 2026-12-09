@@ -100,8 +100,8 @@ struct OnboardingFlow: View {
                 bullet("sparkles", "Keel does the prep", "Replies drafted, your day balanced, inbox sorted. You approve with a tap.")
                 bullet("lock.shield.fill", "Private by design", "AI runs on your iPhone with Apple Intelligence. Your notes, tasks and mail stay on your devices and in your own iCloud.")
             }
-            // One tap: your devices stay in sync through your iCloud, and Keel's server gives you the Captain's
-            // Claude help (with your own private space and daily allowance). Optional; Skip works too.
+            // One tap: your devices stay in sync through your iCloud, and Keel's server gives you your own private
+            // space. Claude help comes from your own key (the Claude step). Optional; Skip works too.
             if account.isSignedIn {
                 Label(account.serverMessage ?? "Signed in with Apple.", systemImage: "checkmark.circle.fill")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.calm).multilineTextAlignment(.leading)
@@ -111,7 +111,7 @@ struct OnboardingFlow: View {
                         onCompletion: { result in Task { await account.handle(result) } }
                         .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
                         .frame(height: 48)
-                    Text("Keeps your devices in sync and turns on the Captain's Claude help. You can skip and do it later in Settings → Account.")
+                    Text("Gives you your own private Keel space and keeps your devices in sync. You can skip and do it later in Settings → Account.")
                         .font(.caption2).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
                 }
             }
@@ -371,7 +371,7 @@ struct OnboardingFlow: View {
 
     private var ownClaude: some View {
         VStack(spacing: DS.Space.l) {
-            hero("sparkles", .orange, "Use your own Claude", "Optional. Keel's AI already works for free on this device. Add your own Claude key for smarter plans, drafts and meeting notes.")
+            hero("sparkles", .orange, "Connect your Claude", "Keel's Claude help (the Captain, smarter plans, drafts and meeting notes) runs on your own Claude key. Without one, Keel uses the free Apple Intelligence on this device.")
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 bullet("iphone", "Free without a key", "Apple Intelligence runs on your device. Nothing to set up, nothing to pay.")
                 bullet("key.fill", "Your key, your bill", "With a Claude API key, requests go straight from your device to Anthropic, which bills you per use. Most people spend a few dollars a month.")
@@ -379,9 +379,7 @@ struct OnboardingFlow: View {
             }
             if keyOK {
                 Label("Claude is connected", systemImage: "checkmark.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
-            } else if account.isSignedIn {
-                Label("Claude help is on through your Keel account. No key needed.", systemImage: "checkmark.circle.fill").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
-            } else if KeelServer.isConfigured {
+            } else if KeelServer.serverClaude {
                 Label("Claude is already set up through your Keel server", systemImage: "checkmark.circle.fill").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
             } else {
                 VStack(spacing: DS.Space.s) {

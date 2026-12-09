@@ -17,7 +17,7 @@ final class AIRouter {
     }
 
     /// Claude is used only when a server is connected and Private mode is off.
-    var cloudEnabled: Bool { !privateMode && (DirectAI.isConfigured || KeelServer.isConfigured) }
+    var cloudEnabled: Bool { !privateMode && (DirectAI.isConfigured || KeelServer.serverClaude) }
     /// You chose Claude / ChatGPT / Gemini in Settings: use it first for writing and thinking jobs.
     var preferCloud: Bool { !privateMode && DirectAI.isConfigured }
 

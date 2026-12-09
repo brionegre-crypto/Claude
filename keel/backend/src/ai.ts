@@ -33,7 +33,9 @@ export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<R
   // Daily quota so a sync bug can never run up your bill.
   // Each member has their own allowance; the owner's is DAILY_AI_LIMIT.
   const key = uid === "owner" ? `quota:${new Date().toISOString().slice(0, 10)}` : `u:${uid}:quota:${new Date().toISOString().slice(0, 10)}`;
-  const limit = uid === "owner" ? Number(env.DAILY_AI_LIMIT) : Number(env.MEMBER_AI_LIMIT ?? 100);
+  const limit = uid === "owner" ? Number(env.DAILY_AI_LIMIT) : Number(env.MEMBER_AI_LIMIT ?? 0);
+  // Testers use their own Claude key from the app; the owner's key isn't shared unless MEMBER_AI_LIMIT is set.
+  if (uid !== "owner" && !(limit > 0)) return json({ error: "use your own Claude key", ownKey: true }, 403);
   const used = Number((await env.KEEL.get(key)) ?? 0);
   if (used >= limit) return json({ error: "daily AI limit reached" }, 429);
   await env.KEEL.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });

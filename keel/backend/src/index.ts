@@ -20,7 +20,7 @@ export interface Env {
   NOTION_CLIENT_SECRET: string;
   OWNER_APPLE_SUB?: string;      // optional: pin the owner's Apple account (otherwise the first sign-in claims it)
   MEMBERS_CLOSED?: string;       // "1": only the owner can sign in (otherwise every Keel tester can, each in their own space)
-  MEMBER_AI_LIMIT?: string;      // daily AI requests per member (default 100)
+  MEMBER_AI_LIMIT?: string;      // daily Claude requests per member on the owner's key (default 0: members use their own key)
   APNS_KEY?: string;             // instant mail alerts (see push.ts)
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;

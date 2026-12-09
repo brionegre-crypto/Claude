@@ -16,6 +16,11 @@ enum KeelServer {
 
     static var accessCode: String? { KeychainStore.read(tokenKey) }
     static var isConfigured: Bool { baseURL != nil && !(accessCode ?? "").isEmpty }
+    /// Signed in as a tester (not the server's owner): their own space on the server, but Claude only with their own key.
+    static let memberKey = "keel.server.member"
+    static var isMember: Bool { UserDefaults.standard.bool(forKey: memberKey) }
+    /// The owner's server can run Claude for them; testers bring their own key (Settings → AI & Privacy).
+    static var serverClaude: Bool { isConfigured && !isMember }
 
     static func save(address: String, accessCode: String) {
         UserDefaults.standard.set(address.trimmingCharacters(in: .whitespacesAndNewlines), forKey: addressKey)
