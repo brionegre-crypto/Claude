@@ -18,6 +18,7 @@ struct KeelApp: App {
         KeelChrome.apply()                      // serif large titles everywhere, matching Keel's type
         SyncEngine.registerBackgroundTasks()
         WidgetActions.startListening()          // widget check-offs land at once while Keel is open
+        MailRevision.startListening()           // the Inbox redraws its list only when mail actually changed
         UNUserNotificationCenter.current().delegate = NotificationHandler.shared
         TaskAlerts.registerCategories()
         WatchBridge.shared.activate()
@@ -106,6 +107,7 @@ struct KeelApp: App {
                     SafariHighlights.importQueued(ctx: ctx)             // highlights saved with the Safari extension
                     LinkSaver.importSharedNotes(into: ctx)              // text/images shared from Notes, Messages, Photos…
                     MorningRollover.runIfDue(ctx: ctx)                  // opt-in: yesterday's leftovers move to today
+                    await MailNoise.warmUp()                            // the Inbox opens without sorting every email first
                 }
                 // Housekeeping waits until Keel has settled, so opening it is instant, and each job runs only occasionally.
                 Task { @MainActor in
@@ -490,6 +492,13 @@ private struct MoreRouterSheets: ViewModifier {
             .sheet(isPresented: $router.showLeaving) { LeavingChecklistView() }
             .sheet(isPresented: $router.showJournal) { JournalEntryView() }
             .sheet(item: $router.openTool) { r in ToolSheet(id: r.id) }
+            .sheet(item: Binding(get: { router.openEmailId.map(EmailRoute.init) }, set: { router.openEmailId = $0?.id })) { EmailFromNotification(id: $0.id) }
+            .sheet(item: Binding(get: { router.openChatSpace.map(EmailRoute.init) }, set: { router.openChatSpace = $0?.id })) { r in
+                NavigationStack {
+                    SpaceChatView(space: Spaces.all.first { $0.id == r.id } ?? SpaceRef(id: r.id, name: "Shared space", url: ""))
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { router.openChatSpace = nil } } }
+                }
+            }
             .sheet(item: $router.pendingImport) { KeelImportSheet(item: $0) }
             .sheet(isPresented: $router.showQuickOpen) { QuickOpenView() }
             .sheet(isPresented: $router.showShortcuts) { KeyboardShortcutsView() }

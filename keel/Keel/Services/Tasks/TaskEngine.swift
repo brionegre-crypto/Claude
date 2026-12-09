@@ -284,6 +284,13 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         nonisolated(unsafe) let r = response
         nonisolated(unsafe) let done = completionHandler
+        // A tap on the notification itself: open its screen first, before anything else runs, so it appears at
+        // once (iPhone calls this on the main thread). Its buttons (Done, Snooze, Reply…) are handled below.
+        if r.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            nonisolated(unsafe) let info = r.notification.request.content.userInfo
+            let opened: Bool = Thread.isMainThread ? MainActor.assumeIsolated { NotificationRoute.open(info) } : false
+            if opened { done(); return }
+        }
         Task { @MainActor in
             await NotificationHandler.shared.handle(r)
             done()                                          // on the main thread
@@ -297,6 +304,7 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     func handle(_ response: UNNotificationResponse) async {
         let action = response.actionIdentifier
         let info = response.notification.request.content.userInfo
+        if action == UNNotificationDefaultActionIdentifier, info["meetingEventId"] == nil, NotificationRoute.open(info) { return }
         if let emailId = info["emailId"] as? String, action != UNNotificationDefaultActionIdentifier {
             let text = (response as? UNTextInputNotificationResponse)?.userText
             if await MailNotify.handle(action: action, emailId: emailId, replyText: text) { return }

@@ -18,6 +18,10 @@ enum DemoData {
         let d = UserDefaults.standard
         d.set(!d.bool(forKey: "KeelDemoOnboarding"), forKey: "onboarding.done")   // -KeelDemoOnboarding YES: walk the welcome tour
         d.set(Discover.version, forKey: Discover.seenKey)
+        d.set(d.bool(forKey: "KeelDemoHarbor") ? "harbor" : "classic", forKey: HomeStyle.key)   // tests written for the classic Today keep it
+        if let space = d.string(forKey: "KeelDemoSpace"), space.count == 32 {   // a family space on a test server (UI test)
+            Spaces.all = [SpaceRef(id: space, name: "Family", url: "")]
+        }
         d.set(true, forKey: "alarms.asked")
         if d.bool(forKey: "KeelDemoReset") { reset(KeelStore.container.mainContext) }   // -KeelDemoReset YES: each UI test starts fresh
         seedBody()
@@ -190,6 +194,16 @@ enum DemoData {
             e.triagedAt = Date()
             e.toLine = acct.address
             ctx.insert(e)
+        }
+        // -KeelDemoOverload YES: more flexible tasks due today than any day can hold, whatever the hour (for the overload card's test).
+        if UserDefaults.standard.bool(forKey: "KeelDemoOverload") {
+            let end = Calendar.current.startOfDay(for: Date())          // today, no set time: flexible
+            for i in 1...16 {
+                let t = TaskItem(title: "Flexible task \(i)", dueDate: end)
+                t.estimatedMinutes = 60
+                t.listName = "Personal"
+                ctx.insert(t)
+            }
         }
         // -KeelDemoJobs YES: a real family day (lists that fold into jobs, timed and untimed), as on the owner's phone.
         if UserDefaults.standard.bool(forKey: "KeelDemoJobs") {

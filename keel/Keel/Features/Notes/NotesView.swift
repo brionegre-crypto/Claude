@@ -17,8 +17,6 @@ struct NotesView: View {
     private var templates: [Note] { memo.get("templates") { allNotes.filter { $0.isTemplate && !$0.title.hasPrefix("⚙︎") } } }     // Keel's hidden settings pages (supertags, links, assignments) never show
     /// Per-update cache: the page list, folders and summaries are worked out once per screen update, not per use.
     @State private var memo = RenderMemo()
-    /// Which folder each page is in (moving a page doesn't change its date): cheap to add up, unlike what it guards.
-    private var placement: Int { allNotes.reduce(0) { $0 &+ ($1.folder?.hashValue ?? 1) &* 31 &+ ($1.isTemplate ? 7 : 0) } }
     @State private var folderEdits = 0             // bumped when folders are renamed or removed (notes' dates don't change then)
     @State private var search = ""
     @State private var newFolderFor: Note?
@@ -48,7 +46,8 @@ struct NotesView: View {
     var body: some View {
         // Results are kept until the notes themselves change (sync used to make Notes redo everything on every save:
         // the 0.3–1.3 s freezes "on Notes, during sync").
-        let _ = memo.resetIfChanged("\(allNotes.count)|\(allNotes.first?.updatedAt.timeIntervalSince1970 ?? 0)|\(emptyFoldersRaw.count)|\(Calendar.current.component(.day, from: Date()))|\(folderEdits)|\(placement)")
+        // `MailRevision.notes` goes up when any note is saved (moved, pinned, edited), so nothing here reads all your notes per redraw.
+        let _ = memo.resetIfChanged("\(allNotes.count)|\(allNotes.first?.updatedAt.timeIntervalSince1970 ?? 0)|\(emptyFoldersRaw.count)|\(Calendar.current.component(.day, from: Date()))|\(folderEdits)|\(MailRevision.shared.notes)")
         NavigationStack {
             List {
                 if !search.isEmpty {
@@ -79,7 +78,7 @@ struct NotesView: View {
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                             .listRowBackground(Color.clear)
                     }
-                    let pinnedPages = notes.filter(\.isPinned)
+                    let pinnedPages = memo.get("pinned") { notes.filter(\.isPinned) }
                     if library && !pinnedPages.isEmpty {
                         Section {
                             ChartDrawer(notes: Array(pinnedPages.prefix(12))) { opened = $0 }

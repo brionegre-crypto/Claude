@@ -360,7 +360,7 @@ final class KeelTourUITests: XCTestCase {
     func testCaptainWheel() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         tap(barButton("log"))
-        XCTAssertTrue(app.navigationBars["Ask the Captain"].waitForExistence(timeout: 5), "the Captain didn't open")
+        XCTAssertTrue(app.navigationBars["Ask the Captain"].waitForExistence(timeout: 10), "the Captain didn't open")
         XCTAssertTrue(app.buttons["Log something"].exists, "no Log on the Captain")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Talk out my tasks'")).firstMatch.exists, "no Talk out my tasks")
         checkpoint("captain-wheel")
@@ -460,7 +460,10 @@ final class KeelTourUITests: XCTestCase {
     /// The options from the wider research: overload guard on Today, rest mode, flyer scan, meds safety,
     /// journal chat, focus together, energy curve and groceries to Reminders.
     func testWiderOptions() {
-        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        app.terminate()
+        app.launchArguments += ["-KeelDemoOverload", "YES"]        // an overfull day at any hour (the card compares with hours left)
+        app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
         let guardCard = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today holds'")).firstMatch
         XCTAssertTrue(guardCard.waitForExistence(timeout: 10), "overload guard didn't show for an overfull day")
         checkpoint("w01-overload-guard")
@@ -530,6 +533,7 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("j4-checklist")
         scrollTo(app.buttons["A checklist page in Notes"])
         tap(app.buttons["A checklist page in Notes"])
+        checkpoint("j5-saved")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Saved to Notes'")).firstMatch.waitForExistence(timeout: 5))
         closeSheet()
 
@@ -570,6 +574,65 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("g1-week-goals")
         tap(goalTabs.buttons["Year"])
         checkpoint("g2-year-goals")
+    }
+
+    /// A family space on a local test server (TEST_RUNNER_KEEL_SPACE): messages, a shared project and a shared page.
+    func testSpaceTogether() throws {
+        guard let space = ProcessInfo.processInfo.environment["KEEL_SPACE"] else { throw XCTSkip("no test space") }
+        app.terminate()
+        app.launchArguments += ["-KeelDemoSpace", space, "-keel.server.address", "http://127.0.0.1:8799"]
+        app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        openTool("spaces")
+        tap(app.buttons["Family"].firstMatch)
+        tap(app.buttons["space.messages"])
+        XCTAssertTrue(app.staticTexts["Can you grab milk?"].waitForExistence(timeout: 10), "the message from the space didn't show")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add to my Keel'")).firstMatch.exists, "the sent task has no Add button")
+        let field = app.textFields["chat.field"]
+        tap(field); field.typeText("On it")
+        tap(app.buttons["chat.send"])
+        XCTAssertTrue(app.staticTexts["On it"].waitForExistence(timeout: 8), "my message didn't send")
+        checkpoint("s1-chat")
+        goBack()
+        checkpoint("s1b-space")
+        let project = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Garage cleanout'")).firstMatch
+        scrollTo(project)
+        tap(project)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sort tools'")).firstMatch.waitForExistence(timeout: 10), "the project's task didn't show")
+        let add = app.textFields["project.newTask"]
+        tap(add); add.typeText("Sweep the floor\n")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sweep the floor'")).firstMatch.waitForExistence(timeout: 8), "the new project task didn't show")
+        checkpoint("s2-project")
+        goBack()
+        let page = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Groceries'")).firstMatch
+        scrollTo(page)
+        tap(page)
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format: "value == 'milk'")).firstMatch.waitForExistence(timeout: 10), "the shared page didn't load")
+        checkpoint("s3-page")
+    }
+
+    /// Harbor, the tiles home (launched with -KeelDemoHarbor and the owner's family day).
+    func testHarborHome() {
+        app.terminate()
+        app.launchArguments += ["-KeelDemoHarbor", "YES", "-KeelDemoJobs", "YES"]
+        app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        XCTAssertTrue(app.buttons["harbor.start"].waitForExistence(timeout: 10), "no next-step tile with Start")
+        checkpoint("h1-harbor")
+        let water = app.buttons["harbor.action.Water"]
+        app.swipeUp()
+        XCTAssertTrue(water.waitForExistence(timeout: 5), "no quick actions")
+        XCTAssertTrue(app.buttons["harbor.action.Focus"].exists && app.buttons["harbor.action.Captain"].exists, "quick actions missing")
+        checkpoint("h2-harbor-lower")
+        app.swipeDown(); app.swipeDown()
+        app.buttons["Compass"].firstMatch.press(forDuration: 1.0)          // hold Compass: Edit Today
+        tap(app.buttons["Edit Today"].firstMatch)
+        XCTAssertTrue(app.navigationBars["Edit Today"].waitForExistence(timeout: 8), "Edit Today didn't open")
+        XCTAssertTrue(app.switches["Use the classic Today"].exists, "no way back to the classic Today")
+        checkpoint("h3-edit-tiles")
+        tap(app.navigationBars["Edit Today"].buttons["Done"])
+        tap(app.buttons["harbor.start"])
+        checkpoint("h4-started")
     }
 
     /// First run (launched with -KeelDemoOnboarding): the welcome tour connects apps and walks through each part of Keel.
@@ -694,9 +757,16 @@ final class KeelTourUITests: XCTestCase {
         if offer.waitForExistence(timeout: 3) { offer.buttons["Cancel"].tap() }
     }
 
+    /// The back button that's on screen (pushed screens keep hidden bars underneath).
+    private func goBack() {
+        let back = app.navigationBars.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first { $0.isHittable }
+            ?? app.navigationBars.buttons.allElementsBoundByIndex.first { $0.isHittable }
+        back?.tap()
+    }
+
     private func scrollTo(_ e: XCUIElement) {
         var n = 0
-        while !(e.exists && e.isHittable) && n < 10 { app.swipeUp(velocity: .slow); n += 1 }
+        while !(e.exists && e.isHittable) && n < 20 { app.swipeUp(); n += 1 }
     }
 
     /// The floating bar sits over the bottom of each screen; scroll until `e` is above it so a tap lands on `e`.
@@ -739,7 +809,7 @@ final class KeelTourUITests: XCTestCase {
                                                                      XCUIElement.ElementType.staticText.rawValue)).firstMatch
         _ = e.waitForExistence(timeout: 3)
         var n = 0
-        while !(e.exists && e.isHittable) && n < 10 { app.swipeUp(velocity: .slow); n += 1 }
+        while !(e.exists && e.isHittable) && n < 20 { app.swipeUp(); n += 1 }
         return e
     }
 

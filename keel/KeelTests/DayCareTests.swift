@@ -340,3 +340,46 @@ final class MealPhotoTests: XCTestCase {
         XCTAssertFalse(new.isEmpty, "Apple Intelligence found nothing on a plate of food")
     }
 }
+
+/// Every notification Keel sends opens a real screen when tapped.
+@MainActor
+final class NotificationRouteTests: XCTestCase {
+    func testEveryNotificationLinkOpensAScreen() {
+        // Each deeplink a Keel notification carries (see the userInfo of every UNMutableNotificationContent).
+        let links = ["today", "inbox", "focus", "resume", "review", "autopilot", "money", "claude-drafts", "leaving", "journal",
+                     "tool/goals", "tool/body", "tool/gifts", "tool/meds", "tool/coach", "note/\(UUID().uuidString)"]
+        for l in links {
+            let url = URL(string: "com.keel.app://\(l)")!
+            XCTAssertTrue(AppRouter.shared.handle(url), "a notification linking to \(l) would open nothing")
+        }
+    }
+
+    func testTapsPickTheRightScreen() {
+        let task = UUID(), note = UUID()
+        XCTAssertEqual(NotificationRoute.target(["taskId": task.uuidString]), .task(task))
+        XCTAssertEqual(NotificationRoute.target(["medId": UUID().uuidString, "slot": 480]), .meds)
+        XCTAssertEqual(NotificationRoute.target(["deeplink": "com.keel.app://inbox", "emailId": "acct:123"]), .email("acct:123"))
+        XCTAssertEqual(NotificationRoute.target(["commitmentId": "c1"]), .promises)
+        XCTAssertEqual(NotificationRoute.target(["water": true]), .water)
+        XCTAssertEqual(NotificationRoute.target(["keel": "chat", "space": String(repeating: "a", count: 32)]), .chat(String(repeating: "a", count: 32)))
+        XCTAssertEqual(NotificationRoute.target(["deeplink": "com.keel.app://note/\(note.uuidString)"]), .note(note))
+        XCTAssertNil(NotificationRoute.target(["meetingEventId": "e1"]))         // meeting alerts keep their own handling
+    }
+
+    func testOpeningClosesWhatWasOpen() {
+        let r = AppRouter.shared
+        r.showSettings = true
+        let id = UUID()
+        NotificationRoute.open(["taskId": id.uuidString])
+        XCTAssertFalse(r.showSettings, "Settings stayed open over the tapped task")
+        let exp = expectation(description: "task opens")
+        Task { @MainActor in
+            for _ in 0..<20 where r.openTaskId != id { try? await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(r.openTaskId, id)
+            XCTAssertEqual(r.tab, .tasks)
+            r.openTaskId = nil
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 3)
+    }
+}

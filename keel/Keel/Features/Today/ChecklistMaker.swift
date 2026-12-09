@@ -149,6 +149,8 @@ struct ChecklistMakerView: View {
                 } header: { Text("\(d.items.count) steps") } footer: { Text("Swipe to delete a step; hold and drag to reorder.") }
 
                 Section("Keep it as") {
+                    // Shown right where you tapped (at the bottom of a long checklist it was off screen).
+                    if let saved { Label(saved, systemImage: "checkmark.circle.fill").foregroundStyle(DS.Palette.calm) }
                     Button("A checklist page in Notes", systemImage: "checklist") { let n = ChecklistSave.asNote(d, ctx: ctx); saved = "Saved to Notes: \(n.title)"; Haptics.success() }
                     Button("One task for today, with these steps", systemImage: "list.bullet.indent") { _ = ChecklistSave.asTask(d, due: Calendar.current.startOfDay(for: Date()), ctx: ctx); saved = "Added to today as one task with \(d.items.count) steps."; Haptics.success() }
                     Button("A routine (every day)", systemImage: "arrow.triangle.2.circlepath") { _ = ChecklistSave.asRoutine(d, days: nil, theme: false); saved = "Saved as a routine."; Haptics.success() }
@@ -167,7 +169,6 @@ struct ChecklistMakerView: View {
                         Label("Send as a Keel link", systemImage: "link")
                     }
                 } footer: { Text("Anyone with Keel can open the link to add this checklist.") }
-                if let saved { Section { Label(saved, systemImage: "checkmark.circle.fill").foregroundStyle(DS.Palette.calm) } }
             }
         }
         .environment(\.editMode, .constant(draft == nil ? .inactive : .active))

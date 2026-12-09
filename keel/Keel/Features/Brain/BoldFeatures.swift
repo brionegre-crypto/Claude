@@ -482,11 +482,14 @@ struct SpaceView: View {
     @State private var newPage = ""
     @State private var error: String?
     @State private var sharing: Note?
-    @Query(sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
     @State private var pickPage = false
 
     var body: some View {
         List {
+            Section {
+                NavigationLink { LazyView(SpaceChatView(space: space)) } label: { Label("Messages", systemImage: "bubble.left.and.bubble.right.fill") }
+                    .accessibilityIdentifier("space.messages")
+            } footer: { Text("Message everyone here, and send them tasks and notes.") }
             if let d = data {
                 Section("Pages") {
                     ForEach(d.pages) { p in NavigationLink { LazyView(SharedPageView(pageId: p.id, title: p.title)) } label: { Label(p.title, systemImage: "doc.text") } }
@@ -500,6 +503,7 @@ struct SpaceView: View {
                 Section("Lists") {
                     ForEach(d.lists) { l in NavigationLink { LazyView(SharedListView(ref: l)) } label: { Label(l.title, systemImage: "checklist") } }
                 }
+                SpaceProjectsSection(space: space, members: d.members)
                 if !d.members.isEmpty { Section("People in this space") { ForEach(d.members, id: \.self) { Text($0) } } }
             } else if let error { Text(error).foregroundStyle(.red) } else { ProgressView() }
         }
@@ -522,65 +526,7 @@ struct SpaceView: View {
     }
 }
 
-/// Edit a page together: changes sync every few seconds, and you see who else is here.
-struct SharedPageView: View {
-    let pageId: String
-    let title: String
-    @State private var blocks: [NoteBlock] = []
-    @State private var pageTitle = ""
-    @State private var version = 0
-    @State private var viewers: [String] = []
-    @State private var dirty = false
-    @State private var error: String?
-    private let tick = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        List {
-            if !viewers.isEmpty {
-                Label("Here now: \(viewers.joined(separator: ", "))", systemImage: "person.2.wave.2.fill").font(.caption).foregroundStyle(DS.Palette.accent)
-            }
-            TextField("Title", text: $pageTitle).font(DS.Font.title).onChange(of: pageTitle) { dirty = true }
-            ForEach($blocks) { $b in
-                HStack(alignment: .firstTextBaseline) {
-                    if b.kind == .todo { Button { b.checked.toggle(); dirty = true } label: { Image(systemName: b.checked ? "checkmark.square.fill" : "square") }.buttonStyle(.plain).accessibilityLabel(b.checked ? "Done" : "Not done") }
-                    if b.kind == .bullet { Text("•") }
-                    TextField("Write…", text: $b.text, axis: .vertical)
-                        .font(b.kind == .heading || b.kind == .heading2 ? DS.Font.headline : DS.Font.body)
-                        .onChange(of: b.text) { dirty = true }
-                }
-            }
-            .onDelete { blocks.remove(atOffsets: $0); dirty = true }
-            HStack {
-                Button("Text") { blocks.append(NoteBlock(kind: .text, text: "")); dirty = true }
-                Button("To-do") { blocks.append(NoteBlock(kind: .todo, text: "")); dirty = true }
-                Button("Bullet") { blocks.append(NoteBlock(kind: .bullet, text: "")); dirty = true }
-                Button("Heading") { blocks.append(NoteBlock(kind: .heading2, text: "")); dirty = true }
-            }
-            .buttonStyle(.bordered).font(.caption)
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
-        }
-        .navigationTitle(pageTitle.isEmpty ? title : pageTitle).navigationBarTitleDisplayMode(.inline)
-        .task { await pull(force: true) }
-        .onReceive(tick) { _ in Task { if dirty { await push() } else { await pull(force: false) } } }
-        .onDisappear { if dirty { Task { await push() } } }
-    }
-
-    private func pull(force: Bool) async {
-        guard let p = try? await Spaces.page(pageId) else { if force { error = "Couldn't open this page right now." }; return }
-        viewers = p.viewers.filter { $0 != SharedLists.myName }
-        if force || p.version != version { blocks = p.blocks; pageTitle = p.title; version = p.version }
-        SpaceChanges.markSeen(pageId, version: p.version)
-    }
-    private func push() async {
-        dirty = false
-        if let p = try? await Spaces.save(pageId, title: pageTitle, blocks: blocks, base: version) {
-            version = p.version
-            SpaceChanges.markSeen(pageId, version: p.version)
-            if p.blocks.map(\.id) != blocks.map(\.id) { blocks = p.blocks }       // someone else added lines meanwhile
-            viewers = p.viewers.filter { $0 != SharedLists.myName }
-        }
-    }
-}
+// SharedPageView (editing a page together) lives in SpaceProjects.swift.
 
 extension Coach {
     /// Sunday from 10 AM: this week's check-in, once.

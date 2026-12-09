@@ -31,12 +31,27 @@ export async function handleShare(req: Request, env: Env, url: URL, device: bool
     await env.KEEL.put(`space:${id}`, JSON.stringify(space));
     return json({ id, url: `${url.origin}/space/${id}` });
   }
-  const sm = p.match(/^\/space\/([a-f0-9]{32})(\/(page|list|changes))?$/);
+  const sm = p.match(/^\/space\/([a-f0-9]{32})(\/(page|list|changes|chat|chat\/watch|projects(?:\/[a-f0-9]{16})?(?:\/ops)?))?$/);
   if (sm) {
     const key = `space:${sm[1]}`;
     const raw = await env.KEEL.get(key);
     if (!raw) return json({ error: "not found" }, 404);
     const space = JSON.parse(raw) as Space;
+    // Messages: each space's own Durable Object (chat.ts) keeps them in order and in step for everyone.
+    if (sm[3] === "chat" || sm[3] === "chat/watch" || sm[3]?.startsWith("projects")) {
+      const stub = env.CHAT.get(env.CHAT.idFromName(sm[1]));
+      const fwd = new URL(req.url);
+      fwd.searchParams.set("space", sm[1]);
+      fwd.searchParams.set("name", space.name);
+      if (req.method === "POST" && sm[3] === "chat") {
+        const b = (await req.clone().json().catch(() => ({}))) as { by?: string; text?: string; item?: unknown };
+        if (b.by && (b.text?.trim() || b.item) && !space.members.includes(b.by.slice(0, 40)) && space.members.length < 50) {
+          space.members.push(b.by.slice(0, 40));
+          await env.KEEL.put(key, JSON.stringify(space));
+        }
+      }
+      return stub.fetch(new Request(fwd.toString(), req));
+    }
     if (!sm[3] && req.method === "GET") return json(space);
     // What changed: each page's version and who edited it last (so the app can say "Sam updated Groceries").
     if (sm[3] === "changes" && req.method === "GET") {
@@ -54,6 +69,7 @@ export async function handleShare(req: Request, env: Env, url: URL, device: bool
       const pid = rid();
       const page: SPage = { title: (b.title ?? "Untitled").slice(0, 200), blocks: (b.blocks ?? []).slice(0, 2000), version: 1, updated: Date.now() };
       await env.KEEL.put(`spage:${pid}`, JSON.stringify(page));
+      await env.DOCS.get(env.DOCS.idFromName(pid)).fetch(`https://doc/spage/${pid}/create?page=${pid}`, { method: "POST", body: JSON.stringify(page) });
       space.pages.push({ id: pid, title: page.title });
       if (b.by && !space.members.includes(b.by)) space.members.push(b.by.slice(0, 40));
       await env.KEEL.put(key, JSON.stringify(space));
@@ -66,7 +82,14 @@ export async function handleShare(req: Request, env: Env, url: URL, device: bool
       return json({ ok: true });
     }
   }
-  const spm = p.match(/^\/spage\/([a-f0-9]{32})(\/here)?$/);
+  // Shared pages: each page's own Durable Object (doc.ts) merges everyone's edits line by line.
+  const sdm = p.match(/^\/spage\/([a-f0-9]{32})(\/(here|ops))?$/);
+  if (sdm) {
+    const fwd = new URL(req.url);
+    fwd.searchParams.set("page", sdm[1]);
+    return env.DOCS.get(env.DOCS.idFromName(sdm[1])).fetch(new Request(fwd.toString(), req));
+  }
+  const spm = p.match(/^\/spage-old\/([a-f0-9]{32})(\/here)?$/);
   if (spm) {
     const key = `spage:${spm[1]}`;
     const raw = await env.KEEL.get(key);

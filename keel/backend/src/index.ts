@@ -8,10 +8,14 @@ import { handleBooking } from "./booking";
 import { handlePush } from "./push";
 import { handleSupport } from "./support";
 import { handleRead } from "./read";
+export { SpaceChat } from "./chat";
+export { SharedDoc } from "./doc";
 import { handleOAuth, mcpUser, mcpUnauthorized, newConnectCode } from "./oauth";
 
 export interface Env {
   KEEL: KVNamespace;
+  CHAT: DurableObjectNamespace;   // messages and projects in shared spaces (chat.ts)
+  DOCS: DurableObjectNamespace;   // shared pages edited together (doc.ts)
   ANTHROPIC_API_KEY: string;
   KEEL_DEVICE_TOKEN: string;
   KEEL_MCP_TOKEN: string;

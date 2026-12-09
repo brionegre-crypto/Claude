@@ -38,6 +38,7 @@ enum KitCatalog {
             t("bioAge", "Biological age", "hourglass.circle.fill", "biological age body age healthspan longevity") { BioAgeView() },
             t("healthRecords", "Health records", "cross.vial.fill", "lab results blood test records pdf scan doctor letters") { HealthRecordsView() },
             t("biology", "Biology", "drop.fill", "blood results biomarkers cholesterol vitamin d ferritin a1c") { BiologyView() },
+            t("body", "Body", "heart.text.square.fill", "body health sleep recovery tide swell anchor heart rate training") { BodyView() },
             t("askBody", "Ask about my body", "sparkles", "health coach ai question recovery training sleep") { AskBodyView() },
         ],
         "people": [

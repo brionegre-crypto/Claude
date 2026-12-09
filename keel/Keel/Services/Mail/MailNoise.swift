@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// Tells real people apart from machines. Automated mail (verification codes, alerts, receipts, bank and
 /// card notices, newsletters) is never "Needs you", whatever the AI thought.
@@ -14,8 +15,25 @@ enum MailNoise {
                                       "expires today", "expiring today", "last chance to respond", "response needed", "reply needed"]
 
     static func needsAttention(_ e: EmailMessage) -> Bool {
-        let subject = e.subject.lowercased()
-        return needsAction.contains(where: subject.contains)
+        remembered(e.id + "|na") {
+            let subject = e.subject.lowercased()
+            return needsAction.contains(where: subject.contains)
+        }
+    }
+
+    /// Each email's answer, worked out once (the inbox asks for every row on every redraw).
+    nonisolated(unsafe) private static var flagCache: [String: Bool] = [:]
+    private static let flagLock = NSLock()
+    private static func remembered(_ key: String, _ work: () -> Bool) -> Bool {
+        flagLock.lock()
+        if let hit = flagCache[key] { flagLock.unlock(); return hit }
+        flagLock.unlock()
+        let v = work()
+        flagLock.lock()
+        if flagCache.count > 10_000 { flagCache.removeAll() }
+        flagCache[key] = v
+        flagLock.unlock()
+        return v
     }
     private static let automatedSubjects = ["verification code", "verify", "security code", "one-time", "one time", "otp", "passcode",
                                             "sign in", "sign-in", "signin", "log in", "login", "password", "2fa", "two-factor", "authentication",
@@ -24,12 +42,14 @@ enum MailNoise {
                                             "welcome to", "new device", "security alert", "unusual activity", "sudo"]
 
     static func isAutomated(_ e: EmailMessage) -> Bool {
-        let from = (e.from + " " + e.fromName).lowercased()
-        let subject = e.subject.lowercased()
-        if e.unsubscribeHeader != nil { return true }                      // bulk mail always carries one
-        if automatedSenders.contains(where: from.contains) { return true }
-        if automatedSubjects.contains(where: subject.contains) { return true }
-        return false
+        remembered(e.id + "|auto") {
+            let from = (e.from + " " + e.fromName).lowercased()
+            let subject = e.subject.lowercased()
+            if e.unsubscribeHeader != nil { return true }                      // bulk mail always carries one
+            if automatedSenders.contains(where: from.contains) { return true }
+            if automatedSubjects.contains(where: subject.contains) { return true }
+            return false
+        }
     }
 
     // MARK: Sales and promotions
@@ -67,6 +87,21 @@ enum MailNoise {
         return v
     }
     nonisolated(unsafe) private static var promoCache: [String: Bool] = [:]
+
+    /// Sorts your recent mail in the background right after Keel opens, so the first visit to the Inbox doesn't
+    /// stop to read every email (about a third of a second with a big mailbox).
+    static func warmUp() async {
+        await Task.detached(priority: .utility) {
+            let ctx = ModelContext(KeelStore.container)
+            var d = FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isArchived }, sortBy: [SortDescriptor(\.receivedAt, order: .reverse)])
+            d.fetchLimit = 1000
+            let known = Set(((try? ctx.fetch(FetchDescriptor<SenderScore>())) ?? []).filter { $0.replies >= 1 }.map(\.sender))
+            for e in (try? ctx.fetch(d)) ?? [] {
+                _ = isSalesOrPromo(e, knownSender: known.contains(e.from.lowercased()))
+                _ = isAutomated(e); _ = needsAttention(e)
+            }
+        }.value
+    }
     private static let promoLock = NSLock()
 
     private static func computeSalesOrPromo(_ e: EmailMessage, knownSender: Bool) -> Bool {

@@ -147,6 +147,8 @@ final class AppRouter {
     var showCapture = false
     var openTaskId: UUID?
     var openNoteId: UUID?
+    var openEmailId: String?          // a tapped email notification
+    var openChatSpace: String?        // a tapped message notification: that space's chat
     var pendingImport: KeelImport?    // an "Add to Keel" link was opened
     var selectionMode = false         // selecting tasks or emails: the tab bar steps aside for the selection's actions
     var chromeHidden = false          // a page is hiding its bars while you read; the + button steps aside too

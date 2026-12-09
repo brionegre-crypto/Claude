@@ -19,7 +19,7 @@ enum DailyHighlight {
     }
     struct Review: Codable { var due: Double; var step: Int }
 
-    static let pickKey = "highlight.today", reviewKey = "highlight.reviews"
+    static let pickKey = "highlight.today", reviewKey = "highlight.reviews", emptyKey = "highlight.emptyDay"
     static let intervals = [1, 3, 7, 14, 30, 60, 120]
 
     static var reviews: [String: Review] {
@@ -57,8 +57,12 @@ enum DailyHighlight {
     @discardableResult
     static func choose(ctx: ModelContext) -> Pick? {
         if let t = today { return t }
+        // Nothing to show today was already worked out: don't read every note again each time Today appears
+        // (with hundreds of notes that took most of a tenth of a second on every visit).
+        let day = BodyMath.dayKey(Date())
+        if UserDefaults.standard.string(forKey: emptyKey) == day { return nil }
         let all = pool(ctx: ctx)
-        guard !all.isEmpty else { return nil }
+        guard !all.isEmpty else { UserDefaults.standard.set(day, forKey: emptyKey); return nil }
         let r = reviews
         let now = Date().timeIntervalSince1970
         let due = all.filter { (r[$0.id]?.due ?? 0) <= now }

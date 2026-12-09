@@ -216,14 +216,10 @@ struct TasksView: View {
         withAnimation { selecting = false }
     }
 
-    /// What the cached lists depend on: cheap to work out (one pass over the open tasks' dates and fields).
+    /// When the lists must be worked out again: a counter that goes up whenever a task is saved (reading five fields
+    /// off every open task on each redraw cost about a tenth of a second with a long list).
     private var memoKey: String {
-        var stamp = 0.0, fields = 0
-        for t in openTasks {
-            stamp = max(stamp, t.updatedAt.timeIntervalSince1970)
-            fields &+= t.tags.count &* 3 &+ (t.isPinned ? 1 : 0) &+ (t.isSomeday ? 5 : 0) &+ t.listName.hashValue
-        }
-        return "\(openTasks.count)|\(doneTasks.count)|\(doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0)|\(stamp)|\(fields)|\(filterKey)|\(search)|\(searchThisList)|\(smartLists.count)|\(Custom.taskSort)|\(boardMode)|\(Calendar.current.component(.day, from: Date()))|\(CalendarService.shared.reminderLists.count)"
+        "\(openTasks.count)|\(doneTasks.count)|\(doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0)|\(MailRevision.shared.tasks)|\(filterKey)|\(search)|\(searchThisList)|\(smartLists.count)|\(Custom.taskSort)|\(boardMode)|\(Calendar.current.component(.day, from: Date()))|\(CalendarService.shared.reminderLists.count)"
     }
 
     private var screenTitle: String {
@@ -891,7 +887,10 @@ struct TaskDetailView: View {
     @Bindable var task: TaskItem
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
-    @Query private var allTasks: [TaskItem]
+    /// Other open tasks (for "Blocked by") and list names, loaded once when the task opens: a live query of every task,
+    /// re-sorted on each keystroke in the title, made typing here lag with a big task list.
+    @State private var others: [TaskItem] = []
+    @State private var lists: [String] = []
     @State private var breaking = false
     @State private var newStep = ""
     @State private var showRepeat = false
@@ -904,12 +903,17 @@ struct TaskDetailView: View {
 
     private let cal = Calendar.current
 
-    private var lists: [String] {
-        Array(Set(allTasks.map(\.listName) + CalendarService.shared.reminderLists.map(\.title) + ["Inbox"])).sorted()
+    private func loadOthers() {
+        guard others.isEmpty else { return }
+        let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }, sortBy: [SortDescriptor(\.title)]))) ?? []
+        let id = task.id
+        others = open.filter { $0.id != id && $0.blockedById != id }
+        lists = Array(Set(open.map(\.listName) + CalendarService.shared.reminderLists.map(\.title) + ["Inbox", task.listName])).sorted()
     }
 
     var body: some View {
         detailBody.savePoint { SavePoints.task(task) }
+            .task { loadOthers() }
     }
 
     @ViewBuilder private var detailBody: some View {
@@ -1024,7 +1028,7 @@ struct TaskDetailView: View {
                 Toggle("Waiting on someone else", isOn: $task.isWaitingOn)
                 Picker("Blocked By", selection: $task.blockedById) {
                     Text("Nothing").tag(UUID?.none)
-                    ForEach(allTasks.filter { !$0.isDone && $0.id != task.id && $0.blockedById != task.id }.sorted { $0.title < $1.title }) { t in
+                    ForEach(others) { t in
                         Text(t.title).lineLimit(1).tag(Optional(t.id))
                     }
                 }
@@ -1107,12 +1111,15 @@ struct TaskDetailView: View {
             a.userInfo = ["id": task.id.uuidString]
             a.isEligibleForHandoff = true
         }
-        .toolbar { EditButton() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { SendToSpaceMenu { SpaceChatAPI.item(for: task) } }
+            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+        }
         .sheet(isPresented: $showLocation) { LocationPicker(task: task) }
         .sheet(isPresented: $showRepeat) { RecurrenceEditor(rule: $task.recurrence, anchor: task.dueDate ?? Date()) }
         .alert("New list", isPresented: $showNewList) {
             TextField("Name", text: $newListName)
-            Button("Create") { if !newListName.isEmpty { task.listName = newListName; newListName = "" } }
+            Button("Create") { if !newListName.isEmpty { task.listName = newListName; if !lists.contains(newListName) { lists = (lists + [newListName]).sorted() }; newListName = "" } }
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog("Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible) {

@@ -86,6 +86,7 @@ struct HomeView: View {
     @AppStorage(HomeModules.key) private var modulesRaw = ""
     @AppStorage(HomeHero.showKey) private var showHero = true
     @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
+    @AppStorage(HomeStyle.key) private var style = "harbor"
     @State private var editing = false
     @State private var showSOS = false
     @State private var showBrainDump = false
@@ -116,9 +117,13 @@ struct HomeView: View {
                     // Too much today (or resting): said first, above the chart, when it's on Today at all.
                     let modules = HomeModules.current(modulesRaw)
                     if modules.contains(.dayCheck) { DayCheckCard() }
-                    if showHero && !cardsFirst { hero(day) }
-                    HomeModule.stack(modules.filter { $0 != .dayCheck })
-                    if showHero && cardsFirst { hero(day) }
+                    if style == "harbor" {
+                        HarborHome(day: day, startFocus: startFocus, brainDump: { showBrainDump = true })
+                    } else {
+                        if showHero && !cardsFirst { hero(day) }
+                        HomeModule.stack(modules.filter { $0 != .dayCheck })
+                        if showHero && cardsFirst { hero(day) }
+                    }
                     HStack(spacing: 10) {
                         Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
@@ -149,7 +154,7 @@ struct HomeView: View {
             .sheet(isPresented: $showVoice) { VoiceNoteView() }
             .navigationDestination(isPresented: $openCompass) { HubView() }
             .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
-            .sheet(isPresented: $editing) { HomeModulesEditor() }
+            .sheet(isPresented: $editing) { if style == "harbor" { HarborTilesEditor() } else { HomeModulesEditor() } }
             .task { await engine.refresh() }
         }
     }

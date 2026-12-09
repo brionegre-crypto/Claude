@@ -232,10 +232,10 @@ struct InboxView: View {
 
     /// What the cached lists depend on. Inbox used to clear its caches on every redraw, so with a big mailbox each
     /// redraw while scrolling re-filtered and re-counted 1,000 emails; now they're only rebuilt when this changes.
+    /// When the list must be worked out again. Reading four flags off every email on each redraw took up to a tenth
+    /// of a second with a big mailbox; now a counter that goes up whenever mail is saved says when something changed.
     private var memoKey: String {
-        var unread = 0, archived = 0, pinned = 0, flagged = 0
-        for e in allEmails { if !e.isRead { unread += 1 }; if e.isArchived { archived += 1 }; if e.isPinned { pinned += 1 }; if e.isStarred { flagged += 1 } }
-        return "\(allEmails.count)|\(allEmails.first?.id ?? "")|\(unread)|\(archived)|\(pinned)|\(flagged)|\(mailbox)|\(tabRaw)|\(search)|\(senderScores.count)|\(rules.count)|\(threaded)|\(calm)|\(shownLimit)"
+        "\(allEmails.count)|\(allEmails.first?.id ?? "")|\(MailRevision.shared.value)|\(mailbox)|\(tabRaw)|\(search)|\(senderScores.count)|\(rules.count)|\(threaded)|\(calm)|\(shownLimit)"
     }
 
     var body: some View {

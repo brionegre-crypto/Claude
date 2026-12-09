@@ -194,11 +194,20 @@ enum InboxBrain {
 
     // MARK: Sections
 
+    /// The day boundaries are worked out once a day, not for every row on every redraw.
+    private static var bounds: (today: Date, tomorrow: Date, yesterday: Date, week: Date)?
     static func section(for d: Date) -> String {
-        let cal = Calendar.current
-        if cal.isDateInToday(d) { return "Today" }
-        if cal.isDateInYesterday(d) { return "Yesterday" }
-        if d > cal.date(byAdding: .day, value: -7, to: Date())! { return "This week" }
+        let now = Date()
+        if bounds == nil || now >= bounds!.tomorrow {
+            let cal = Calendar.current
+            let today = cal.startOfDay(for: now)
+            bounds = (today, cal.date(byAdding: .day, value: 1, to: today)!, cal.date(byAdding: .day, value: -1, to: today)!,
+                      cal.date(byAdding: .day, value: -7, to: now)!)
+        }
+        let b = bounds!
+        if d >= b.today && d < b.tomorrow { return "Today" }
+        if d >= b.yesterday && d < b.today { return "Yesterday" }
+        if d > b.week { return "This week" }
         return "Older"
     }
 }
