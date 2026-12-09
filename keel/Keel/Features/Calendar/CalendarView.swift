@@ -7,7 +7,7 @@ import EventKitUI
 /// and Keel tasks side by side. Tap empty time to add an event, tap an event to see/edit/RSVP,
 /// long-press and drag to reschedule.
 enum CalendarMode: String, CaseIterable, Identifiable {
-    case day = "Day", week = "Week", month = "Month"
+    case glance = "Glance", day = "Day", week = "Week", month = "Month"       // Glance: the week as seven lanes (the default)
     var id: String { rawValue }
 }
 
@@ -25,7 +25,9 @@ struct EventDraft: Identifiable { let id = UUID(); let event: EKEvent?; let star
 struct CalendarView: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var tasks: [TaskItem]
-    @AppStorage("calendar.mode") private var modeRaw = CalendarMode.week.rawValue
+    @AppStorage("calendar.mode") private var modeRaw = CalendarMode.glance.rawValue
+    @AppStorage("calendar.glance.v1") private var glanceIntroduced = false
+    @State private var chartRoom = false
     @AppStorage("calendar.hidden") private var hiddenRaw = ""
     @State private var anchor = Calendar.current.startOfDay(for: Date())
     @AppStorage(Custom.calendarDensityKey) private var density = 1.0      // hour height; pinch to change
@@ -46,13 +48,13 @@ struct CalendarView: View {
     @AppStorage("calendar.showTasks") private var showTasks = true
 
     private let cal = Calendar.current
-    private var mode: CalendarMode { CalendarMode(rawValue: modeRaw) ?? .week }
+    private var mode: CalendarMode { CalendarMode(rawValue: modeRaw) ?? .glance }
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
 
     private var visibleDays: [Date] {
         switch mode {
         case .day: return [anchor]
-        case .week:
+        case .week, .glance:
             let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
             return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
         case .month:
@@ -65,6 +67,9 @@ struct CalendarView: View {
     private var title: String {
         switch mode {
         case .day: anchor.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .glance:
+            cal.isDate(anchor, equalTo: Date(), toGranularity: .weekOfYear) ? "This week"
+                : "Week of " + (cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor).formatted(.dateTime.month(.abbreviated).day())
         case .week, .month: anchor.formatted(.dateTime.month(.wide).year())
         }
     }
@@ -74,6 +79,11 @@ struct CalendarView: View {
             VStack(spacing: 0) {
                 header
                 switch mode {
+                case .glance:
+                    WeekGlanceView(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
+                                   onTapEvent: { viewing = EventRef(event: $0) },
+                                   onTapTask: { openTask = $0 },
+                                   onChanged: { load() })
                 case .day, .week:
                     TimelineGrid(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
                                  onTapSlot: { draft = EventDraft(event: nil, start: $0) },
@@ -124,39 +134,9 @@ struct CalendarView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button("Go to today", systemImage: "calendar.circle") { withAnimation(DS.spring) { anchor = cal.startOfDay(for: Date()) } }
-                        Section("Show") {
-                            Button("Choose calendars…", systemImage: "calendar.badge.checkmark") { showCalendars = true }
-                            Toggle(isOn: $showTasks) { Label("Show tasks on calendar", systemImage: "checklist") }
-                            NavigationLink { LazyView(CalendarCustomizeView()) } label: { Label("Customize Calendar…", systemImage: "slider.horizontal.3") }
-                        }
-                        Section("Ask AI") {
-                            NavigationLink { LazyView(CalendarAIView()) } label: { Label("Change my calendar (just say it)", systemImage: "sparkles") }
-                            NavigationLink { LazyView(RoutineBuilderView()) } label: { Label("Turn repeat tasks into routines", systemImage: "arrow.triangle.2.circlepath") }
-                        }
-                        Section("Plan") {
-                            Button("Plan my day (drag tasks onto hours)", systemImage: "calendar.day.timeline.left") { planning = true }
-                            Button("Plan my week", systemImage: "calendar.badge.clock") { planningWeek = true }
-                            NavigationLink { LazyView(IdealWeekView()) } label: { Label("My ideal week", systemImage: "square.grid.3x3.topleft.filled") }
-                            NavigationLink { LazyView(CountdownsView()) } label: { Label("Countdowns", systemImage: "hourglass") }
-                            NavigationLink { LazyView(AppointmentsView()) } label: { Label("Appointments", systemImage: "stethoscope") }
-                        }
-                        Section("Look back") {
-                            NavigationLink { LazyView(TimeReportView()) } label: { Label("Where my time went", systemImage: "chart.bar.xaxis") }
-                            NavigationLink { LazyView(TimeAuditView()) } label: { Label("Time audit", systemImage: "clock.badge.questionmark") }
-                        }
-                        Section("Share") {
-                            NavigationLink { LazyView(BookingLinkView()) } label: { Label("Booking link", systemImage: "link.badge.plus") }
-                            ShareLink(item: AvailabilityShare(), preview: SharePreview("My availability")) { Label("Share my availability", systemImage: "calendar.badge.clock") }
-                            NavigationLink { LazyView(SharedCalendarsView()) } label: { Label("Shared calendars", systemImage: "person.3") }
-                        }
-                        Menu("More", systemImage: "ellipsis") {
-                            NavigationLink { LazyView(WorldClockView()) } label: { Label("World clock", systemImage: "globe") }
-                            NavigationLink { LazyView(EventTemplatesView()) } label: { Label("Event templates", systemImage: "square.on.square") }
-                        }
-                    } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
-                    .accessibilityLabel("Calendar options")
+                    // Every calendar tool as a tile (the Chart room), instead of a long menu.
+                    Button { chartRoom = true; Haptics.tap() } label: { Image(systemName: "square.grid.3x3") }
+                        .accessibilityLabel("Chart room: every calendar tool")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -183,6 +163,10 @@ struct CalendarView: View {
                 guard !Task.isCancelled else { return }
                 load()
             }
+            .onAppear {
+                // The week at a glance becomes the calendar's home view once; your own choice is kept after that.
+                if !glanceIntroduced { glanceIntroduced = true; modeRaw = CalendarMode.glance.rawValue }
+            }
             .onChange(of: anchor) { load() }
             .onChange(of: modeRaw) { load() }
             .onChange(of: hiddenRaw) { load() }
@@ -195,6 +179,13 @@ struct CalendarView: View {
             }
             .sheet(item: $openTask) { t in NavigationStack { TaskDetailView(task: t) } }
             .sheet(isPresented: $showCalendars) { CalendarPicker(hiddenRaw: $hiddenRaw) }
+            .sheet(isPresented: $chartRoom) {
+                ChartRoomSheet(showTasks: $showTasks,
+                               goToday: { withAnimation(DS.spring) { anchor = cal.startOfDay(for: Date()) } },
+                               chooseCalendars: { showCalendars = true },
+                               planDay: { planning = true },
+                               planWeek: { planningWeek = true })
+            }
             .sheet(isPresented: $planning, onDismiss: { load() }) { DayPlannerView() }
             .sheet(isPresented: $planningWeek, onDismiss: { load() }) { PlanMyWeekView() }
             .sheet(item: $taskGroup) { TaskGroupSheet(tasks: $0.tasks) }
@@ -235,13 +226,13 @@ struct CalendarView: View {
             Picker("View", selection: $modeRaw) {
                 ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
             }
-            .pickerStyle(.segmented).frame(maxWidth: 220)
+            .pickerStyle(.segmented).frame(maxWidth: 290)
         }
         .padding(.horizontal).padding(.vertical, DS.Space.s)
     }
 
     private func step(_ dir: Int) {
-        let component: Calendar.Component = switch mode { case .day: .day; case .week: .weekOfYear; case .month: .month }
+        let component: Calendar.Component = switch mode { case .day: .day; case .week, .glance: .weekOfYear; case .month: .month }
         withAnimation(DS.spring) { anchor = cal.date(byAdding: component, value: dir, to: anchor) ?? anchor }
         Haptics.tap()
     }
