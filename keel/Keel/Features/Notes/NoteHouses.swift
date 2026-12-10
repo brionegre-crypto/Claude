@@ -1,0 +1,444 @@
+import SwiftUI
+import SwiftData
+
+// MARK: - Houses
+//
+// Notes as a set of Houses, one per area of life. A House is a workspace and its rooms are folders, so nothing about
+// how pages are stored changes: every page keeps its links, history and sync, and the folder cards and page tree
+// are still there (Notes menu → Layout). Every House has the same kinds of rooms (notes, ideas, admin, meetings,
+// resources) plus rooms of its own, so there's always an obvious place for a thing.
+//
+// "Build my houses" proposes a House for each area, moves existing folders in, and files loose pages by what they're
+// about. You see every move first, can change or skip any of them, and can undo the whole thing in one tap.
+
+struct HouseBlueprint: Identifiable, Hashable {
+    let key: String
+    var name: String
+    var icon: String
+    var rooms: [String]
+    var on: Bool = true
+    var id: String { key }
+
+    static let defaults: [HouseBlueprint] = [
+        HouseBlueprint(key: "church", name: "Church", icon: "⛪️",
+                       rooms: ["Sermons", "Teaching", "Admin", "Meetings", "Ministries", "Ideas", "Feasts & Events", "Finance", "Resources"]),
+        HouseBlueprint(key: "faith", name: "Faith & Study", icon: "📖", rooms: ["Bible Reading", "Devotions", "Prayer", "Word Studies"]),
+        HouseBlueprint(key: "home", name: "Home & Family", icon: "🏡", rooms: ["Marriage", "Kids", "Meals & Recipes", "House Projects", "Preparedness"]),
+        HouseBlueprint(key: "work", name: "Work", icon: "🛠️", rooms: ["Meetings", "Processes", "Jobs", "People"]),
+        HouseBlueprint(key: "content", name: "Content", icon: "🎥", rooms: ["Content Plan", "Scripts", "YouTube", "Ideas", "Insights"]),
+        HouseBlueprint(key: "business", name: "Business", icon: "🧵", rooms: ["Roadmap", "Products", "Marketing", "Admin", "Ideas"]),
+        HouseBlueprint(key: "life", name: "Life OS", icon: "🧭", rooms: ["Goals & Planning", "Weekly Reviews", "Health", "Money"]),
+        HouseBlueprint(key: "archive", name: "Archive", icon: "🗄️", rooms: ["Old"]),
+    ]
+}
+
+/// One page's move in the plan.
+struct HouseMove: Identifiable, Hashable {
+    let id: UUID                      // note id
+    let title: String
+    let from: String?
+    var to: String                    // "House/Room"
+    var on: Bool
+    let reason: String
+}
+
+@MainActor
+enum NoteHouses {
+    static let featuredKey = "notes.featuredHouse"
+    static let undoKey = "notes.houses.undo"
+    static let builtKey = "notes.houses.built"
+
+    // What a page is about → (house key, room). Each word or phrase found adds its weight.
+    private static let rules: [(house: String, room: String, words: [(String, Int)])] = [
+        ("church", "Sermons", [("sermon", 3), ("preach", 3), ("central message", 3), ("central theme", 3), ("primary scripture", 3), ("altar call", 3), ("pastoral", 2), ("congregation", 1), ("the church", 1)]),
+        ("church", "Admin", [("bylaws", 3), ("tax exempt", 3), ("exemption", 2), ("order of service", 3), ("intro letter", 3), ("logo", 1), ("ministry", 1), ("501(c)", 3), ("incorporat", 2)]),
+        ("church", "Meetings", [("minutes", 2), ("pastor's meeting", 3), ("pastors meeting", 3), ("leaders meeting", 3), ("men's meeting", 3), ("church meeting", 3)]),
+        ("church", "Teaching", [("lesson", 2), ("class", 1), ("study guide", 2), ("bible study", 2), ("teaching", 2), ("course", 1)]),
+        ("church", "Ministries", [("helps ministry", 3), ("usher", 3), ("outreach", 2), ("volunteer", 2), ("evangelism", 2), ("discipleship", 2)]),
+        ("church", "Finance", [("tithe", 3), ("tithing", 3), ("offering", 2), ("church budget", 3)]),
+        ("faith", "Word Studies", [("strong's", 3), ("hebrew", 2), ("greek", 2), ("etymology", 3), ("in the hebrew", 3)]),
+        ("church", "Feasts & Events", [("feast", 2), ("passover", 3), ("atonement", 2), ("tabernacles", 2), ("new moon", 2), ("pentecost", 2), ("dedication", 1)]),
+        ("faith", "Devotions", [("devotion", 3), ("devotional", 3), ("quiet time", 3)]),
+        ("faith", "Prayer", [("prayer list", 3), ("pray for", 2), ("prayer", 1)]),
+        ("home", "Meals & Recipes", [("recipe", 3), ("tablespoon", 2), ("teaspoon", 2), ("cups of", 2), ("grocery", 2), ("meals", 2), ("ingredients", 2)]),
+        ("home", "Kids", [("kids", 1), ("school", 1), ("bedtime", 2), ("homework", 2), ("children", 1)]),
+        ("home", "Marriage", [("my wife", 2), ("date night", 3), ("marriage", 2), ("anniversary", 2)]),
+        ("home", "House Projects", [("paint", 2), ("limewash", 3), ("home depot", 2), ("lowe's", 2), ("repair", 2), ("supplies", 1)]),
+        ("home", "Preparedness", [("emergency", 2), ("blackout", 3), ("preparedness", 3), ("first aid", 2)]),
+        ("work", "Meetings", [("action items", 1), ("workload", 2), ("job tracking", 3), ("bids", 2), ("rfq", 3), ("estimat", 2), ("pricing", 1), ("vendor", 2)]),
+        ("work", "Processes", [("process", 1), ("checklist", 1), ("sop", 3), ("handover", 2), ("workflow", 2)]),
+        ("content", "Content Plan", [("reel", 2), ("reels", 2), ("posting schedule", 3), ("instagram", 2), ("hashtag", 2), ("b-roll", 3), ("stories", 1), ("content", 1)]),
+        ("content", "YouTube", [("youtube", 3), ("thumbnail", 2)]),
+        ("content", "Scripts", [("hook:", 3), ("script", 2), ("a-roll", 3)]),
+        ("business", "Marketing", [("marketing", 2), ("coupon", 2), ("brand", 1), ("campaign", 2), ("social media", 1), ("client", 1)]),
+        ("business", "Products", [("product", 2), ("shopify", 3), ("store", 1), ("inventory", 2), ("pricing", 1)]),
+        ("life", "Weekly Reviews", [("tasks done", 3), ("habit check-ins", 3), ("weekly review", 3)]),
+        ("life", "Goals & Planning", [("goals", 2), ("priorities", 2), ("plan", 1), ("vision", 1)]),
+        ("life", "Money", [("debt", 2), ("budget", 2), ("bank", 1), ("payoff", 2), ("bills", 2)]),
+        ("life", "Health", [("workout", 2), ("doctor", 2), ("appointment", 1), ("calories", 2), ("sleep", 1)]),
+    ]
+
+    /// Existing folders: which house and room they belong in (by their names), or nil to leave them where they are.
+    static func room(forFolder path: String) -> (house: String, room: String)? {
+        let ws = (NotePath.workspace(path) ?? "").lowercased()
+        let leaf = NotePath.leaf(path)
+        let l = leaf.lowercased()
+        if ws.contains("ministry") || ws.contains("church") || l.contains("church") || l.contains("ministry") {
+            if l.contains("meeting") { return ("church", "Meetings") }
+            if l.contains("teach") || l.contains("class") || l.contains("lesson") { return ("church", "Teaching") }
+            if l.contains("sermon") || l.contains("message") { return ("church", "Sermons") }
+            if l.contains("bible") || l.contains("reading") || l.contains("study") { return ("faith", "Bible Reading") }
+            if l.contains("admin") || l.contains("legal") { return ("church", "Admin") }
+            return ("church", leaf)
+        }
+        if l.contains("weekly digest") || l.contains("weekly review") || l == "reviews" { return ("life", "Weekly Reviews") }
+        if ws.contains("life os") || l.contains("goals") || l.contains("planning") { return ("life", l.contains("goal") || l.contains("plan") ? "Goals & Planning" : leaf) }
+        if l.contains("recipe") || l == "meals" || l.contains("cooking") { return ("home", "Meals & Recipes") }
+        if l.contains("bible") || l.contains("devotion") || l.contains("prayer") { return ("faith", l.contains("devotion") ? "Devotions" : l.contains("prayer") ? "Prayer" : "Bible Reading") }
+        if l.contains("sermon") { return ("church", "Sermons") }
+        if l.contains("meeting") && ws.contains("work") { return ("work", "Meetings") }
+        return nil
+    }
+
+    private static let scriptureRef = try? NSRegularExpression(pattern: #"\b[1-3]?\s?[A-Z][a-z]+\.?\s\d{1,3}:\d{1,3}"#)
+
+    /// A loose page: the best house and room, with a short reason, or nil if nothing fits well enough.
+    static func guess(_ n: Note) -> (house: String, room: String, reason: String)? {
+        let body = String(n.plainText.prefix(4000))
+        let text = (n.title + "\n" + body).lowercased()
+        var best: (String, String, Int, [String]) = ("", "", 0, [])
+        for r in rules {
+            var score = 0, hits: [String] = []
+            for (w, weight) in r.words where text.contains(w) { score += weight; hits.append(w) }
+            if score > best.2 { best = (r.house, r.room, score, hits) }
+        }
+        if n.title.hasPrefix("Week of ") { return ("life", "Weekly Reviews", "a weekly digest") }
+        // Lots of verses and no stronger signal: a teaching.
+        let refs = scriptureRef?.numberOfMatches(in: body, range: NSRange(body.startIndex..., in: body)) ?? 0
+        if refs >= 4 && best.2 < 4 { return ("church", "Teaching", "\(refs) scripture references") }
+        if best.2 >= 3 { return (best.0, best.1, "mentions " + best.3.prefix(3).map { "“\($0)”" }.joined(separator: ", ")) }
+        // Untouched for two years: the archive.
+        if n.updatedAt < Date().addingTimeInterval(-2 * 365 * 86_400) { return ("archive", "Old", "not opened in 2+ years") }
+        return nil
+    }
+
+    /// Builds the whole plan: folders moved in by name, loose pages filed by content.
+    static func plan(_ notes: [Note], houses: [HouseBlueprint]) -> [HouseMove] {
+        let byKey = Dictionary(uniqueKeysWithValues: houses.filter(\.on).map { ($0.key, $0) })
+        func path(_ h: String, _ room: String) -> String? { byKey[h].map { NotePath.make($0.name, room) } }
+        var out: [HouseMove] = []
+        let ids = Set(notes.map(\.id))
+        for n in notes where !n.isTemplate && !n.isLocked && (n.parentId == nil || !ids.contains(n.parentId!)) {
+            let title = n.title.isEmpty ? "Untitled" : n.title
+            if let f = n.folder, !f.isEmpty {
+                guard let r = room(forFolder: f), let to = path(r.house, r.room), to != f else { continue }
+                out.append(HouseMove(id: n.id, title: title, from: f, to: to, on: true, reason: "was in \(f)"))
+            } else if let g = guess(n), let to = path(g.house, g.room) {
+                if n.title.isEmpty && n.plainText.isEmpty { continue }
+                out.append(HouseMove(id: n.id, title: title, from: nil, to: to, on: true, reason: g.reason))
+            }
+        }
+        return out.sorted { $0.to == $1.to ? $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending : $0.to < $1.to }
+    }
+
+    /// Moves the pages, adds every room (even empty ones), sets the house icons and the featured house, and
+    /// remembers how things were so it can all be undone.
+    static func apply(_ moves: [HouseMove], houses: [HouseBlueprint], featured: String?, notes: [Note], ctx: ModelContext) {
+        let d = UserDefaults.standard
+        let oldEmpty = d.string(forKey: "notes.emptyFolders") ?? ""
+        var undo: [String: String] = [:]
+        let byId = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
+        for m in moves where m.on {
+            guard let n = byId[m.id] else { continue }
+            undo[n.id.uuidString] = n.folder ?? ""
+            n.folder = m.to
+        }
+        // Rooms that end up empty are still there, ready to use.
+        var empty = oldEmpty.split(separator: "\n").map(String.init)
+        let used = Set(notes.compactMap(\.folder))
+        for h in houses where h.on {
+            for r in h.rooms {
+                let p = NotePath.make(h.name, r)
+                if !used.contains(p) && !empty.contains(p) { empty.append(p) }
+            }
+        }
+        let snapshot: [String: Any] = ["notes": undo, "empty": oldEmpty, "icons": NotePath.icons, "featured": d.string(forKey: featuredKey) ?? "", "at": Date().timeIntervalSince1970]
+        d.set(snapshot, forKey: undoKey)
+        d.set(empty.joined(separator: "\n"), forKey: "notes.emptyFolders")
+        var icons = NotePath.icons
+        for h in houses where h.on { icons[h.name] = h.icon }
+        NotePath.icons = icons
+        if let featured { d.set(featured, forKey: featuredKey) }
+        d.set(true, forKey: builtKey)
+        try? ctx.save()
+    }
+
+    static var canUndo: Bool { UserDefaults.standard.dictionary(forKey: undoKey) != nil }
+
+    static func undo(notes: [Note], ctx: ModelContext) {
+        let d = UserDefaults.standard
+        guard let s = d.dictionary(forKey: undoKey) else { return }
+        let map = (s["notes"] as? [String: String]) ?? [:]
+        for n in notes { if let old = map[n.id.uuidString] { n.folder = old.isEmpty ? nil : old } }
+        d.set(s["empty"] as? String ?? "", forKey: "notes.emptyFolders")
+        if let icons = s["icons"] as? [String: String] { NotePath.icons = icons }
+        let f = s["featured"] as? String ?? ""
+        if f.isEmpty { d.removeObject(forKey: featuredKey) } else { d.set(f, forKey: featuredKey) }
+        d.removeObject(forKey: undoKey)
+        d.set(false, forKey: builtKey)
+        try? ctx.save()
+    }
+
+    // MARK: Room templates
+
+    /// A new page for a room, already shaped for what goes there.
+    static func newPage(in room: String, ctx: ModelContext) -> Note {
+        let leaf = NotePath.leaf(room).lowercased()
+        func h(_ t: String) -> NoteBlock { NoteBlock(kind: .heading2, text: t) }
+        func p(_ t: String = "") -> NoteBlock { NoteBlock(kind: .text, text: t) }
+        func b(_ t: String = "") -> NoteBlock { NoteBlock(kind: .bullet, text: t) }
+        func todo(_ t: String = "") -> NoteBlock { NoteBlock(kind: .todo, text: t) }
+        let date = Date().formatted(date: .abbreviated, time: .omitted)
+        let (title, icon, blocks): (String, String, [NoteBlock]) = {
+            switch leaf {
+            case "sermons":
+                return ("Sermon · \(date)", "🎙️", [p("Date preached: · Series:"), h("Scripture"), b("Primary: "), b("Supporting: "),
+                        h("Central message"), p("One sentence the church should walk out with."), h("Points"), b("1. "), b("2. "), b("3. "),
+                        h("Illustrations"), b(), h("Altar call / response"), p(), h("This week, the church will…"), todo()])
+            case "teaching":
+                return ("Lesson · \(date)", "📚", [h("Aim"), p(), h("Scriptures"), b(), h("Teaching outline"), b("1. "), b("2. "), h("Discussion questions"), b(), h("Homework"), todo()])
+            case "meetings":
+                return ("Meeting · \(date)", "🤝", [p("Who: · Where:"), h("Agenda"), b(), h("Notes"), p(), h("Decisions"), b(), h("Action items"), todo()])
+            case "ideas":
+                return ("Idea · \(date)", "💡", [h("The idea"), p(), h("Why it matters"), p(), h("First small step"), todo()])
+            case "admin":
+                return ("Admin · \(date)", "🗂️", [h("What it is"), p(), h("Due"), p(), h("Steps"), todo(), h("Documents / links"), b()])
+            case "meals & recipes":
+                return ("Recipe", "🍽️", [h("Ingredients"), b(), h("Steps"), b("1. "), h("Notes"), p()])
+            default:
+                return ("", "", [])
+            }
+        }()
+        let n = Note(title: title, blocks: blocks)
+        if !icon.isEmpty { n.icon = icon }
+        n.folder = room
+        ctx.insert(n)
+        try? ctx.save()
+        return n
+    }
+}
+
+/// The house card in the Houses layout. The featured one spans the width.
+struct HouseCard: View {
+    let name: String
+    let icon: String
+    let pages: Int
+    let rooms: [String]
+    let updated: Date?
+    var featured = false
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top) {
+                    Text(icon).font(featured ? .largeTitle : .title2)
+                    Spacer()
+                    if featured { Image(systemName: "star.fill").font(.caption).foregroundStyle(.yellow.opacity(0.9)) }
+                }
+                Text(name).font(featured ? .system(.title2, design: .serif, weight: .semibold) : .system(.headline, design: .serif))
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text("\(pages) page\(pages == 1 ? "" : "s")\(updated.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? "")")
+                    .font(.caption2).foregroundStyle(featured ? Color.white.opacity(0.75) : DS.Palette.inkSoft).lineLimit(1)
+                if featured {
+                    FlowChips(items: rooms)
+                        .padding(.top, 4)
+                } else if !rooms.isEmpty {
+                    Text(rooms.prefix(4).joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(2).multilineTextAlignment(.leading)
+                        .padding(.top, 2)
+                }
+            }
+            .foregroundStyle(featured ? Color.white : DS.Palette.ink)
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: featured ? 150 : 118, alignment: .topLeading)
+            .background {
+                if featured {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(LinearGradient(colors: [DS.Palette.ink, DS.Palette.ink.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    PremiumSurface()
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(name), \(pages) pages")
+        .accessibilityHint("Opens the house")
+    }
+}
+
+/// Room names as small chips that wrap.
+struct FlowChips: View {
+    let items: [String]
+    var body: some View {
+        FlowLayoutChips(spacing: 6) {
+            ForEach(items, id: \.self) { r in
+                Text(r).font(.caption2.weight(.medium))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.22)))
+            }
+        }
+    }
+}
+
+struct FlowLayoutChips: SwiftUI.Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += row + spacing; row = 0 }
+            x += size.width + spacing; row = max(row, size.height)
+        }
+        return CGSize(width: width, height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing; row = max(row, size.height)
+        }
+    }
+}
+
+/// Notes menu → Build my houses: name the houses, see every move, then apply (or undo later).
+struct HouseSetupView: View {
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query private var notes: [Note]
+    @State private var houses = HouseBlueprint.defaults
+    @State private var step = 0
+    @State private var moves: [HouseMove] = []
+    @State private var featured = "church"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if step == 0 { namesStep } else { movesStep }
+            }
+            .navigationTitle(step == 0 ? "Build your houses" : "Where everything goes").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(step == 0 ? "Cancel" : "Back") { if step == 0 { dismiss() } else { withAnimation { step = 0 } } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if step == 0 {
+                        Button("Preview") {
+                            moves = NoteHouses.plan(notes, houses: houses)
+                            withAnimation { step = 1 }
+                        }
+                        .disabled(!houses.contains(where: \.on))
+                    } else {
+                        Button("Move \(moves.filter(\.on).count)") {
+                            let f = houses.first { $0.key == featured && $0.on }?.name
+                            NoteHouses.apply(moves, houses: houses, featured: f, notes: notes, ctx: ctx)
+                            Haptics.success(); dismiss()
+                        }
+                    }
+                }
+            }
+            .onAppear(perform: prefill)
+        }
+        .presentationDetents([.large])
+    }
+
+    private var namesStep: some View {
+        Group {
+            Section {
+                Text("Each house is an area of your life with the same kinds of rooms inside. Name them your way: your church, your brand, your business. Nothing moves until you see the preview.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
+            ForEach($houses) { $h in
+                Section {
+                    Toggle(isOn: $h.on) {
+                        HStack {
+                            TextField("Icon", text: $h.icon).frame(width: 34).multilineTextAlignment(.center)
+                            TextField("Name", text: $h.name).font(DS.Font.headline)
+                        }
+                    }
+                    if h.on {
+                        Text(h.rooms.joined(separator: " · ")).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        if h.key != "archive" {
+                            Button(featured == h.key ? "On top of Notes" : "Put on top of Notes", systemImage: featured == h.key ? "star.fill" : "star") { featured = h.key }
+                                .font(DS.Font.caption).disabled(featured == h.key)
+                        }
+                    }
+                } footer: {
+                    if h.key == "church" { Text("Tip: type your church's name here. It becomes its own house with sermons, teaching, admin, meetings and more.") }
+                    if h.key == "content" { Text("Your channel or brand's name.") }
+                    if h.key == "business" { Text("Your business's name.") }
+                }
+            }
+        }
+    }
+
+    private var movesStep: some View {
+        Group {
+            Section {
+                let on = moves.filter(\.on).count
+                Text("\(on) of \(moves.count) pages will move. Untick any to leave it where it is, or tap the place to pick another room. Pages not listed stay put; the rest can be sorted later from the Inbox.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
+            let rooms = houses.filter(\.on).flatMap { h in h.rooms.map { NotePath.make(h.name, $0) } }
+            let groups = Dictionary(grouping: moves.indices, by: { moves[$0].to })
+            ForEach(groups.keys.sorted(), id: \.self) { dest in
+                Section {
+                    ForEach(groups[dest] ?? [], id: \.self) { i in
+                        HStack(alignment: .top) {
+                            Button { moves[i].on.toggle() } label: {
+                                Image(systemName: moves[i].on ? "checkmark.circle.fill" : "circle").foregroundStyle(moves[i].on ? DS.Palette.calm : DS.Palette.inkSoft)
+                            }
+                            .buttonStyle(.plain)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(moves[i].title).font(DS.Font.body).lineLimit(2)
+                                Text(moves[i].reason).font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                            }
+                            Spacer()
+                            Menu {
+                                ForEach(rooms, id: \.self) { r in Button(r) { moves[i].to = r; moves[i].on = true } }
+                            } label: { Image(systemName: "arrow.triangle.branch") }
+                            .accessibilityLabel("Pick another room for \(moves[i].title)")
+                        }
+                    }
+                } header: {
+                    let ws = NotePath.workspace(dest) ?? dest
+                    Text("\(houses.first { $0.name == ws }?.icon ?? "🗂️") \(dest.replacingOccurrences(of: "/", with: " › "))").textCase(nil)
+                }
+            }
+        }
+    }
+
+    /// Uses the names of houses you already have where they match (a workspace with "church" in it, and so on).
+    private func prefill() {
+        let existing = Set(notes.compactMap(\.folder).compactMap(NotePath.workspace))
+        for i in houses.indices {
+            let k = houses[i].key
+            if let match = existing.first(where: { w in
+                let l = w.lowercased()
+                switch k {
+                case "church": return l.contains("church") || (l.contains("ministry") && !l.contains("men"))
+                case "life": return l.contains("life os")
+                case "work": return l == "work"
+                default: return false
+                }
+            }), !(k == "church" && match.lowercased() == "ministry") {
+                houses[i].name = match
+            }
+        }
+    }
+}

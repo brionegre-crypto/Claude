@@ -37,9 +37,9 @@ struct NotesView: View {
     @AppStorage("notes.sort") private var sortRaw = SortMode.manual.rawValue
 
     /// How the library looks: folder cards (default) or a Notion-style page tree. Notes menu → Layout.
-    enum Layout: String, CaseIterable { case cards = "Cards", tree = "Page tree" }
-    @AppStorage("notes.layout") private var layoutRaw = Layout.cards.rawValue
-    private var layout: Layout { Layout(rawValue: layoutRaw) ?? .cards }
+    enum Layout: String, CaseIterable { case houses = "Houses", cards = "Cards", tree = "Page tree" }
+    @AppStorage("notes.layout") private var layoutRaw = Layout.houses.rawValue
+    private var layout: Layout { Layout(rawValue: layoutRaw) ?? .houses }
     private var sortMode: SortMode { SortMode(rawValue: sortRaw) ?? .manual }
     private var recent: [Note] { memo.get("recent") { Array(notes.lazy.filter { !$0.title.isEmpty || !NoteSnippet.text($0).isEmpty }.prefix(Custom.notesRecentCount)) } }
     private var newThisWeek: Int { memo.get("newThisWeek") { let since = Date().addingTimeInterval(-7 * 86_400); return notes.filter { $0.createdAt > since }.count } }
@@ -119,7 +119,9 @@ struct NotesView: View {
                     let summaries = folderSummaries
                     let groups = workspaceGroups(summaries)
                     let unfiled = summaries.first { $0.name == nil }?.count ?? 0
-                    if !groups.contains(where: { $0.name != nil }) && notes.count >= 6 {
+                    if layout == .houses {
+                        // Houses has its own Inbox and "Build your houses" cards.
+                    } else if !groups.contains(where: { $0.name != nil }) && notes.count >= 6 {
                         Section { reorganizeBanner }
                             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                     } else if unfiled >= 3 {
@@ -129,7 +131,9 @@ struct NotesView: View {
                     Section { Waterline(label: "Below the waterline · your library") }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    if layout == .cards {
+                    if layout == .houses {
+                        housesSections(groups, unfiled: unfiled)
+                    } else if layout == .cards {
                         // Cards: each workspace's folders as a grid of cards, with their page counts and latest pages.
                         ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
                             Section {
@@ -260,6 +264,7 @@ struct NotesView: View {
                         Section("Layout") {
                             NavigationLink { LazyView(NotesCustomizeView()) } label: { Label("Customize Notes…", systemImage: "slider.horizontal.3") }
                             Picker("Layout", selection: $layoutRaw) {
+                                Label("Houses", systemImage: "house").tag(Layout.houses.rawValue)
                                 Label("Cards", systemImage: "square.grid.2x2").tag(Layout.cards.rawValue)
                                 Label("Page tree", systemImage: "list.bullet.indent").tag(Layout.tree.rawValue)
                             }
@@ -286,6 +291,12 @@ struct NotesView: View {
                             Button("Brain map", systemImage: "point.3.connected.trianglepath.dotted") { showBrain = true }
                         }
                         Section("Organize") {
+                            Button("Build my houses…", systemImage: "house.lodge") { showHouseSetup = true }
+                            if housesUndoable {
+                                Button("Undo house moves", systemImage: "arrow.uturn.backward") {
+                                    NoteHouses.undo(notes: allNotes, ctx: ctx); folderEdits += 1; housesUndoable = false; Haptics.tap()
+                                }
+                            }
                             Button("Sort loose pages…", systemImage: "wand.and.stars") { showOrganize = true }
                             Button("Reorganize everything…", systemImage: "sparkles.rectangle.stack") { showReorganize = true }
                             Button("Tags & saved searches", systemImage: "number") { showTags = true }
@@ -323,6 +334,16 @@ struct NotesView: View {
                 Button("Cancel", role: .cancel) { renamingWorkspace = nil }
             }
             .sheet(isPresented: $showReorganize) { ReorganizeNotesView() }
+            .sheet(isPresented: $showHouseSetup, onDismiss: { folderEdits += 1; housesUndoable = NoteHouses.canUndo }) { HouseSetupView() }
+            .navigationDestination(item: $openHouse) { h in housePage(h.name) }
+            .onAppear {
+                housesUndoable = NoteHouses.canUndo
+                // Houses is the new home for Notes; your old layout stays one tap away in the Layout menu.
+                if !UserDefaults.standard.bool(forKey: "notes.houses.v1") {
+                    UserDefaults.standard.set(true, forKey: "notes.houses.v1")
+                    layoutRaw = Layout.houses.rawValue
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 if selectingFolders {
                     HStack {
@@ -390,6 +411,11 @@ struct NotesView: View {
     @State private var showHealth = false
     @State private var showTrash = false
     @AppStorage("notes.emptyFolders") private var emptyFoldersRaw = ""      // folders you made that have no pages yet
+    @AppStorage(NoteHouses.featuredKey) private var featuredHouse = ""
+    @AppStorage(NoteHouses.builtKey) private var housesBuilt = false
+    @State private var openHouse: HouseRef?
+    @State private var showHouseSetup = false
+    @State private var housesUndoable = false
 
     // MARK: Pieces
 
@@ -1099,5 +1125,183 @@ private struct FolderDrag: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+// MARK: - Houses layout
+
+struct HouseRef: Hashable, Identifiable { let name: String; var id: String { name } }
+
+extension NotesView {
+    /// Featured house first, then the fullest, with the archive last.
+    private func orderedHouses(_ groups: [WorkspaceGroup]) -> [WorkspaceGroup] {
+        groups.filter { $0.name != nil }.sorted { a, b in
+            func rank(_ g: WorkspaceGroup) -> Int {
+                let n = g.name ?? ""
+                if n == featuredHouse { return 0 }
+                if n.lowercased().contains("archive") { return 2 }
+                return 1
+            }
+            return rank(a) != rank(b) ? rank(a) < rank(b) : a.pages > b.pages
+        }
+    }
+
+    @ViewBuilder fileprivate func housesSections(_ groups: [WorkspaceGroup], unfiled: Int) -> some View {
+        let houses = orderedHouses(groups)
+        let top = houses.first { $0.name == featuredHouse }
+        Section {
+            VStack(spacing: 12) {
+                if unfiled > 0 { inboxCard(unfiled) }
+                if !housesBuilt && houses.count < 3 { buildHousesCard }
+                if let top { houseCard(top, featured: true) }
+                FlexGrid(columns: 2, spacing: 12) {
+                    ForEach(houses.filter { $0.name != featuredHouse }) { g in houseCard(g, featured: false) }
+                }
+            }
+            .padding(.vertical, 4)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+            .listRowBackground(Color.clear)
+        } header: { sectionHeader("Houses", houses.isEmpty ? nil : "\(houses.count)") }
+        let other = groups.first { $0.name == nil }?.folders.filter { $0.name != nil } ?? []
+        if !other.isEmpty {
+            Section {
+                FlexGrid(columns: 2, spacing: 12) { ForEach(other) { f in folderCard(f) } }
+                    .padding(.vertical, 4)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+            } header: { sectionHeader("Other folders", nil) }
+        }
+    }
+
+    private func houseCard(_ g: WorkspaceGroup, featured: Bool) -> some View {
+        let name = g.name ?? ""
+        return HouseCard(name: name, icon: NotePath.icon(for: name), pages: g.pages,
+                         rooms: g.folders.compactMap(\.name).map(NotePath.leaf),
+                         updated: g.folders.compactMap(\.updated).max(), featured: featured) {
+            openHouse = HouseRef(name: name); Haptics.tap()
+        }
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .strokeBorder(DS.Palette.accent.opacity(dropTarget == g.id ? 0.7 : 0), style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+            .allowsHitTesting(false))
+        // Drop folders on a house to move them in.
+        .dropDestination(for: String.self) { items, _ in
+            moveFolders(items, to: name)
+            return true
+        } isTargeted: { on in
+            withAnimation(DS.spring) { dropTarget = on ? g.id : (dropTarget == g.id ? nil : dropTarget) }
+        }
+        .contextMenu {
+            if !featured { Button("Put on top", systemImage: "star") { withAnimation(DS.spring) { featuredHouse = name } } }
+            Button("Rename House", systemImage: "pencil") { newFolderName = name; renamingWorkspace = name }
+            Button("Remove House (Keeps Rooms)", systemImage: "house.slash", role: .destructive) { removeWorkspace(name) }
+        }
+    }
+
+    private func inboxCard(_ count: Int) -> some View {
+        Button { showOrganize = true; Haptics.tap() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.down.fill").font(.title3).foregroundStyle(DS.Palette.warmth)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Inbox · \(count) unfiled").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                    Text("Pages without a house. Keel can suggest a room for each.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                }
+                Spacer(minLength: 0)
+                Text("File them ›").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.accent)
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(DS.Palette.warmth.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("See unfiled pages", systemImage: "tray") { openFolder = FolderRef(name: nil) }
+            Button("File them…", systemImage: "wand.and.stars") { showOrganize = true }
+        }
+    }
+
+    private var buildHousesCard: some View {
+        Button { showHouseSetup = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "house.lodge.fill").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).background(DS.Palette.accent.gradient, in: .rect(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Build your houses").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                    Text("A house for church, home, work and more, with rooms inside. You see every move first.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+            }
+            .padding(12)
+            .background { PremiumSurface(tint: DS.Palette.accent) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// "＋ Sermon", "＋ Minutes"… for the rooms that have a shape.
+    private static let quickKinds: [(room: String, label: String, icon: String)] = [
+        ("Sermons", "Sermon", "mic"), ("Teaching", "Lesson", "book"), ("Meetings", "Minutes", "person.2"),
+        ("Ideas", "Idea", "lightbulb"), ("Admin", "Admin", "folder"), ("Meals & Recipes", "Recipe", "fork.knife"),
+    ]
+
+    @ViewBuilder fileprivate func housePage(_ name: String) -> some View {
+        let g = workspaceGroups(folderSummaries).first { $0.name == name }
+        let rooms = g?.folders ?? []
+        let paths = Set(rooms.compactMap(\.name))
+        let recentPages = Array(notes.lazy.filter { n in n.folder.map { paths.contains($0) } ?? false }.prefix(8))
+        let quick = Self.quickKinds.compactMap { k in rooms.compactMap(\.name).first { NotePath.leaf($0) == k.room }.map { (path: $0, label: k.label, icon: k.icon) } }
+        List {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(quick.indices, id: \.self) { i in
+                            let q = quick[i]
+                            Button { newHousePage(in: q.path) } label: { Label(q.label, systemImage: q.icon).font(DS.Font.caption.weight(.semibold)) }
+                                .buttonStyle(.borderedProminent).tint(DS.Palette.ink)
+                        }
+                        Menu {
+                            ForEach(rooms.compactMap(\.name), id: \.self) { p in Button(NotePath.leaf(p)) { newHousePage(in: p) } }
+                        } label: { Label("Page", systemImage: "plus").font(DS.Font.caption.weight(.semibold)) }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+            }
+            Section {
+                FlexGrid(columns: 2, spacing: 12) {
+                    ForEach(rooms.filter { $0.name != nil }) { f in folderCard(f) }
+                    NewFolderCard { newFolderName = ""; newFolderWorkspace = name; creatingFolder = true }
+                }
+                .padding(.vertical, 4)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                .listRowBackground(Color.clear)
+            } header: { sectionHeader("Rooms", "\(rooms.count)") }
+            if !recentPages.isEmpty {
+                Section { ForEach(recentPages) { row($0, showSnippet: false) } } header: { sectionHeader("Recent in this house", nil) }
+            }
+        }
+        .themedListStyle()
+        .premiumBackground(DS.Palette.focus)
+        .navigationTitle("\(NotePath.icon(for: name)) \(name)")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if featuredHouse != name { Button("Put on top of Notes", systemImage: "star") { featuredHouse = name } }
+                    Button("New room", systemImage: "folder.badge.plus") { newFolderName = ""; newFolderWorkspace = name; creatingFolder = true }
+                    Button("Rename House", systemImage: "pencil") { newFolderName = name; renamingWorkspace = name }
+                    Button("Remove House (Keeps Rooms)", systemImage: "house.slash", role: .destructive) { removeWorkspace(name); openHouse = nil }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("House options")
+            }
+        }
+    }
+
+    private func newHousePage(in room: String) {
+        let n = NoteHouses.newPage(in: room, ctx: ctx)
+        removeEmptyMarker(room)
+        Haptics.tap()
+        opened = n
     }
 }
