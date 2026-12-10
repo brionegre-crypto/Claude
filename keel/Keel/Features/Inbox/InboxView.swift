@@ -740,7 +740,6 @@ struct InboxView: View {
         }
     }
 
-    @ViewBuilder
     /// iPhone: tap pushes the email. Mac and wide iPad: it opens in a panel beside the list, so you keep your place.
     @ViewBuilder private func emailLink(_ e: EmailMessage, count: Int) -> some View {
         let label = EmailRow(email: e, count: count, unreadInThread: count > 1 && conversation(e).contains { !$0.isRead }, score: scoreMap[e.from.lowercased()])
@@ -755,6 +754,7 @@ struct InboxView: View {
         }
     }
 
+    @ViewBuilder
     private func row(_ e: EmailMessage) -> some View {
         let count = threaded && mailbox != .sent ? threadCount(e) : 1
         emailLink(e, count: count)
