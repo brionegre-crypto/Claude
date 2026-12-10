@@ -116,6 +116,7 @@ struct KeelApp: App {
                     SafariHighlights.importQueued(ctx: ctx)             // highlights saved with the Safari extension
                     LinkSaver.importSharedNotes(into: ctx)              // text/images shared from Notes, Messages, Photos…
                     MorningRollover.runIfDue(ctx: ctx)                  // opt-in: yesterday's leftovers move to today
+                    if UserDefaults.standard.bool(forKey: "onboarding.done") { MorningPlan.openIfDue() }   // the day starts with a plan
                     await MailNoise.warmUp()                            // the Inbox opens without sorting every email first
                 }
                 // Housekeeping waits until Keel has settled, so opening it is instant, and each job runs only occasionally.
@@ -126,6 +127,7 @@ struct KeelApp: App {
                     // One small job at a time with a pause between, so a tap or a swipe never waits behind them.
                     func breathe() async { try? await Task.sleep(for: .milliseconds(250)) }
                     if Throttle.due("fg.reminders", every: 120) { SyncEngine.shared.scheduleReminderSync() }   // ticks made in Reminders while away
+                    await breathe(); if Throttle.due("fg.morningplan", every: 3600) { MorningPlan.scheduleReminders() }   // "Plan your day" for the coming week
                     await breathe(); if Throttle.due("fg.timezone", every: 900) { TaskTimeZone.adjustIfMoved(ctx: ctx) }   // travelled: date-only tasks stay on their day
                     await breathe(); if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) }            // tonight's wrap-up, up to date
                     await breathe(); if Throttle.due("fg.habits", every: 900) { await HealthHabits.check(ctx: ctx) }

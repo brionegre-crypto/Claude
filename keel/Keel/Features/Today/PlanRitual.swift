@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 /// A 3-minute morning ritual: deal with yesterday's leftovers, pick today's tasks,
 /// check them against the time you actually have, then put them on your calendar.
@@ -10,6 +11,9 @@ struct PlanRitualView: View {
     @State private var step = 0
     @State private var picked: Set<UUID> = []
     @State private var blocked: AutoScheduler.Result?
+    @State private var prune: [TaskPrune.Suggestion] = []
+    @State private var confirmDeleteAll = false
+    @State private var showSettings = false
     @AppStorage("plan.endHour") private var endHour = 18
 
     private let cal = Calendar.current
@@ -30,31 +34,87 @@ struct PlanRitualView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ProgressView(value: Double(step + 1), total: 4).tint(DS.Palette.accent).padding(.horizontal)
+                ProgressView(value: Double(step + 1), total: 5).tint(DS.Palette.accent).padding(.horizontal)
                 Group {
                     switch step {
-                    case 0: leftoversStep
-                    case 1: pickStep
-                    case 2: capacityStep
+                    case 0: clearOutStep
+                    case 1: leftoversStep
+                    case 2: pickStep
+                    case 3: capacityStep
                     default: blockStep
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
             }
-            .navigationTitle(["Yesterday", "Today", "Reality check", "Lock it in"][step])
+            .navigationTitle(["Clear out", "Yesterday", "Today", "Reality check", "Lock it in"][step])
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Morning planner settings", systemImage: "gearshape") { showSettings = true }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    if step < 3 { Button("Next") { withAnimation(DS.spring) { step += 1 } } }
+                    if step < 4 { Button("Next") { withAnimation(DS.spring) { step += step == 0 && leftovers.isEmpty ? 2 : 1 } } }
                     else { Button("Done") { finish() } }
                 }
             }
+            .sheet(isPresented: $showSettings) { MorningPlanSettings() }
             .onAppear {
-                if leftovers.isEmpty { step = 1 }
+                // Worked out once, so the list doesn't reshuffle while you decide.
+                prune = TaskPrune.suggestions(in: open)
+                step = !prune.isEmpty ? 0 : (leftovers.isEmpty ? 2 : 1)
                 picked = Set(open.filter { ($0.dueDate ?? .distantFuture) < endOfToday && ($0.dueDate ?? .distantPast) >= startOfToday }.map(\.id))
             }
         }
+    }
+
+    // 0. Clear out: tasks that are probably dead weight. Less on the list = easier to start.
+    private var clearOutStep: some View {
+        List {
+            Section { } footer: {
+                Text("A shorter list is easier to start. These look like they've stopped mattering. Delete what's dead, keep what isn't. Deleted tasks stay in Recently Deleted for 30 days.")
+            }
+            ForEach(prune) { s in
+                if let t = open.first(where: { $0.id == s.id }) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(t.title).font(DS.Font.headline)
+                        Label(s.reason, systemImage: s.icon).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        HStack {
+                            Button("Delete", role: .destructive) { drop(s) { TaskActions.delete(t, ctx: ctx) } }
+                            Button("Someday") { drop(s) { t.isSomeday = true; t.dueDate = nil; t.updatedAt = Date() } }
+                            Button("Keep") { drop(s) { TaskPrune.keep(t) } }
+                        }
+                        .font(DS.Font.caption).buttonStyle(.bordered)
+                    }
+                }
+            }
+            if prune.isEmpty {
+                Text("Nothing left to clear ✨").foregroundStyle(DS.Palette.calm)
+            } else {
+                Section {
+                    Button("Delete all \(prune.count)", systemImage: "trash", role: .destructive) { confirmDeleteAll = true }
+                }
+            }
+        }
+        .confirmationDialog("Delete \(prune.count) tasks?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+            Button("Delete \(prune.count)", role: .destructive) {
+                let ids = Set(prune.map(\.id))
+                withAnimation(DS.spring) {
+                    for t in open where ids.contains(t.id) { TaskActions.delete(t, ctx: ctx) }
+                    prune = []
+                }
+                try? ctx.save()
+                Haptics.success()
+            }
+        } message: { Text("They stay in Recently Deleted for 30 days if you change your mind.") }
+    }
+
+    private func drop(_ s: TaskPrune.Suggestion, _ action: () -> Void) {
+        withAnimation(DS.spring) {
+            action()
+            prune.removeAll { $0.id == s.id }
+        }
+        Haptics.tap()
     }
 
     // 1. Leftovers: decide, don't drag.
@@ -163,6 +223,7 @@ struct PlanRitualView: View {
     private func finish() {
         if blocked == nil { applyPicks() }
         UserDefaults.standard.set(startOfToday.timeIntervalSince1970, forKey: "plan.lastDay")
+        MorningPlan.scheduleReminders()          // today's reminder is no longer needed
         try? ctx.save()
         Haptics.success()
         dismiss()
@@ -194,5 +255,170 @@ struct PlanRitualPrompt: View {
             .buttonStyle(.plain)
             .sheet(isPresented: $show) { PlanRitualView() }
         }
+    }
+}
+
+// MARK: - Every morning
+
+/// The planner opens by itself the first time you open Keel each morning, and a reminder nudges you
+/// if you haven't opened Keel yet. Executive function help: the day starts with a plan, not a pile.
+@MainActor
+enum MorningPlan {
+    static let autoKey = "plan.auto"
+    static let notifyKey = "plan.notify"
+    static let hourKey = "plan.notifyHour"
+    static let minuteKey = "plan.notifyMinute"
+    private static let shownKey = "plan.autoShown"
+
+    static var autoOpen: Bool { UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true }
+    static var notify: Bool { UserDefaults.standard.object(forKey: notifyKey) as? Bool ?? true }
+    static var hour: Int { UserDefaults.standard.object(forKey: hourKey) as? Int ?? 8 }
+    static var minute: Int { UserDefaults.standard.object(forKey: minuteKey) as? Int ?? 0 }
+
+    private static var today: Double { Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 }
+    static var plannedToday: Bool { UserDefaults.standard.double(forKey: "plan.lastDay") >= today }
+
+    /// Opens the planner once per morning (4 AM to 2 PM), unless you've planned already or turned it off.
+    static func openIfDue() {
+        let h = Calendar.current.component(.hour, from: Date())
+        guard autoOpen, !plannedToday, (4..<14).contains(h),
+              UserDefaults.standard.double(forKey: shownKey) < today else { return }
+        let r = AppRouter.shared
+        guard !r.showPlan, !r.showFocus, !r.showCapture, !r.showSettings, r.pendingImport == nil else { return }
+        UserDefaults.standard.set(today, forKey: shownKey)
+        r.showPlan = true
+    }
+
+    /// One reminder a day for the next week, skipping today if it's already planned or the time has passed.
+    static func scheduleReminders() {
+        let center = UNUserNotificationCenter.current()
+        let ids = (0..<8).map { "plan.morning.\($0)" }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        guard notify else { return }
+        let cal = Calendar.current
+        for d in 0..<7 {
+            guard let day = cal.date(byAdding: .day, value: d, to: cal.startOfDay(for: Date())),
+                  let at = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day), at > Date() else { continue }
+            if d == 0 && plannedToday { continue }
+            let c = UNMutableNotificationContent()
+            c.title = "Plan your day"
+            c.body = "3 minutes: clear out, pick 3 to 5 things, check them against your time."
+            c.sound = .default
+            c.interruptionLevel = .timeSensitive
+            c.userInfo = ["deeplink": "com.keel.app://plan"]
+            let trigger = UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)
+            center.add(UNNotificationRequest(identifier: ids[d], content: c, trigger: trigger))
+        }
+    }
+}
+
+struct MorningPlanSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(MorningPlan.autoKey) private var autoOpen = true
+    @AppStorage(MorningPlan.notifyKey) private var notify = true
+    @AppStorage(MorningPlan.hourKey) private var hour = 8
+    @AppStorage(MorningPlan.minuteKey) private var minute = 0
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Open the planner each morning", isOn: $autoOpen)
+                    Toggle("Morning reminder", isOn: $notify)
+                    if notify {
+                        DatePicker("Remind me at", selection: Binding(
+                            get: { Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date() },
+                            set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); hour = c.hour ?? 8; minute = c.minute ?? 0 }),
+                                   displayedComponents: .hourAndMinute)
+                    }
+                } footer: {
+                    Text("The first time you open Keel each morning, the planner opens by itself. The reminder only comes on days you haven't planned yet.")
+                }
+            }
+            .navigationTitle("Morning Planner")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onChange(of: notify) { MorningPlan.scheduleReminders() }
+            .onChange(of: hour) { MorningPlan.scheduleReminders() }
+            .onChange(of: minute) { MorningPlan.scheduleReminders() }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: - Tasks to let go of
+
+/// Finds tasks that are probably dead weight: duplicates, ones that keep getting pushed, long-overdue ones,
+/// and old undated ones nobody has touched. Never suggests pinned, repeating, goal, arrival or waiting-on tasks.
+@MainActor
+enum TaskPrune {
+    struct Suggestion: Identifiable, Hashable {
+        let id: UUID
+        let reason: String
+        let icon: String
+        let score: Double
+    }
+
+    private static let keptKey = "prune.kept.v1"
+
+    /// "Keep" hides a task from these suggestions for 30 days.
+    static func keep(_ t: TaskItem) {
+        var kept = UserDefaults.standard.dictionary(forKey: keptKey) as? [String: Double] ?? [:]
+        let cutoff = Date().addingTimeInterval(-30 * 86_400).timeIntervalSince1970
+        kept = kept.filter { $0.value > cutoff }
+        kept[t.id.uuidString] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(kept, forKey: keptKey)
+    }
+
+    static func suggestions(in open: [TaskItem], limit: Int = 12) -> [Suggestion] {
+        let now = Date()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let kept = UserDefaults.standard.dictionary(forKey: keptKey) as? [String: Double] ?? [:]
+        let keptCutoff = now.addingTimeInterval(-30 * 86_400).timeIntervalSince1970
+        func days(_ d: Date) -> Int { max(0, cal.dateComponents([.day], from: d, to: now).day ?? 0) }
+        func norm(_ s: String) -> String {
+            s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
+        }
+
+        let candidates = open.filter { t in
+            !t.isPinned && t.recurrence == nil && t.goalId == nil && !t.isWaitingOn
+                && !t.tags.contains { $0.hasPrefix("~arrival:") }
+                && (kept[t.id.uuidString] ?? 0) < keptCutoff
+        }
+
+        // Duplicates: keep the oldest, suggest the rest.
+        var firstSeen: [String: TaskItem] = [:]
+        var dupes: Set<UUID> = []
+        for t in open.sorted(by: { $0.createdAt < $1.createdAt }) {
+            let k = norm(t.title)
+            guard k.count >= 3 else { continue }
+            if firstSeen[k] != nil { dupes.insert(t.id) } else { firstSeen[k] = t }
+        }
+
+        var out: [Suggestion] = []
+        for t in candidates {
+            if dupes.contains(t.id) {
+                out.append(.init(id: t.id, reason: "Same as another open task", icon: "doc.on.doc", score: 100))
+                continue
+            }
+            if t.timesRescheduled >= 4 {
+                out.append(.init(id: t.id, reason: "Moved \(t.timesRescheduled) times. If it mattered, would it keep slipping?",
+                                 icon: "arrow.uturn.forward", score: 60 + Double(t.timesRescheduled)))
+                continue
+            }
+            if let due = t.dueDate, due < cal.date(byAdding: .day, value: -14, to: today)!, t.priority != .high {
+                let n = days(due)
+                out.append(.init(id: t.id, reason: "Overdue \(n >= 60 ? "\(n / 30) months" : "\(n) days") and nothing broke",
+                                 icon: "calendar.badge.exclamationmark", score: 40 + Double(min(n, 120)) / 4))
+                continue
+            }
+            if t.dueDate == nil, t.priority.rawValue <= TaskPriority.low.rawValue,
+               days(t.createdAt) >= 45, days(t.updatedAt) >= 30 {
+                let w = days(t.updatedAt) / 7
+                out.append(.init(id: t.id, reason: "No date, untouched for \(w) weeks", icon: "moon.zzz", score: 20 + Double(min(w, 52))))
+            }
+        }
+        return Array(out.sorted { $0.score > $1.score }.prefix(limit))
     }
 }
