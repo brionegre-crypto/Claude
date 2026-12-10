@@ -18,6 +18,8 @@ struct ComposeDraft: Identifiable {
     var forwardSource: (accountId: String, providerMessageId: String)?
     /// The email being answered, so AI drafting has context.
     var original: EmailMessage?
+    /// Files to attach from the start (a task's completion report sends its photos and files this way).
+    var attachments: [OutgoingAttachment] = []
 
     static func reply(to e: EmailMessage, all: Bool, accounts: [MailAccount]) -> ComposeDraft {
         let mine = Set(accounts.map { $0.address.lowercased() })
@@ -305,6 +307,7 @@ struct ComposeView: View {
                 let defaultFollowUp = UserDefaults.standard.integer(forKey: Prefs.followUpDefault)
                 if defaultFollowUp > 0 && followUpDays == nil { followUpDays = defaultFollowUp }
                 if draft.replyTo == nil && draft.to.isEmpty { bodyFocused = false }
+                if attachments.isEmpty && !draft.attachments.isEmpty { attachments = draft.attachments }
                 await loadForwardedAttachments()
             }
         }

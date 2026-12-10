@@ -927,6 +927,7 @@ struct TaskDetailView: View {
                 }
             }
 
+            TaskCompletionSection(task: task)                // done: when, what got done, send a report; else "Mark done with details…"
             TaskTimerSection(task: task)
             Section { ConnectedStrip(key: "task:" + task.id.uuidString) }
             Section("When") {

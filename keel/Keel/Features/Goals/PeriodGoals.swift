@@ -199,6 +199,15 @@ struct PeriodGoalRow: View {
     let all: [Goal]
     @Environment(\.modelContext) private var ctx
     @State private var breaking = false
+    @State private var makingTasks = false
+    @Query private var linked: [TaskItem]
+
+    init(goal: Goal, all: [Goal]) {
+        self.goal = goal
+        self.all = all
+        let id = goal.id
+        _linked = Query(filter: #Predicate<TaskItem> { $0.goalId == id })
+    }
 
     var body: some View {
         let done = PeriodGoals.isDone(goal)
@@ -219,6 +228,16 @@ struct PeriodGoalRow: View {
                 Text(goal.title).font(DS.Font.body).strikethrough(done && goal.target == nil).foregroundStyle(DS.Palette.ink)
                 HStack(spacing: 6) {
                     if goal.target != nil { Text(PeriodGoals.progressText(goal)).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
+                    if !linked.isEmpty {
+                        Label("\(linked.filter(\.isDone).count) of \(linked.count) tasks", systemImage: "checklist")
+                            .font(.caption2).foregroundStyle(linked.allSatisfy(\.isDone) ? DS.Palette.calm : DS.Palette.inkSoft)
+                    }
+                    if let due = goal.targetDate, !done {
+                        let late = due < Calendar.current.startOfDay(for: Date())
+                        Label(late ? "Was due \(due.formatted(.dateTime.month(.abbreviated).day()))" : "Due \(due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))",
+                              systemImage: "calendar")
+                            .font(.caption2).foregroundStyle(late ? DS.Palette.warmth : DS.Palette.inkSoft)
+                    }
                     if let p = goal.parentId, let parent = all.first(where: { $0.id == p }) {
                         Label(parent.title, systemImage: "arrow.up.forward").font(.caption2).foregroundStyle(DS.Palette.accent).lineLimit(1)
                     }
@@ -242,8 +261,20 @@ struct PeriodGoalRow: View {
             if goal.horizon == GoalHorizon.year.rawValue {
                 Button("Break into this month and week", systemImage: "steeringwheel") { Task { _ = await PeriodGoals.breakDown(goal, ctx: ctx) } }
             }
+            Button("Make tasks…", systemImage: "checklist") { makingTasks = true }
             NavigationLink { LazyView(GoalDetailView(goal: goal)) } label: { Label("Details and tasks", systemImage: "info.circle") }
             Button("Remove", systemImage: "trash", role: .destructive) { goal.isArchived = true; try? ctx.save() }
+        }
+        .sheet(isPresented: $makingTasks) { GoalTasksSheet(goal: goal) }
+        // Every task done and the goal isn't counted: offer to tick the goal itself.
+        .overlay(alignment: .bottomTrailing) {
+            if goal.target == nil && goal.doneAt == nil && !linked.isEmpty && linked.allSatisfy(\.isDone) {
+                Button("All tasks done · tick it") {
+                    withAnimation(DS.spring) { goal.doneAt = Date() }; try? ctx.save(); Haptics.milestone()
+                }
+                .font(.caption2.weight(.semibold)).buttonStyle(.borderedProminent).tint(DS.Palette.calm)
+                .padding(6)
+            }
         }
     }
 }
@@ -260,6 +291,10 @@ struct NewPeriodGoalSheet: View {
     @State private var area: LifeArea = .growth
     @State private var parent: UUID?
     @State private var breakDown = true
+    @State private var hasDue = false
+    @State private var due = Date()
+    @State private var makeTasks = false
+    @State private var steps = ""
 
     private var parents: [Goal] {
         all.filter { g in
@@ -299,7 +334,17 @@ struct NewPeriodGoalSheet: View {
                     }
                     if horizon == .year { Toggle("Let the Captain set this month's and this week's goals for it", isOn: $breakDown) }
                 }
+                Section {
+                    Toggle("Due date", isOn: $hasDue)
+                    if hasDue { DatePicker("Due", selection: $due, in: Date()..., displayedComponents: .date) }
+                } footer: { Text(hasDue ? "Shown on the goal, and the goal's tasks are spread out to finish by then." : "Without one, it's due at the end of \(horizon == .week ? "the week" : horizon == .month ? "the month" : "the year").") }
+                Section {
+                    Toggle("Make tasks for this goal", isOn: $makeTasks)
+                    if makeTasks { GoalStepsEditor(steps: $steps, title: title, horizon: horizon) }
+                } footer: { Text("Each step becomes a task linked to the goal, with due dates spread out to the goal's due date.") }
             }
+            .onAppear { due = horizon.end().addingTimeInterval(-1) }           // the end of the week, month or year
+            .onChange(of: horizon) { _, h in due = h.end().addingTimeInterval(-1) }
             .navigationTitle("New goal").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -307,6 +352,8 @@ struct NewPeriodGoalSheet: View {
                     Button("Add") {
                         let g = PeriodGoals.make(title.trimmingCharacters(in: .whitespacesAndNewlines), horizon, target: measurable ? target : nil,
                                                  unit: measurable ? unit : nil, area: area, parent: parent, ctx: ctx)
+                        if hasDue { g.targetDate = Calendar.current.startOfDay(for: due); try? ctx.save() }
+                        if makeTasks { GoalTaskMaker.make(steps.split(whereSeparator: \.isNewline).map(String.init), for: g, ctx: ctx) }
                         if horizon == .year && breakDown { Task { _ = await PeriodGoals.breakDown(g, ctx: ctx) } }
                         Haptics.success(); dismiss()
                     }
