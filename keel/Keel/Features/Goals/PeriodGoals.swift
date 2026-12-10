@@ -12,11 +12,13 @@ import UserNotifications
 // week, the 1st for the month, January 1 for the year.
 
 enum GoalHorizon: String, CaseIterable, Identifiable {
-    case week, month, year
+    case day, week, month, year
     var id: String { rawValue }
-    var title: String { switch self { case .week: "This week"; case .month: "This month"; case .year: "This year" } }
-    var short: String { switch self { case .week: "Week"; case .month: "Month"; case .year: "Year" } }
-    var component: Calendar.Component { switch self { case .week: .weekOfYear; case .month: .month; case .year: .year } }
+    var title: String { switch self { case .day: "Today"; case .week: "This week"; case .month: "This month"; case .year: "This year" } }
+    var short: String { switch self { case .day: "Day"; case .week: "Week"; case .month: "Month"; case .year: "Year" } }
+    var component: Calendar.Component { switch self { case .day: .day; case .week: .weekOfYear; case .month: .month; case .year: .year } }
+    /// "today", "this week"… for sentences.
+    var span: String { switch self { case .day: "today"; case .week: "this week"; case .month: "this month"; case .year: "this year" } }
 
     /// The first day of the period that contains `date`.
     func start(of date: Date = Date()) -> Date {
@@ -32,6 +34,7 @@ enum GoalHorizon: String, CaseIterable, Identifiable {
     func label(_ date: Date = Date()) -> String {
         let s = start(of: date)
         switch self {
+        case .day: return s.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         case .week:
             let last = end(of: date).addingTimeInterval(-1)
             let sameMonth = Calendar.current.isDate(s, equalTo: last, toGranularity: .month)
@@ -79,7 +82,7 @@ enum PeriodGoals {
         g.unit = unit.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         g.parentId = parent
         g.targetDate = h.end().addingTimeInterval(-1)
-        g.emoji = h == .week ? "📅" : h == .month ? "🗓️" : "🏔️"
+        g.emoji = h == .day ? "☀️" : h == .week ? "📅" : h == .month ? "🗓️" : "🏔️"
         ctx.insert(g)
         try? ctx.save()
         return g
@@ -166,7 +169,7 @@ struct PeriodGoalsSection: View {
             }
             if mine.isEmpty {
                 Button { adding = true } label: {
-                    Text(horizon == .week ? "What would make this week a good one? Two or three is plenty." : horizon == .month ? "What would make this month count?" : "A few goals for the year. The Captain can break them into months and weeks.")
+                    Text(horizon == .day ? "One or two things that would make today a win. Keel can suggest them from your month goals." : horizon == .week ? "What would make this week a good one? Two or three is plenty." : horizon == .month ? "What would make this month count?" : "A few goals for the year. The Captain can break them into months and weeks.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(DS.Space.m)
                         .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
@@ -300,6 +303,7 @@ struct NewPeriodGoalSheet: View {
         all.filter { g in
             guard !g.isArchived else { return false }
             switch horizon {
+            case .day: return g.horizon == GoalHorizon.week.rawValue || g.horizon == GoalHorizon.month.rawValue
             case .week: return g.horizon == GoalHorizon.month.rawValue || g.horizon == GoalHorizon.year.rawValue || g.horizon == nil
             case .month: return g.horizon == GoalHorizon.year.rawValue || g.horizon == nil
             case .year: return g.horizon == nil
@@ -313,7 +317,7 @@ struct NewPeriodGoalSheet: View {
                 Section {
                     Picker("For", selection: $horizon) { ForEach(GoalHorizon.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
                     HStack(alignment: .top) {
-                        TextField(horizon == .week ? "e.g. Work out 3 times" : horizon == .month ? "e.g. Pay off the credit card" : "e.g. Finish the book", text: $title, axis: .vertical)
+                        TextField(horizon == .day ? "e.g. Write the sermon outline" : horizon == .week ? "e.g. Work out 3 times" : horizon == .month ? "e.g. Pay off the credit card" : "e.g. Finish the book", text: $title, axis: .vertical)
                         KeelMicButton(text: $title, context: .task, separator: " ", size: 20)
                     }
                 }
@@ -337,7 +341,7 @@ struct NewPeriodGoalSheet: View {
                 Section {
                     Toggle("Due date", isOn: $hasDue)
                     if hasDue { DatePicker("Due", selection: $due, in: Date()..., displayedComponents: .date) }
-                } footer: { Text(hasDue ? "Shown on the goal, and the goal's tasks are spread out to finish by then." : "Without one, it's due at the end of \(horizon == .week ? "the week" : horizon == .month ? "the month" : "the year").") }
+                } footer: { Text(hasDue ? "Shown on the goal, and the goal's tasks are spread out to finish by then." : "Without one, it's due at the end of \(horizon == .day ? "the day" : horizon == .week ? "the week" : horizon == .month ? "the month" : "the year").") }
                 Section {
                     Toggle("Make tasks for this goal", isOn: $makeTasks)
                     if makeTasks { GoalStepsEditor(steps: $steps, title: title, horizon: horizon) }
@@ -371,15 +375,27 @@ struct WeekGoalsCard: View {
 
     var body: some View {
         let week = PeriodGoals.goals(goals, .week)
-        VStack(spacing: 0) {
-            if !week.isEmpty {
+        let today = PeriodGoals.goals(goals, .day)
+        VStack(spacing: 8) {
+            MonthPlanPrompt(all: goals)
+            if !week.isEmpty || !today.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("This week's goals", systemImage: "target").font(DS.Font.headline)
-                        Spacer()
-                        Text("\(week.filter(PeriodGoals.isDone).count) of \(week.count)").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
+                    if !today.isEmpty {
+                        HStack {
+                            Label("Today's goals", systemImage: "sun.max").font(DS.Font.headline)
+                            Spacer()
+                            Text("\(today.filter(PeriodGoals.isDone).count) of \(today.count)").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
+                        }
+                        ForEach(today) { PeriodGoalRow(goal: $0, all: goals) }
                     }
-                    ForEach(week) { PeriodGoalRow(goal: $0, all: goals) }
+                    if !week.isEmpty {
+                        HStack {
+                            Label("This week's goals", systemImage: "target").font(DS.Font.headline)
+                            Spacer()
+                            Text("\(week.filter(PeriodGoals.isDone).count) of \(week.count)").font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
+                        }
+                        ForEach(week) { PeriodGoalRow(goal: $0, all: goals) }
+                    }
                 }
                 .padding(DS.Space.m)
                 .background { PremiumSurface(tint: DS.Palette.calm) }

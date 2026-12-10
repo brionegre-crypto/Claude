@@ -23,12 +23,15 @@ struct GoalsView: View {
                             .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                 }
+                IdeateCard()
                 Picker("Goals", selection: $tab) {
-                    Text("Week").tag("week"); Text("Month").tag("month"); Text("Year").tag("year"); Text("Big picture").tag("big")
+                    Text("Today").tag("day"); Text("Week").tag("week"); Text("Month").tag("month"); Text("Year").tag("year"); Text("Big picture").tag("big")
                 }
                 .pickerStyle(.segmented)
                 if let h = GoalHorizon(rawValue: tab) {
+                    if h == .day || h == .week || h == .month { MonthPlanPrompt(all: goals) }
                     PeriodGoalsSection(horizon: h, goals: goals)
+                    if h == .day { PeriodGoalsSection(horizon: .week, goals: goals).opacity(0.85) }        // the week, for context
                     if h == .week { PeriodGoalsSection(horizon: .month, goals: goals).opacity(0.85) }      // the month, for context
                 }
                 if tab == "big" {
@@ -68,7 +71,10 @@ struct GoalsView: View {
             .padding()
         }
         .navigationTitle("Goals")
-        .toolbar { NavigationLink { LazyView(VisionBoardView()) } label: { Label("Vision board", systemImage: "photo.on.rectangle.angled") } }
+        .toolbar {
+            ShareGoalsButton()
+            NavigationLink { LazyView(VisionBoardView()) } label: { Label("Vision board", systemImage: "photo.on.rectangle.angled") }
+        }
         .sheet(item: $newGoalArea) { NewGoalSheet(area: $0) }
     }
 }

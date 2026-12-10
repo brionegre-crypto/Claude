@@ -17,7 +17,7 @@ enum GoalTaskMaker {
 
     static func suggest(_ title: String, why: String, horizon: GoalHorizon?) async -> [String] {
         guard case .available = SystemLanguageModel.default.availability, !title.isEmpty else { return [] }
-        let span = horizon.map { $0 == .week ? "this week" : $0 == .month ? "this month" : "this year" } ?? "soon"
+        let span = horizon?.span ?? "soon"
         let s = LanguageModelSession(instructions: "You help someone with ADHD turn a goal into a few small, concrete tasks they can finish \(span). Keep each task short and doable in one sitting.")
         let prompt = "Goal: \(title)" + (why.isEmpty ? "" : "\nWhy it matters: \(why)")
         return ((try? await s.respond(to: prompt, generating: Steps.self).content.steps) ?? [])

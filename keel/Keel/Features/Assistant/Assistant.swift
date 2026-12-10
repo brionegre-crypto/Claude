@@ -93,12 +93,12 @@ struct MakeChecklistTool: Tool {
 /// "My goal this week is to work out 3 times."
 struct SetGoalTool: Tool {
     let name = "setGoal"
-    let description = "Set a goal for this week, this month or this year (optionally countable, like 'work out 3 times' or 'read 4 books')."
+    let description = "Set a goal for today, this week, this month or this year (optionally countable, like 'work out 3 times' or 'read 4 books')."
 
     @Generable
     struct Arguments {
         @Guide(description: "The goal, short") var title: String
-        @Guide(description: "week, month or year") var horizon: String
+        @Guide(description: "day, week, month or year") var horizon: String
         @Guide(description: "The number if it's countable, else 0") var target: Int
         @Guide(description: "The unit for the number, like 'workouts' or 'books', or empty") var unit: String
     }
