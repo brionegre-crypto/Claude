@@ -139,6 +139,8 @@ struct HarborNextTile: View {
     let day: HomeDay
     var startFocus: (TaskItem?) -> Void
     var brainDump: () -> Void
+    @Environment(\.modelContext) private var ctx
+    @State private var confirmDelete: TaskItem?
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -175,6 +177,55 @@ struct HarborNextTile: View {
         }
         .padding(16)
         .background(Color(red: 0.12, green: 0.23, blue: 0.41), in: .rect(cornerRadius: 20))
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
+        // Press and hold: the quick moves, so you can clear the next step without opening it.
+        .contextMenu {
+            if let t = day.nextTask {
+                Button("Done", systemImage: "checkmark.circle") {
+                    withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(t, true) }
+                }
+                Button(t.recurrence != nil ? "Skip this time" : "Not now", systemImage: "forward") {
+                    Haptics.tap()
+                    withAnimation(.easeOut(duration: 0.28)) { TaskActions.skip(t) }
+                }
+                Button("Start Focus", systemImage: "timer") { startFocus(t) }
+                Menu("Move", systemImage: "calendar") {
+                    Button("Tomorrow", systemImage: "sunrise") { move(t, days: 1) }
+                    Button("Next Week", systemImage: "calendar.badge.clock") { move(t, days: 7) }
+                    Button("Someday", systemImage: "moon.zzz") {
+                        Haptics.tap()
+                        withAnimation(.easeOut(duration: 0.28)) { t.isSomeday = true; t.dueDate = nil; t.updatedAt = Date() }
+                        try? ctx.save()
+                    }
+                }
+                Button("Won't Do", systemImage: "xmark.circle") {
+                    Haptics.tap()
+                    withAnimation(.easeOut(duration: 0.28)) { TaskMeta.setWontDo(t, true) }
+                    try? ctx.save()
+                }
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = t }
+            }
+        }
+        .confirmationDialog("Delete this task?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            titleVisibility: .visible, presenting: confirmDelete) { t in
+            if t.recurrence != nil {
+                Button("Skip just this time") { TaskActions.skip(t) }
+            }
+            Button(t.recurrence != nil ? "Delete it and every repeat" : "Delete", role: .destructive) {
+                withAnimation(.easeOut(duration: 0.28)) { TaskActions.delete(t, ctx: ctx) }
+                try? ctx.save()
+            }
+        } message: { t in
+            Text(t.recurrence != nil ? "“\(t.title)” repeats. Deleting removes it for good (it stays in Recently Deleted for 30 days)." : "It stays in Recently Deleted for 30 days.")
+        }
+    }
+
+    private func move(_ t: TaskItem, days: Int) {
+        Haptics.tap()
+        let day = Calendar.current.date(byAdding: .day, value: days, to: Calendar.current.startOfDay(for: Date()))!
+        withAnimation(.easeOut(duration: 0.28)) { TaskActions.reschedule(t, to: day) }
+        try? ctx.save()
     }
 }
 

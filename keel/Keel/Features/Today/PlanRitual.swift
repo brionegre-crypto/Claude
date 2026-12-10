@@ -390,16 +390,23 @@ enum TaskPrune {
         // Duplicates: keep the oldest, suggest the rest.
         var firstSeen: [String: TaskItem] = [:]
         var dupes: Set<UUID> = []
+        var earlier: [Set<String>] = []        // near-duplicates: "Send budget" and "Send budget update by Friday"
         for t in open.sorted(by: { $0.createdAt < $1.createdAt }) {
             let k = norm(t.title)
             guard k.count >= 3 else { continue }
-            if firstSeen[k] != nil { dupes.insert(t.id) } else { firstSeen[k] = t }
+            if firstSeen[k] != nil { dupes.insert(t.id); continue }
+            firstSeen[k] = t
+            let words = Set(k.split(separator: " ").map(String.init))
+            if words.count >= 4, earlier.contains(where: { e in
+                Double(e.intersection(words).count) / Double(e.union(words).count) >= 0.6
+            }) { dupes.insert(t.id) }
+            if words.count >= 4 { earlier.append(words) }
         }
 
         var out: [Suggestion] = []
         for t in candidates {
             if dupes.contains(t.id) {
-                out.append(.init(id: t.id, reason: "Same as another open task", icon: "doc.on.doc", score: 100))
+                out.append(.init(id: t.id, reason: "Same as (or nearly the same as) another open task", icon: "doc.on.doc", score: 100))
                 continue
             }
             if t.timesRescheduled >= 4 {

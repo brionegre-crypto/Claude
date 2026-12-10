@@ -43,7 +43,8 @@ struct HomeDay {
         waypoints = timed.filter { $0.task != nil } + untimed
         events = timed.filter { $0.task == nil }
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
-        nextTask = ADHDCoach.nextThing(tasks: tasks.filter { !$0.isDone }, energy: energy)
+        let skipped = NextSkip.shared.ids
+        nextTask = ADHDCoach.nextThing(tasks: tasks.filter { !$0.isDone && !skipped.contains($0.id) }, energy: energy)
         next = timed.first { ($0.time ?? now) > now.addingTimeInterval(-15 * 60) } ?? nextTask.map { Entry(id: "t:" + $0.id.uuidString, time: $0.dueDate, title: $0.title, task: $0, place: nil) }
         let b = BodyEngine.shared.today
         tide = b?.tide; swell = b?.swell ?? 0; anchor = b?.anchor; asleepMinutes = b?.asleep ?? 0
@@ -98,7 +99,7 @@ struct HomeView: View {
     @State private var minute = Date()
 
     private var dayKey: String {
-        "\(open.count)|\(open.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(minute.timeIntervalSince1970 / 60))|\(engine.today?.tide ?? -1)"
+        "\(open.count)|\(open.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(minute.timeIntervalSince1970 / 60))|\(engine.today?.tide ?? -1)|\(NextSkip.shared.revision)"
     }
 
     private func rebuild() {

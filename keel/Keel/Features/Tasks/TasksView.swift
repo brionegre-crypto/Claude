@@ -208,6 +208,17 @@ struct TasksView: View {
                     Button(l) { chosen.forEach { $0.listName = l; $0.updatedAt = Date(); try? CalendarService.shared.push($0) }; finishBulk("Moved to \(l)") }
                 }
             } label: { Label("Move", systemImage: "folder") }
+            Button {
+                // Many small tasks become one checklist task: less to look at, nothing lost.
+                let picked = chosen
+                withAnimation(.easeOut(duration: 0.28)) {
+                    TaskActions.combine(picked, ctx: ctx)
+                    selectedTasks = []
+                    selecting = false
+                }
+                Haptics.success()
+            } label: { Label("Combine", systemImage: "rectangle.stack") }
+            .disabled(selectedTasks.count < 2)
             Button(role: .destructive) { chosen.forEach { TaskActions.delete($0, ctx: ctx) }; finishBulk("Deleted") } label: { Label("Delete", systemImage: "trash") }
         }
         .labelStyle(.iconOnly).font(.title3)

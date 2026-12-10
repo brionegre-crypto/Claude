@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 import UserNotifications
 
@@ -137,6 +138,75 @@ enum TaskActions {
         UndoCenter.shared.offer("Duplicated “\(t.title)”") { [ctx] in
             TaskAlerts.cancel(c); CalendarService.shared.removeReminder(for: c); ctx.delete(c)
         }
+    }
+
+    /// Several small tasks become one task with steps (e.g. 12 "Coming Home" items become one "Coming Home"
+    /// checklist). Steps keep their order by time. Repeating stays repeating, and the steps reset each time.
+    /// One Undo brings the separate tasks back.
+    @discardableResult
+    static func combine(_ ts: [TaskItem], ctx: ModelContext) -> TaskItem? {
+        guard ts.count >= 2 else { return nil }
+        let ordered = ts.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
+        let lists = Set(ordered.map(\.listName))
+        let list = lists.count == 1 ? ordered[0].listName : (ordered.first { $0.listName != "Inbox" }?.listName ?? ordered[0].listName)
+        let title = lists.count == 1 && list != "Inbox" ? list : "\(ordered[0].title) + \(ordered.count - 1) more"
+        let combined = TaskItem(title: title, dueDate: ordered.compactMap(\.dueDate).first,
+                                priority: ordered.map(\.priority).max { $0.rawValue < $1.rawValue } ?? .none)
+        combined.listName = list
+        combined.recurrence = ordered.first { $0.recurrence != nil }?.recurrence
+        combined.alertOffsetMinutes = ordered.first?.alertOffsetMinutes
+        combined.isPinned = ordered.contains { $0.isPinned }
+        combined.goalId = ordered.first { $0.goalId != nil }?.goalId
+        combined.microSteps = ordered.flatMap { t -> [MicroStep] in
+            var steps = [MicroStep(text: t.title, minutes: max(1, ADHDCoach.minutes(t)))]
+            steps += t.microSteps.filter { !$0.done }.map { MicroStep(text: "  " + $0.text, minutes: $0.minutes) }
+            return steps
+        }
+        let notes = ordered.filter { !$0.notes.isEmpty }.map { "\($0.title): \($0.notes)" }
+        combined.notes = notes.joined(separator: "\n\n")
+        combined.tags = Array(Set(ordered.flatMap(\.tags).filter { !$0.hasPrefix("~") }))
+        ctx.insert(combined)
+        var kept: [DeletedTask] = []
+        for t in ordered {
+            kept.append(TaskTrash.keep(t))
+            TaskAlerts.cancel(t)
+            CalendarService.shared.removeReminder(for: t)
+            CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: false)
+            ctx.delete(t)
+        }
+        TaskAlerts.schedule(combined)
+        Task { @MainActor in try? CalendarService.shared.push(combined) }
+        try? ctx.save()
+        TaskActivity.log(combined, "Combined \(ordered.count) tasks")
+        UndoCenter.shared.offer("Combined \(ordered.count) tasks into “\(title)”", seconds: 6) {
+            TaskAlerts.cancel(combined)
+            CalendarService.shared.removeReminder(for: combined)
+            ctx.delete(combined)
+            for k in kept { _ = TaskTrash.restore(k, ctx: ctx) }
+            try? ctx.save()
+        }
+        return combined
+    }
+
+    /// "Not now" from the Next step: a repeating task moves to its next date without counting as done;
+    /// anything else just steps aside from Next step for the rest of today.
+    static func skip(_ t: TaskItem) {
+        if let rule = t.recurrence, let due = t.dueDate {
+            let floor = t.hasDueTime ? Date() : Calendar.current.startOfDay(for: Date())
+            var next = rule.next(after: due)
+            var hops = 0
+            while let n = next, n < floor, hops < 400 { next = rule.next(after: n); hops += 1 }
+            if let next {
+                t.dueDate = next
+                for i in t.microSteps.indices { t.microSteps[i].done = false }
+                t.updatedAt = Date()
+                TaskActivity.log(t, "Skipped")
+                TaskAlerts.schedule(t)
+                Task { @MainActor in try? CalendarService.shared.push(t) }
+                try? t.modelContext?.save()
+            }
+        }
+        NextSkip.shared.add(t.id)
     }
 
     static func delete(_ t: TaskItem, ctx: ModelContext) {
@@ -660,5 +730,20 @@ enum TaskTimeZone {
             try? ctx.save()
             TaskAlerts.rescheduleAll(tasks)          // their 9 AM alerts follow them
         }
+    }
+}
+
+/// Tasks you skipped on the Next step today. Cleared each new day.
+@MainActor @Observable
+final class NextSkip {
+    static let shared = NextSkip()
+    private(set) var revision = 0
+    private var key: String { "next.skip." + ISO8601DateFormatter.dateOnly.string(from: Date()) }
+    var ids: Set<UUID> { Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:))) }
+    func add(_ id: UUID) {
+        var s = UserDefaults.standard.stringArray(forKey: key) ?? []
+        if !s.contains(id.uuidString) { s.append(id.uuidString) }
+        UserDefaults.standard.set(s, forKey: key)
+        revision += 1
     }
 }
