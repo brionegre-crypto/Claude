@@ -98,7 +98,7 @@ struct KeelApp: App {
                 // Ask for alarm permission while Keel is on screen (iPhone won't show the prompt from the background).
                 if TaskAlarms.globalOn, !UserDefaults.standard.bool(forKey: "alarms.asked") {
                     UserDefaults.standard.set(true, forKey: "alarms.asked")
-                    Task { if await TaskAlarms.authorize() { TaskAlerts.rescheduleAll((try? container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []) } }
+                    Task { if await TaskAlarms.authorize() { TaskAlerts.rescheduleAll((try? container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [], force: true) } }
                 }
                 #endif
                 #if !targetEnvironment(macCatalyst)
@@ -152,6 +152,7 @@ struct KeelApp: App {
                 }
             }
             if phase == .background {
+                SyncEngine.shared.syncOnLeave()                          // whole-library jobs now, not while you're using Keel
                 // Save now, after open pages have stored what was just typed, so nothing waits on autosave
                 // (iPhone may close Keel while it's in the background).
                 Task { @MainActor in try? container.mainContext.save() }

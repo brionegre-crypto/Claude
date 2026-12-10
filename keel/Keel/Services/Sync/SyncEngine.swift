@@ -16,6 +16,11 @@ final class SyncEngine {
     private(set) var isSyncing = false
     /// The sync job running right now (shown in Slow moments, so a freeze names its cause).
     @ObservationIgnored nonisolated(unsafe) static var step = ""
+    /// New mail whose scan (deliveries, receipts, trips) waits for the next whole-library pass.
+    static var pendingScan: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "sync.pendingScan") ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(500)), forKey: "sync.pendingScan") }
+    }
     private(set) var lastError: String?
     private var container: ModelContainer?
 
@@ -115,9 +120,26 @@ final class SyncEngine {
     private func heavyDue(_ full: Bool) -> Bool {
         let inBackground = UIApplication.shared.applicationState != .active
         if full || inBackground { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
-        // While you're using Keel the whole-library jobs run at most every 30 minutes (they made the screen stutter);
-        // background refresh does them the rest of the time.
-        return Throttle.due("sync.heavy", every: 1800)
+        // While you're using Keel the whole-library jobs (about 25 of them: every alert, every scan) froze the screen
+        // for up to 4 seconds at a time (Slow moments, build 272). On iPhone and iPad they now run when you leave
+        // Keel (syncOnLeave) and in background refresh, and while you're in Keel only if they haven't run for 6 hours.
+        // A Mac is always in the foreground, so there they keep a 30-minute limit.
+        return Throttle.due("sync.heavy", every: ProcessInfo.processInfo.isMacCatalystApp ? 1800 : 6 * 3600)
+    }
+
+    /// You just left Keel: do the whole-library jobs now, in the time iPhone gives an app as it leaves, instead of
+    /// while you're using it. At most every 10 minutes, so hopping between apps doesn't start it each time.
+    func syncOnLeave() {
+        guard container != nil, Throttle.due("sync.leave", every: 600) else { return }
+        final class Token: @unchecked Sendable { var id: UIBackgroundTaskIdentifier = .invalid }
+        let token = Token()
+        token.id = UIApplication.shared.beginBackgroundTask(withName: "keel.upkeep") {
+            UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid      // out of time: stop cleanly
+        }
+        Task { @MainActor in
+            await run(mailOnly: false)
+            if token.id != .invalid { UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid }
+        }
     }
 
     private func syncOnce(full: Bool) async {
@@ -192,11 +214,23 @@ final class SyncEngine {
         AutoDrafts.generate(fresh, accounts: accounts)                 // replies waiting before you open them
         Task { await ReadStatus.refresh() }                            // opens on emails you chose to track
         if heavy { MailScanners.backfillIfNeeded(ctx: ctx) }
+        // Scanning mail for deliveries, receipts and trips took up to 2 s on the screen's thread for a big batch.
+        // While you're in Keel, a big batch waits for the whole-library pass (when you leave); a few emails scan now.
+        let deferScan = active && !heavy && fresh.count > 8
+        var toScan = fresh
+        if deferScan {
+            Self.pendingScan = Self.pendingScan + fresh.map(\.id)
+            toScan = []
+        } else if heavy, !Self.pendingScan.isEmpty {
+            let ids = Self.pendingScan
+            Self.pendingScan = []
+            toScan += ((try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { ids.contains($0.id) }))) ?? [])
+        }
         await breathe("Mail scanners")
-        MailScanners.scan(fresh, ctx: ctx)
+        if !toScan.isEmpty { MailScanners.scan(toScan, ctx: ctx) }
         if heavy { Task { await TripScanner.backfillIfNeeded(ctx: ctx) } }   // one-time, in the background
         await breathe("Trips")
-        await TripScanner.scan(fresh, ctx: ctx)
+        if !toScan.isEmpty { await TripScanner.scan(toScan, ctx: ctx) }
         try? ctx.save()                                          // also stores each account's sync position, now that its mail is saved
 
         // 1b. Machines aren't people: automated mail the AI called important/actionable becomes an update (in the background).
@@ -229,7 +263,10 @@ final class SyncEngine {
         let untriaged = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.triagedAt == nil }))) ?? []
         var updates: [MailStore.TriageUpdate] = []
         // While you're using Keel, sort in small bites (the rest follows next time); more when it's in the background.
-        for email in untriaged.prefix(active ? 25 : 150) {
+        // While you're using Keel: 5 at a time with a pause between each, so the screen keeps answering (sorting 25
+        // in a row froze it for about 20 seconds). The rest are sorted when you leave Keel, 150 at a time.
+        for email in untriaged.prefix(active && !heavy ? 5 : 150) {
+            if active { try? await Task.sleep(for: .milliseconds(300)) }
             guard let r = await AIRouter.shared.triage(email) else { continue }
             var category = r.category
             var priority = r.priority

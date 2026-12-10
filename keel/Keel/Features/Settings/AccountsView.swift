@@ -423,7 +423,7 @@ struct NotificationSettings: View {
                 Toggle("Time Sensitive Reminders", isOn: $timeSensitive)
                 Toggle("Weekly Digest on Sunday", isOn: Binding(get: { WeeklyDigest.isOn }, set: { UserDefaults.standard.set($0, forKey: WeeklyDigest.onKey) }))
                     .onChange(of: timeSensitive) {
-                        TaskAlerts.rescheduleAll((try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>())) ?? [])
+                        TaskAlerts.rescheduleAll((try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>())) ?? [], force: true)
                     }
                 if timeSensitive && timeSensitiveBlocked {
                     Button("Allow Time Sensitive for Keel…", systemImage: "exclamationmark.triangle.fill") {
@@ -1429,7 +1429,7 @@ struct FullScreenAlarmRow: View {
     var body: some View {
         #if !targetEnvironment(macCatalyst)
         Toggle("Full-Screen Alarms for Timed Tasks", isOn: $on)
-            .onChange(of: on) { TaskAlerts.rescheduleAll((try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>())) ?? []) }
+            .onChange(of: on) { TaskAlerts.rescheduleAll((try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>())) ?? [], force: true) }
         if on {
             Button("Test alarm (rings in 10 seconds)", systemImage: "alarm") {
                 Task {

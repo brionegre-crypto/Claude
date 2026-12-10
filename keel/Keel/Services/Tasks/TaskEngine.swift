@@ -146,6 +146,7 @@ enum TaskAlerts {
     ]
 
     static func id(_ t: TaskItem) -> String { "task.\(t.id.uuidString)" }
+    private static var lastSignature: Int?
 
     static func registerCategories() {
         let complete = UNNotificationAction(identifier: completeAction, title: "Complete", options: [])
@@ -224,7 +225,19 @@ enum TaskAlerts {
     /// (Picking by due date counted overdue tasks, whose alerts can't fire, so with many overdue tasks
     /// upcoming alerts never got scheduled.) Also clears alerts for tasks that were finished or deleted
     /// elsewhere (in Reminders, on another device), so you're never reminded about something already done.
-    static func rescheduleAll(_ tasks: [TaskItem]) {
+    /// `force`: an alert setting changed (alarms, quiet hours…), so rebuild even if no task did.
+    static func rescheduleAll(_ tasks: [TaskItem], force: Bool = false) {
+        // Nothing about any task's alert changed since last time (and the hour hasn't turned): nothing to do. Rebuilding
+        // 40 tasks' alerts on every sync froze the screen for up to 4 seconds (Slow moments, build 272).
+        var h = Hasher()
+        for t in tasks {
+            h.combine(t.id); h.combine(t.dueDate); h.combine(t.alertOffsetMinutes); h.combine(t.isDone)
+            h.combine(t.useAlarm); h.combine(TaskMeta.extraReminders(t)); h.combine(t.recurrence != nil)
+        }
+        h.combine(Int(Date().timeIntervalSince1970 / 3600))
+        let signature = h.finalize()
+        if !force && signature == lastSignature { return }
+        lastSignature = signature
         let now = Date()
         let wanted = tasks.compactMap { t in fireDate(t).map { (t, $0) } }
             .filter { $0.1 > now }
