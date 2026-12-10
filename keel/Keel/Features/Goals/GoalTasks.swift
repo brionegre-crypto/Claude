@@ -40,7 +40,6 @@ enum GoalTaskMaker {
                 // Even spacing: the last step lands on the goal's due date.
                 let offset = clean.count == 1 ? days : Int((Double(days) * Double(i + 1) / Double(clean.count)).rounded())
                 t.dueDate = cal.date(byAdding: .day, value: offset, to: today)
-                t.hasDueTime = false
             }
             t.updatedAt = Date()
             return t
