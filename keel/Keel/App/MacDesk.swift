@@ -25,6 +25,7 @@ struct MacDeskShell: View {
     @Query(filter: #Predicate<Goal> { !$0.isArchived && $0.horizon != nil }) private var goals: [Goal]
     @AppStorage("tasks.filter") private var taskFilter = "today"
     @State private var built: Set<String> = []
+    @State private var lastTwo: [String] = []
     @State private var unread = 0
     @State private var logText = ""
     @State private var logNote: String?
@@ -66,8 +67,12 @@ struct MacDeskShell: View {
                     .help("Search everything (⌘F)")
             }
         }
-        .onAppear { built.insert(sel); countUnread() }
-        .onChange(of: router.tab) { _, _ in built.insert(current) }
+        .onAppear { built.insert(sel); lastTwo = [sel]; countUnread() }
+        // Only the section you're on and the one before stay alive, so hidden sections don't redraw on every change.
+        .onChange(of: router.tab) { _, _ in
+            lastTwo = Array(([current] + lastTwo.filter { $0 != current }).prefix(2))
+            built = Set(lastTwo)
+        }
         .task {
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); countUnread() }   // the Inbox count, once a minute
         }

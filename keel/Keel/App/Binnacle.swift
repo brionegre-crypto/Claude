@@ -21,10 +21,12 @@ struct BinnacleShell: View {
     @Bindable var router: AppRouter
     let items: [String]
     @State private var built: Set<String> = []
-    /// Most recently used first. Only the 3 most recent tabs stay alive: every live tab redraws whenever data
-    /// changes (typing in Notes made Tasks and Inbox redraw behind it), so the ones you're not using let go.
+    /// Most recently used first. Only the tab you're on and the one you were last on stay alive: every live tab
+    /// redraws whenever data changes (mail syncing or typing made all six screens redraw behind the one you were
+    /// using: the app-wide slowness). Each screen is still warmed up once after launch, so its expensive first build
+    /// is done; coming back to an older tab costs a quick rebuild instead of constant work in the background.
     @State private var recent: [String] = []
-    private static let keepAlive = 6          // every tab stays built: switching is instant (measured: rebuilding a tab cost ~150 ms each time)
+    private static let keepAlive = 2
     @State private var showLog = false
     @State private var showVoice = false
     @State private var keyboardUp = false
@@ -73,10 +75,14 @@ struct BinnacleShell: View {
         // screen's own bottom buttons aren't hidden behind it (meeting notes' "Write up" was). Back on the tab's
         // first screen, it returns. (The bar's space doesn't reach screens pushed inside a tab, so it can't make room.)
         .task {
+            // Whether the visible tab has gone into a screen. Checked a few times a second while Keel is on screen,
+            // and not at all in the background.
             while !Task.isCancelled {
-                let now = NavDepth.visibleTabIsPushed()
-                if now != pushed { pushed = now }
-                try? await Task.sleep(for: .milliseconds(250))
+                if UIApplication.shared.applicationState == .active {
+                    let now = NavDepth.visibleTabIsPushed()
+                    if now != pushed { pushed = now }
+                }
+                try? await Task.sleep(for: .milliseconds(400))
             }
         }
         .onAppear {

@@ -13,6 +13,7 @@ struct FocusView: View {
 
     @Environment(\.modelContext) private var ctx
     @Environment(ShutdownManager.self) private var shutdown
+    @Environment(\.dismiss) private var dismissFocus
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var tasks: [TaskItem]
     @State private var minutes: Int = { let m = UserDefaults.standard.integer(forKey: "focus.defaultMinutes"); return m > 0 ? m : 25 }()
     @State private var level: ShutdownManager.Level = ShutdownManager.Level(rawValue: Custom.focusLevel) ?? .soft
@@ -57,7 +58,16 @@ struct FocusView: View {
                 }
             }
             .sheet(isPresented: $showRitual) { ShutdownRitualView() }
-            .sheet(item: $reflection) { r in FocusReflectionSheet(sessionId: r.sessionId, minutes: r.minutes, early: r.early) }
+            .sheet(item: $reflection, onDismiss: { if shutdown.active == nil && breakEndsAt == nil { close() } }) { r in
+                FocusReflectionSheet(sessionId: r.sessionId, minutes: r.minutes, early: r.early)
+            }
+            // A running session can't be swiped away half-done; end it (or let it finish) and the screen closes itself.
+            .interactiveDismissDisabled(shutdown.active != nil)
+            // However the session ends (End early, the timer, completing the task, an arrival routine), Focus closes
+            // instead of staying up on the setup screen. A reflection or a break between rounds shows first.
+            .onChange(of: shutdown.active?.id) { old, new in
+                if old != nil && new == nil && reflection == nil && breakEndsAt == nil { close() }
+            }
             #if !targetEnvironment(macCatalyst)
             .familyActivityPicker(isPresented: $showPicker, selection: Binding(get: { shutdown.selection }, set: { shutdown.selection = $0 }))
             #endif
@@ -182,6 +192,14 @@ struct FocusView: View {
             } else {
                 Button("End early") { finish(early: true) }.foregroundStyle(DS.Palette.inkSoft)
             }
+        }
+    }
+
+    /// Closes Focus: the sheet opened from anywhere in Keel, or the screen it was pushed from.
+    private func close() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))          // the haptic and the end land first
+            if AppRouter.shared.showFocus { AppRouter.shared.showFocus = false } else { dismissFocus() }
         }
     }
 
