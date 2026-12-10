@@ -251,7 +251,7 @@ struct HouseCard: View {
                 Text("\(pages) page\(pages == 1 ? "" : "s")\(updated.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? "")")
                     .font(.caption2).foregroundStyle(featured ? Color.white.opacity(0.75) : DS.Palette.inkSoft).lineLimit(1)
                 if featured {
-                    FlowChips(items: rooms)
+                    HouseRoomChips(items: rooms)
                         .padding(.top, 4)
                 } else if !rooms.isEmpty {
                     Text(rooms.prefix(4).joined(separator: " · "))
@@ -279,10 +279,10 @@ struct HouseCard: View {
 }
 
 /// Room names as small chips that wrap.
-struct FlowChips: View {
+struct HouseRoomChips: View {
     let items: [String]
     var body: some View {
-        FlowLayoutChips(spacing: 6) {
+        HouseChipFlow(spacing: 6) {
             ForEach(items, id: \.self) { r in
                 Text(r).font(.caption2.weight(.medium))
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -293,7 +293,7 @@ struct FlowChips: View {
     }
 }
 
-struct FlowLayoutChips: SwiftUI.Layout {
+struct HouseChipFlow: SwiftUI.Layout {
     var spacing: CGFloat = 6
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
