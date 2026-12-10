@@ -9,6 +9,7 @@ import EventKit
 // there: events quiet, tasks bold, and "open water" you can tap to fill. Drag a task onto another day's lane to move it.
 // Under the lanes: "Balance my week" (moves flexible tasks out of overloaded days) and a warning for days with no break.
 
+@MainActor
 enum GlanceMath {
     static let startHour = 7, endHour = 21
     static var span: Double { Double((endHour - startHour) * 3600) }
@@ -232,7 +233,7 @@ struct WeekGlanceView: View {
         var at: Date {
             switch self {
             case .meeting(let e): e.startDate
-            case .task(let t): GlanceMath.time(t) ?? .distantFuture
+            case .task(let t): t.scheduledBlockStart ?? t.timelineStart ?? .distantFuture
             case .gap(let a, _): a
             }
         }
