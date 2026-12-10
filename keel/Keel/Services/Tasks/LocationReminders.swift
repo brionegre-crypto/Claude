@@ -136,6 +136,12 @@ struct PlacesView: View {
             } header: { Text("Your places") } footer: { Text("Pick them when you add a location to a task: “remind me when I get to the gym”.") }
 
             Section {
+                NavigationLink { LazyView(ArrivalRoutinesView()) } label: {
+                    Label("Arrival routines", systemImage: "figure.walk.arrival")
+                }
+            } footer: { Text("A task when you arrive somewhere (“pray when I get home”) that keeps nudging, and can lock your apps, until it's done.") }
+
+            Section {
                 Toggle("Leaving-Home Checklist", isOn: $checklistOn)
                 if checklistOn {
                     ForEach(checklist, id: \.self) { Text($0) }

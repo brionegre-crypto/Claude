@@ -602,6 +602,7 @@ struct KeelCommands: Commands {
 final class KeelAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         if !KeelRuntime.isTesting { application.registerForRemoteNotifications() }   // silent pushes for instant mail (no prompt needed)
+        ArrivalMonitor.shared.start()           // ready before iPhone hands over an arrival (it relaunches Keel for it)
         return true
     }
 

@@ -13,7 +13,7 @@ enum TaskActions {
         done ? Haptics.done() : Haptics.tap()          // feedback first, with the finger still on the glass
         TaskActivity.log(t, done ? "Completed" : "Reopened")
         if !done { t.tags.removeAll { $0 == TaskMeta.wontDoTag } }
-        if done { Automations.taskCompleted(t, ctx: t.modelContext) }
+        if done { Automations.taskCompleted(t, ctx: t.modelContext); ArrivalRoutines.taskCompleted(t) }   // arrival tasks stop nudging and unlock
         var rolledTo: Date?
         if done, let rule = t.recurrence {
             let current = t.dueDate ?? Calendar.current.startOfDay(for: Date())

@@ -190,6 +190,7 @@ final class AppRouter {
         case "review": showReview = true
         case "money": showMoney = true
         case "leaving": showLeaving = true
+        case "arrival": return ArrivalRoutines.open(url)      // "You're home: Pray" was tapped
         case "journal": showJournal = true
         case "tool":       // com.keel.app://tool/vault (any tool in Today → ⊞)
             let id = url.pathComponents.dropFirst().first ?? ""
