@@ -4,18 +4,18 @@ import Foundation
 /// Keys live only in this iPhone's Keychain, and requests go straight from the phone to that company.
 /// Apple Intelligence stays the free default; this is used only when the person picks a provider and adds a key.
 enum AIProvider: String, CaseIterable, Identifiable {
-    case apple, claude, openai, gemini
+    case apple, claude, openai, gemini, openrouter
     var id: String { rawValue }
 
     var name: String {
-        switch self { case .apple: "Apple Intelligence"; case .claude: "Claude"; case .openai: "ChatGPT (OpenAI)"; case .gemini: "Gemini" }
+        switch self { case .apple: "Apple Intelligence"; case .claude: "Claude"; case .openai: "ChatGPT (OpenAI)"; case .gemini: "Gemini"; case .openrouter: "OpenRouter (any model)" }
     }
     var company: String {
-        switch self { case .apple: "Apple"; case .claude: "Anthropic"; case .openai: "OpenAI"; case .gemini: "Google" }
+        switch self { case .apple: "Apple"; case .claude: "Anthropic"; case .openai: "OpenAI"; case .gemini: "Google"; case .openrouter: "OpenRouter" }
     }
     /// Model used unless the person types another one in Settings.
     var defaultModel: String {
-        switch self { case .apple: ""; case .claude: "claude-opus-5-5"; case .openai: "gpt-4.1-mini"; case .gemini: "gemini-2.5-flash" }
+        switch self { case .apple: ""; case .claude: "claude-opus-5-5"; case .openai: "gpt-4.1-mini"; case .gemini: "gemini-2.5-flash"; case .openrouter: "openrouter/auto" }
     }
     var keyPage: URL? {
         switch self {
@@ -23,9 +23,12 @@ enum AIProvider: String, CaseIterable, Identifiable {
         case .claude: URL(string: "https://console.anthropic.com/settings/keys")
         case .openai: URL(string: "https://platform.openai.com/api-keys")
         case .gemini: URL(string: "https://aistudio.google.com/apikey")
+        case .openrouter: URL(string: "https://openrouter.ai/settings/keys")
         }
     }
     var keychainKey: String { "ai.key.\(rawValue)" }
+    /// True when you can sign in with a browser instead of pasting a key.
+    var canSignIn: Bool { self == .openrouter }
 }
 
 enum DirectAI {
@@ -77,7 +80,55 @@ enum DirectAI {
         case .claude: return try await claude(task: task, system: system, user: user, schema: schema, images: images, key: apiKey, model: m)
         case .openai: return try await openAI(system: system, user: user, schema: schema, images: images, key: apiKey, model: m)
         case .gemini: return try await gemini(system: system, user: user, schema: schema, images: images, key: apiKey, model: m)
+        case .openrouter: return try await openRouter(system: system, user: user, schema: schema, images: images, key: apiKey, model: m)
         }
+    }
+
+    // MARK: OpenRouter (OpenAI-style chat; one sign-in reaches Claude, GPT, Gemini and more)
+
+    private static func openRouter(system: String, user: String, schema: [String: Any], images: [Data] = [], key: String, model: String) async throws -> Data {
+        var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("Keel", forHTTPHeaderField: "X-Title")
+        let schemaText = String(data: (try? JSONSerialization.data(withJSONObject: schema)) ?? Data(), encoding: .utf8) ?? "{}"
+        let prompt = "\(user)\n\nReply with only a JSON object matching this JSON Schema:\n\(schemaText)"
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "model": model,
+            "messages": [["role": "system", "content": system], ["role": "user", "content": images.isEmpty ? prompt as Any : (images.map { img -> [String: Any] in
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + img.base64EncodedString()]]
+            } + [["type": "text", "text": prompt]]) as Any]],
+            "response_format": ["type": "json_object"],
+        ] as [String: Any])
+        let obj = try await send(req)
+        let message = ((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]) ?? [:]
+        if message["refusal"] is String { throw Failure.refused }
+        guard let raw = message["content"] as? String else { throw Failure.empty }
+        // Some models wrap JSON in a code fence; keep just the object.
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b { text = String(text[a...b]) }
+        guard let data = text.data(using: .utf8) else { throw Failure.empty }
+        return data
+    }
+
+    private static func openRouterResearch(system: String, question: String, key: String, model: String) async throws -> String {
+        var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("Keel", forHTTPHeaderField: "X-Title")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "model": model,
+            "plugins": [["id": "web", "max_results": 4]],
+            "messages": [["role": "system", "content": system], ["role": "user", "content": question]],
+        ] as [String: Any])
+        let obj = try await send(req)
+        let text = (((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String) ?? ""
+        guard !text.isEmpty else { throw Failure.empty }
+        return text
     }
 
     // MARK: Claude (Messages API, structured outputs)
@@ -164,6 +215,7 @@ enum DirectAI {
         case .claude: return try await claudeResearch(system: system, question: question, key: apiKey, model: m)
         case .openai: return try await openAIResearch(system: system, question: question, key: apiKey, model: m)
         case .gemini: return try await geminiResearch(system: system, question: question, key: apiKey, model: m)
+        case .openrouter: return try await openRouterResearch(system: system, question: question, key: apiKey, model: m)
         case .apple: throw Failure.empty
         }
     }

@@ -182,22 +182,57 @@ struct Chip: View {
 }
 
 /// Satisfying check-off: haptic + bounce + strike. Completing things should *feel* good.
+/// With `linger` (task rows), it works like Reminders: the circle fills the moment you tap, the row stays
+/// for half a second (tap again to change your mind), then leaves the list in one smooth move.
 struct CompletionCheck: View {
     @Binding var isDone: Bool
+    var linger = false
+    @State private var pending = false
+    @State private var commit: Task<Void, Never>?
+
     var body: some View {
+        let shown = isDone || pending
         Button {
-            withAnimation(DS.celebrate) { isDone.toggle() }
-            isDone ? Haptics.success() : Haptics.tap()
+            guard linger else {
+                withAnimation(DS.celebrate) { isDone.toggle() }
+                isDone ? Haptics.success() : Haptics.tap()
+                return
+            }
+            if pending {                                   // changed your mind before it left
+                commit?.cancel(); commit = nil
+                withAnimation(.snappy(duration: 0.18)) { pending = false }
+                Haptics.tap()
+                return
+            }
+            if isDone {
+                TaskActions.quietly { withAnimation(DS.spring) { isDone = false } }
+                Haptics.tap()
+                return
+            }
+            Haptics.done()
+            withAnimation(.snappy(duration: 0.18)) { pending = true }
+            commit = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(550))
+                guard !Task.isCancelled else { return }
+                TaskActions.quietly { withAnimation(.easeOut(duration: 0.28)) { isDone = true } }
+                pending = false
+                commit = nil
+            }
         } label: {
-            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+            Image(systemName: shown ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(isDone ? DS.Palette.calm : DS.Palette.inkSoft)
-                .symbolEffect(.bounce, value: isDone)
+                .foregroundStyle(shown ? DS.Palette.calm : DS.Palette.inkSoft)
+                .symbolEffect(.bounce, value: shown)
                 .contentTransition(.symbolEffect(.replace))
-                .modifier(RippleOnDone(done: isDone))           // Horizon: finishing sends a small ripple
+                .modifier(RippleOnDone(done: shown))           // Horizon: finishing sends a small ripple
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isDone ? "Mark not done" : "Mark done")
+        .accessibilityLabel(shown ? "Mark not done" : "Mark done")
+        .onDisappear {                                     // leaving the screen mid-linger: finish without waiting
+            guard pending, let c = commit else { return }
+            c.cancel(); commit = nil; pending = false
+            TaskActions.quietly { isDone = true }
+        }
     }
 }
 

@@ -21,6 +21,7 @@ struct WriterModel: Hashable, Identifiable {
             }
         case .openai: "ChatGPT"
         case .gemini: "Gemini"
+        case .openrouter: "OpenRouter · " + (model.split(separator: "/").last.map(String.init) ?? model)
         }
     }
     var detail: String {
@@ -33,11 +34,11 @@ struct WriterModel: Hashable, Identifiable {
             case "claude-haiku-5-5": "Quickest and cheapest. Good for small edits."
             default: model
             }
-        case .openai, .gemini: model
+        case .openai, .gemini, .openrouter: model
         }
     }
     var icon: String {
-        switch provider { case .apple: "apple.intelligence"; case .claude: "sparkle"; case .openai: "circle.hexagongrid"; case .gemini: "diamond" }
+        switch provider { case .apple: "apple.intelligence"; case .claude: "sparkle"; case .openai: "circle.hexagongrid"; case .gemini: "diamond"; case .openrouter: "point.3.connected.trianglepath.dotted" }
     }
 
     init(provider: AIProvider, model: String) { self.provider = provider; self.model = model }
@@ -66,7 +67,7 @@ enum AIWriter {
             if !ids.contains(mine) { ids.insert(mine, at: 0) }
             out += ids.map { WriterModel(provider: .claude, model: $0) }
         }
-        for p in [AIProvider.openai, .gemini] where DirectAI.key(for: p) != nil {
+        for p in [AIProvider.openai, .gemini, .openrouter] where DirectAI.key(for: p) != nil {
             out.append(WriterModel(provider: p, model: DirectAI.model(for: p)))
         }
         return out
@@ -101,7 +102,7 @@ enum AIWriter {
                         let session = LanguageModelSession(instructions: sys)
                         let r = try await session.respond(to: user).content
                         continuation.yield(r)
-                    case .claude, .openai, .gemini:
+                    case .claude, .openai, .gemini, .openrouter:
                         guard let key else { throw DirectAI.Failure.empty }
                         var text = ""
                         for try await piece in WriterStreams.pieces(m.provider, model: m.model, key: key, system: sys, user: user) {
@@ -172,8 +173,8 @@ enum WriterStreams {
             req.setValue("application/json", forHTTPHeaderField: "content-type")
             body = ["model": model, "max_tokens": 8_192, "stream": true, "system": system,
                     "messages": [["role": "user", "content": user]]]
-        case .openai:
-            req = URLRequest(url: URL(string: "https://api.openai.com/v1/chat/completions")!)
+        case .openai, .openrouter:
+            req = URLRequest(url: URL(string: p == .openrouter ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions")!)
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             body = ["model": model, "stream": true,
@@ -207,7 +208,8 @@ enum WriterStreams {
             guard obj["type"] as? String == "content_block_delta", let d = obj["delta"] as? [String: Any],
                   d["type"] as? String == "text_delta" else { return nil }
             return d["text"] as? String
-        case .openai:
+        case .openai, .openrouter:
+            if let err = obj["error"] as? [String: Any] { throw DirectAI.Failure.http(0, err["message"] as? String ?? "error") }
             return ((obj["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any])?["content"] as? String
         case .gemini:
             let parts = (((obj["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
@@ -374,7 +376,7 @@ struct AIWriteSheet: View {
                 .accessibilityLabel("Write")
         }
         if choice == nil {
-            Text("No AI is available yet. Turn on Apple Intelligence in iPhone Settings, or add your own Claude, ChatGPT or Gemini key in Settings → AI & Privacy.")
+            Text("No AI is available yet. Turn on Apple Intelligence in iPhone Settings, or sign in with OpenRouter (or add your own Claude, ChatGPT or Gemini key) in Settings → AI & Privacy.")
                 .font(.caption).foregroundStyle(DS.Palette.inkSoft)
         }
         let ideas: [(String, String)] = request.mode == .edit

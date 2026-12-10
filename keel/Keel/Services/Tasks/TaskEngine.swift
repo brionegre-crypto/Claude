@@ -6,11 +6,39 @@ import UserNotifications
 
 @MainActor
 enum TaskActions {
+    /// True while a caller has already given the haptic (check circle) or is finishing many at once.
+    private static var quiet = false
+
+    /// Runs `body` without setDone's own haptic (the caller gave one already).
+    static func quietly(_ body: () -> Void) {
+        let was = quiet
+        quiet = true
+        body()
+        quiet = was
+    }
+
+    /// Several tasks done in one move: one animation, one haptic, one save, one "what's next".
+    static func setDoneMany(_ ts: [TaskItem]) {
+        guard !ts.isEmpty else { return }
+        Haptics.done()
+        let was = quiet
+        quiet = true
+        batching = true
+        for t in ts { setDone(t, true) }
+        batching = false
+        quiet = was
+        if let ctx = ts.first?.modelContext {
+            try? ctx.save()
+            WidgetSync.update(ctx)
+            DayWrap.reschedule(ctx: ctx)
+        }
+    }
+    private static var batching = false
     /// Marks a task done — or, for a repeating task, logs the completion and moves it to its next date.
     /// Returns the next due date when a repeating task rolled forward (for a "Next: …" toast).
     @discardableResult
     static func setDone(_ t: TaskItem, _ done: Bool) -> Date? {
-        done ? Haptics.done() : Haptics.tap()          // feedback first, with the finger still on the glass
+        if !quiet { done ? Haptics.done() : Haptics.tap() }   // feedback first, with the finger still on the glass
         TaskActivity.log(t, done ? "Completed" : "Reopened")
         if !done { t.tags.removeAll { $0 == TaskMeta.wontDoTag } }
         if done { Automations.taskCompleted(t, ctx: t.modelContext); ArrivalRoutines.taskCompleted(t) }   // arrival tasks stop nudging and unlock
@@ -65,8 +93,13 @@ enum TaskActions {
         if done, t.isDone, t.scheduledBlockStart != nil {          // finished early: free the time (just after the tap)
             Task { @MainActor in CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: true) }
         }
-        if done, t.isDone { Handoff.shared.taskDone(t, ctx: t.modelContext) }      // suggest the next thing
-        if let ctx = t.modelContext {
+        if done, t.isDone, !batching {                 // suggest the next thing, just after the row has gone
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                Handoff.shared.taskDone(t, ctx: t.modelContext)
+            }
+        }
+        if !batching, let ctx = t.modelContext {
             try? ctx.save()                 // saved now, so every screen (Today, Tasks, widgets, Reminders) shows it at once
             WidgetSync.update(ctx)
             DayWrap.reschedule(ctx: ctx)    // the evening wrap-up counts this one

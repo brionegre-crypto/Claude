@@ -184,7 +184,16 @@ struct TasksView: View {
 
     private var taskBulkBar: some View {
         HStack(spacing: DS.Space.l) {
-            Button { chosen.forEach { TaskActions.setDone($0, true) }; finishBulk("Completed") } label: { Label("Complete", systemImage: "checkmark.circle") }
+            Button {
+                // One smooth move: the tasks leave and the bar closes together, with a single haptic.
+                let picked = chosen
+                withAnimation(.easeOut(duration: 0.28)) {
+                    TaskActions.setDoneMany(picked)
+                    selectedTasks = []
+                    selecting = false
+                }
+                UndoCenter.shared.notify("Completed: \(picked.count) task\(picked.count == 1 ? "" : "s")")
+            } label: { Label("Complete", systemImage: "checkmark.circle") }
             Button {
                 let t = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
                 chosen.forEach { TaskActions.reschedule($0, to: t) }; finishBulk("Moved to tomorrow")
@@ -631,8 +640,7 @@ struct TasksView: View {
         // One swipe rule across Keel: swipe right = done, swipe left = later (delete is at the end of the left swipe).
         .swipeActions(edge: .leading) {
             Button {
-                withAnimation(DS.spring) { _ = TaskActions.setDone(t, !t.isDone) }
-                try? ctx.save(); Haptics.success()
+                withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(t, !t.isDone) }
             } label: { Label(t.isDone ? "Not done" : "Done", systemImage: t.isDone ? "circle" : "checkmark") }.tint(DS.Palette.calm)
         }
         .swipeActions(edge: .trailing) {
@@ -642,9 +650,7 @@ struct TasksView: View {
         }
         .contextMenu {
             Button(t.isDone ? "Mark Not Done" : "Done", systemImage: t.isDone ? "circle" : "checkmark.circle") {
-                withAnimation(DS.spring) { _ = TaskActions.setDone(t, !t.isDone) }
-                try? ctx.save()
-                Haptics.success()
+                withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(t, !t.isDone) }
             }
             #if !targetEnvironment(macCatalyst)
             if t.hasDueTime {
@@ -752,10 +758,12 @@ struct TaskRow: View {
                 // Chart Table: a numbered waypoint; tap the number to tick it off.
                 Button {
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { ticking = true }
-                    Haptics.success()
+                    Haptics.done()
                     Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(300))
-                        if let next = TaskActions.setDone(task, true) { onRolled?(next) }
+                        try? await Task.sleep(for: .milliseconds(450))
+                        var next: Date?
+                        TaskActions.quietly { withAnimation(.easeOut(duration: 0.28)) { next = TaskActions.setDone(task, true) } }
+                        if let next { onRolled?(next) }
                         ticking = false
                     }
                 } label: { WaypointBadge(number: n, isNext: n == 1, ticked: ticking).scaleEffect(ticking ? 1.15 : 1) }
@@ -764,7 +772,7 @@ struct TaskRow: View {
             } else {
             CompletionCheck(isDone: Binding(get: { task.isDone }, set: { done in
                 if let next = TaskActions.setDone(task, done) { onRolled?(next) }
-            }))
+            }), linger: true)
             .tint(task.priority.color)
             .overlay(alignment: .topTrailing) {
                 // Signal Flags theme: priority flies as a maritime signal flag.
@@ -864,7 +872,7 @@ struct MatrixView: View {
                                     HStack(spacing: 6) {
                                         CompletionCheck(isDone: Binding(get: { t.isDone }, set: { done in
                                             if let next = TaskActions.setDone(t, done) { onRolled(next) }
-                                        }))
+                                        }), linger: true)
                                         .scaleEffect(0.8)
                                         Text(t.title).font(DS.Font.caption).lineLimit(2).foregroundStyle(DS.Palette.ink)
                                         Spacer(minLength: 0)

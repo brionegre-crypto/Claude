@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 import SwiftData
 import StoreKit
 import AppIntents
@@ -777,12 +778,13 @@ struct PrivacySettings: View {
                 }
                 if let p = AIProvider(rawValue: providerRaw), p != .apple {
                     NavigationLink { LazyView(AIKeySettings(provider: p)) } label: {
-                        LabeledContent("\(p.name) Key", value: DirectAI.key(for: p) == nil ? "Not added" : "Added")
+                        LabeledContent(p.canSignIn ? "Accounts & Sign In" : "\(p.name) Accounts",
+                                       value: AIAccounts.shared.active(for: p)?.label ?? (DirectAI.key(for: p) == nil ? "Not added" : "Added"))
                     }
                 }
             } header: { Text("AI Model") } footer: {
                 Text(providerRaw == "apple"
-                     ? "Free and private. Runs on this iPhone."
+                     ? "Free and private. Runs on this iPhone. To use Claude, ChatGPT or Gemini, pick OpenRouter to sign in with an account, or pick a provider and add a key. You can keep several accounts."
                      : "Used for planning, drafts and summaries when Apple Intelligence isn't enough. Requests go from this iPhone straight to the provider, and they bill you per use. Ask Keel and email sorting stay on Apple Intelligence.")
             }
             AIWriterSettings()
@@ -1104,37 +1106,98 @@ struct KeelServerSetupView: View {
     }
 }
 
-/// Paste and test an API key for Claude, ChatGPT or Gemini.
+/// Your AI accounts for one provider: sign in (OpenRouter) or paste keys, keep several, pick the one in use.
 struct AIKeySettings: View {
     let provider: AIProvider
+    @State private var accounts = AIAccounts.shared
+    @State private var label = ""
     @State private var key = ""
     @State private var model = ""
     @State private var testing = false
+    @State private var signingIn = false
     @State private var result: String?
     @State private var ok = false
     @State private var revealed: String?
     @State private var hideTask: Task<Void, Never>?
+    @State private var renaming: AIAccount?
+    @State private var newName = ""
+
+    private var list: [AIAccount] { accounts.accounts(for: provider) }
+    private var activeId: String? { accounts.active(for: provider)?.id }
 
     var body: some View {
         Form {
-            Section {
-                SecureField("API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField(provider.defaultModel, text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("\(provider.company) API") } footer: {
-                Text("Leave the model blank to use \(provider.defaultModel). The key is kept in your iCloud Keychain, so your Mac and iPad have it too. Only Keel can read it.")
+            if !list.isEmpty {
+                Section {
+                    ForEach(list) { a in
+                        Button {
+                            accounts.use(a)
+                            Haptics.tap()
+                            ok = true; result = "Using \(a.label)."
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.label).foregroundStyle(.primary)
+                                    Text("Added \(a.added.formatted(date: .abbreviated, time: .omitted))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if a.id == activeId { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions {
+                            Button("Remove", role: .destructive) { accounts.remove(a); hide() }
+                            Button("Rename") { newName = a.label; renaming = a }.tint(.gray)
+                        }
+                        .contextMenu {
+                            Button("Rename", systemImage: "pencil") { newName = a.label; renaming = a }
+                            Button("Remove", systemImage: "trash", role: .destructive) { accounts.remove(a); hide() }
+                        }
+                    }
+                } header: { Text("Accounts") } footer: {
+                    Text("Tap an account to use it. Swipe to rename or remove. Keys sync to your Mac and iPad through iCloud Keychain.")
+                }
             }
-            if let page = provider.keyPage {
-                Section { Link("Get a \(provider.company) API key", destination: page) } footer: {
-                    Text("API keys are separate from a \(provider.name) chat subscription. Most providers ask you to add a payment method first.")
+            if provider.canSignIn {
+                Section {
+                    Button {
+                        Task { await signIn() }
+                    } label: {
+                        HStack {
+                            Label(list.isEmpty ? "Sign in with OpenRouter" : "Sign in to another OpenRouter account",
+                                  systemImage: "person.crop.circle.badge.plus")
+                            Spacer()
+                            if signingIn { ProgressView() }
+                        }
+                    }
+                    .disabled(signingIn)
+                } footer: {
+                    Text("Log in on openrouter.ai and approve Keel. No key to copy. One OpenRouter account reaches Claude, ChatGPT, Gemini and hundreds more, billed by OpenRouter.")
                 }
             }
             Section {
-                Button(testing ? "Testing…" : "Test & Save") { Task { await testAndSave() } }
+                TextField("Name (Work, Personal…)", text: $label)
+                SecureField("API key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField(provider.defaultModel, text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(testing ? "Testing…" : "Test & Add") { Task { await testAndSave() } }
                     .disabled(key.isEmpty || testing)
-                if let result { Label(result, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle").foregroundStyle(ok ? .green : .red) }
+            } header: { Text(list.isEmpty ? "Add with a key" : "Add another account") } footer: {
+                Text("Leave the model blank to use \(provider.defaultModel). The model applies to every \(provider.name) account. Only Keel can read the keys.")
             }
-            if let saved = DirectAI.key(for: provider) {
-                // See the saved key (after Face ID), e.g. to put the same key on your Keel server.
+            if let result {
+                Section { Label(result, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle").foregroundStyle(ok ? .green : .red) }
+            }
+            if let page = provider.keyPage {
+                Section { Link("Get a \(provider.company) API key", destination: page) } footer: {
+                    Text(provider == .openrouter
+                         ? "Or make a key yourself on openrouter.ai and paste it above."
+                         : "\(provider.company) doesn't let other apps sign in with your \(provider.name) chat login, so this uses an API key, billed per use. To sign in instead, use OpenRouter, which reaches \(provider.name) too.")
+                }
+            }
+            if let current = accounts.active(for: provider), let saved = accounts.key(of: current) {
+                // See the key in use (after Face ID), e.g. to put the same key on your Keel server.
                 Section {
                     if let revealed {
                         Text(revealed).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
@@ -1147,7 +1210,7 @@ struct AIKeySettings: View {
                         }
                         Button("Hide Key", systemImage: "eye.slash") { hide() }
                     } else {
-                        Button("Show Key", systemImage: "eye") {
+                        Button("Show Key for \(current.label)", systemImage: "eye") {
                             Task {
                                 guard await AppLock.authenticate("Show your \(provider.name) key") else { return }
                                 withAnimation { revealed = saved }
@@ -1159,14 +1222,18 @@ struct AIKeySettings: View {
                 } footer: {
                     Text(revealed == nil ? "Unlocks with Face ID or your passcode." : "Hides again in a minute. Don't paste it into chats or emails.")
                 }
-                Section { Button("Remove Key", role: .destructive) { KeychainStore.delete(provider.keychainKey); key = ""; result = "Removed." ; ok = true } }
             }
         }
         .navigationTitle(provider.name)
         .onDisappear { hide() }
         .onAppear {
-            key = DirectAI.key(for: provider) ?? ""
+            accounts.refresh()
             model = UserDefaults.standard.string(forKey: "ai.model.\(provider.rawValue)") ?? ""
+        }
+        .alert("Rename Account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Save") { if let r = renaming { accounts.rename(r, to: newName) }; renaming = nil }
+            Button("Cancel", role: .cancel) { renaming = nil }
         }
     }
 
@@ -1175,15 +1242,32 @@ struct AIKeySettings: View {
         withAnimation { revealed = nil }
     }
 
+    private func signIn() async {
+        signingIn = true; defer { signingIn = false }
+        do {
+            let r = try await OpenRouterSignIn.shared.signIn()
+            let a = accounts.add(provider, label: r.label ?? "", key: r.key)
+            UserDefaults.standard.set(provider.rawValue, forKey: "ai.provider")
+            ok = true; result = "Signed in. Keel will use \(a.label)."
+            Haptics.success()
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
+            return
+        } catch {
+            ok = false; result = error.localizedDescription
+        }
+    }
+
     private func testAndSave() async {
         testing = true; defer { testing = false }
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines)
         let m = model.trimmingCharacters(in: .whitespaces).isEmpty ? provider.defaultModel : model
-        if let error = await DirectAI.test(provider, key: key.trimmingCharacters(in: .whitespacesAndNewlines), model: m) {
+        if let error = await DirectAI.test(provider, key: clean, model: m) {
             ok = false; result = error
         } else {
-            KeychainStore.save(key.trimmingCharacters(in: .whitespacesAndNewlines), for: provider.keychainKey)
+            let a = accounts.add(provider, label: label, key: clean)
             UserDefaults.standard.set(model, forKey: "ai.model.\(provider.rawValue)")
-            ok = true; result = "Connected. Keel will use \(provider.name)."
+            ok = true; result = "Connected. Keel will use \(a.label)."
+            key = ""; label = ""
             Haptics.success()
         }
     }
