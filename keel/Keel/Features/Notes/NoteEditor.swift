@@ -54,6 +54,8 @@ struct NoteEditor: View {
     @State private var mentionFor: UUID?
     @State private var mentionQuery = ""
     @State private var reordering = false
+    @State private var selectingBlocks = false        // pick several lines (or all) and act on them together
+    @State private var blockSelection: Set<UUID> = []
     @State private var openPage: Note?
 
     @State private var photoItem: PhotosPickerItem?
@@ -308,6 +310,7 @@ struct NoteEditor: View {
                 Button("Find in Page") { showFindReplace = true }.keyboardShortcut("f", modifiers: [.command, .option])
                 Button("Outline") { showOutline = true }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Comments") { commentTarget = CommentTarget(blockId: nil) }.keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Select All Blocks") { startSelecting(nil); blockSelection = Set(note.blocks.map(\.id)) }.keyboardShortcut("a", modifiers: [.command, .shift])
             }
             .hidden()
         }
@@ -321,7 +324,7 @@ struct NoteEditor: View {
 
     private var pageList: some View {
         let _ = blockIndex.rebuild(note.blocks)          // one pass per redraw; rows look up "has children" in O(1)
-        return List {
+        return List(selection: selectingBlocks ? $blockSelection : nil) {
             header
                 .buttonStyle(.borderless)
                 .listRowSeparator(.hidden)
@@ -356,7 +359,8 @@ struct NoteEditor: View {
         .listStyle(.plain)
         .frame(maxWidth: PageLook.maxWidth(pageWidth))
         .frame(maxWidth: .infinity)
-        .environment(\.editMode, .constant(reordering ? .active : .inactive))
+        .environment(\.editMode, .constant(reordering || selectingBlocks ? .active : .inactive))
+        .safeAreaInset(edge: .bottom) { if selectingBlocks { blockSelectionBar } }
         .scrollDismissesKeyboard(.interactively)
         .environment(\.openURL, OpenURLAction { url in
             if let id = RichText.pageId(from: url), let target = page(id) {
@@ -809,6 +813,125 @@ struct NoteEditor: View {
     }
     @State private var blockIndex = BlockIndex()
 
+    // MARK: Selecting several blocks
+
+    private func startSelecting(_ id: UUID?) {
+        buffer.flush?()
+        focused = nil; editing = nil; slashFor = nil; mentionFor = nil
+        reordering = false
+        blockSelection = id.map { [$0] } ?? []
+        withAnimation(DS.spring) { selectingBlocks = true }
+        Haptics.tap()
+    }
+
+    private func stopSelecting() {
+        withAnimation(DS.spring) { selectingBlocks = false }
+        blockSelection = []
+    }
+
+    /// The chosen blocks, in page order.
+    private var chosenIndices: [Int] { note.blocks.indices.filter { blockSelection.contains(note.blocks[$0].id) } }
+
+    private var chosenText: String {
+        chosenIndices.map { i -> String in
+            let b = note.blocks[i]
+            let t = RichText.plain(b.text)
+            let pad = String(repeating: "    ", count: b.indent ?? 0)
+            switch b.kind {
+            case .bullet: return pad + "• " + t
+            case .numbered: return pad + "– " + t
+            case .todo: return pad + (b.checked ? "☑︎ " : "☐ ") + t
+            case .divider: return "———"
+            case .toggle: return t + ((b.body ?? "").isEmpty ? "" : "\n" + (b.body ?? ""))
+            case .table: return (b.rows ?? []).map { $0.joined(separator: "\t") }.joined(separator: "\n")
+            case .bookmark: return b.text.isEmpty ? (b.refId ?? "") : "\(b.text) \(b.refId ?? "")"
+            default: return pad + t
+            }
+        }
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n")
+    }
+
+    private func copyChosen() {
+        UIPasteboard.general.string = chosenText
+        Haptics.success()
+        UndoCenter.shared.notify("Copied \(blockSelection.count) block\(blockSelection.count == 1 ? "" : "s")")
+    }
+
+    private func deleteChosen(cut: Bool) {
+        guard !blockSelection.isEmpty else { return }
+        if cut { UIPasteboard.general.string = chosenText }
+        let before = note.blocks
+        let n = blockSelection.count
+        withAnimation(DS.spring) {
+            note.blocks.removeAll { blockSelection.contains($0.id) }
+            if note.blocks.isEmpty { note.blocks = [NoteBlock(kind: .text, text: "")] }
+        }
+        blockSelection = []
+        Haptics.tap()
+        UndoCenter.shared.offer("\(cut ? "Cut" : "Deleted") \(n) block\(n == 1 ? "" : "s")") { note.blocks = before }
+    }
+
+    private func duplicateChosen() {
+        let idx = chosenIndices
+        guard let last = idx.last else { return }
+        let copies = idx.map { i -> NoteBlock in var c = note.blocks[i]; c.id = UUID(); return c }
+        withAnimation(DS.spring) { note.blocks.insert(contentsOf: copies, at: last + 1) }
+        blockSelection = Set(copies.map(\.id))       // the copies stay chosen, ready to move or change
+        Haptics.tap()
+    }
+
+    private func turnChosen(into kind: BlockKind) {
+        for i in chosenIndices where ![.image, .table, .page, .bookmark, .divider].contains(note.blocks[i].kind) {
+            note.blocks[i].kind = kind
+            if kind == .callout && note.blocks[i].icon == nil { note.blocks[i].icon = "💡" }
+        }
+        Haptics.tap()
+    }
+
+    private func indentChosen(by delta: Int) {
+        for i in chosenIndices { setIndent(i, by: delta) }
+    }
+
+    private var blockSelectionBar: some View {
+        let n = blockSelection.count
+        let all = n == note.blocks.count && n > 0
+        return VStack(spacing: 8) {
+            HStack {
+                Button(all ? "Deselect All" : "Select All") {
+                    blockSelection = all ? [] : Set(note.blocks.map(\.id))
+                    Haptics.tap()
+                }
+                Spacer()
+                Text(n == 0 ? "Tap blocks to choose them" : "\(n) selected").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                Spacer()
+                Button("Done") { stopSelecting() }.fontWeight(.semibold)
+            }
+            HStack(spacing: DS.Space.l) {
+                Button { copyChosen() } label: { Label("Copy", systemImage: "doc.on.doc") }
+                Button { deleteChosen(cut: true) } label: { Label("Cut", systemImage: "scissors") }
+                Button { duplicateChosen() } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                Menu {
+                    ForEach([("Text", BlockKind.text, "text.alignleft"), ("Heading 1", .heading, "textformat.size.larger"), ("Heading 2", .heading2, "textformat.size"),
+                             ("Heading 3", .heading3, "textformat.size.smaller"), ("Bulleted list", .bullet, "list.bullet"), ("Numbered list", .numbered, "list.number"),
+                             ("To-do", .todo, "checklist"), ("Quote", .quote, "text.quote"), ("Callout", .callout, "lightbulb")], id: \.0) { t in
+                        Button(t.0, systemImage: t.2) { turnChosen(into: t.1) }
+                    }
+                    Divider()
+                    Button("Indent", systemImage: "increase.indent") { indentChosen(by: 1) }
+                    Button("Outdent", systemImage: "decrease.indent") { indentChosen(by: -1) }
+                    ShareLink(item: chosenText) { Label("Share", systemImage: "square.and.arrow.up") }
+                } label: { Label("Turn into", systemImage: "arrow.triangle.2.circlepath") }
+                Button(role: .destructive) { deleteChosen(cut: false) } label: { Label("Delete", systemImage: "trash") }
+            }
+            .labelStyle(.iconOnly).font(.title3)
+            .disabled(n == 0)
+        }
+        .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.m)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+    }
+
     private func setIndent(_ i: Int, by delta: Int) {
         let current = note.blocks[i].indent ?? 0
         // Can't indent deeper than one level under the block above.
@@ -1108,6 +1231,7 @@ struct NoteEditor: View {
                 ForEach(["💡", "⚠️", "✅", "❗", "📌", "🔥", "🧠", "❤️"], id: \.self) { e in Button(e) { b.wrappedValue.icon = e } }
             }
         }
+        Button("Select", systemImage: "checkmark.circle") { startSelecting(b.wrappedValue.id) }
         Button("Comment", systemImage: "text.bubble") { commentTarget = CommentTarget(blockId: b.wrappedValue.id) }
         Menu("Link to this line", systemImage: "link") {
             Button("Copy line link", systemImage: "link") {
@@ -1274,6 +1398,8 @@ struct NoteEditor: View {
                     Button("Open side by side", systemImage: "rectangle.split.2x1") { openWindow(id: "note", value: note.id) }
                 }
                 if note.isTemplate { TemplateScheduleMenu(template: note) }
+                Button("Select blocks", systemImage: "checklist.unchecked") { startSelecting(nil) }
+                Button("Select all blocks", systemImage: "checklist.checked") { startSelecting(nil); blockSelection = Set(note.blocks.map(\.id)) }
                 Button("Select all text", systemImage: "selection.pin.in.out") { buffer.flush?(); showAllText = true }
                 Button("Find & replace", systemImage: "magnifyingglass") { showFindReplace = true }
                 Button("Comments", systemImage: "text.bubble") { commentTarget = CommentTarget(blockId: nil) }
