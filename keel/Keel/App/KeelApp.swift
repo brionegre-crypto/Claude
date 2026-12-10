@@ -320,6 +320,7 @@ struct RootView: View {
     @AppStorage(SidebarStyle.key) private var sidebarHidden = false
     @State private var hiddenSection: HiddenSection?
     @AppStorage(Binnacle.key) private var binnacleOn = true
+    @AppStorage(MacDesk.key) private var macDeskOn = true
 
     private func openTask(_ id: UUID) -> TaskItem? {
         try? KeelStore.container.mainContext.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })).first
@@ -336,8 +337,11 @@ struct RootView: View {
     /// iPhone in a nautical look: the Binnacle (floating bar + Log). Otherwise the system tab bar / sidebar.
     @ViewBuilder private var shell: some View {
         let _ = binnacleOn          // redraw when the setting changes
+        let _ = macDeskOn
         if Binnacle.isOn {
             BinnacleShell(router: router, items: tabBarItems)
+        } else if MacDesk.isOn {
+            MacDeskShell(router: router, items: tabBarItems)          // Mac: sidebar, section, panel beside it
         } else {
             TabView(selection: $router.tab) {
             // Your tab bar (Settings → Look & Feel → Tab bar).

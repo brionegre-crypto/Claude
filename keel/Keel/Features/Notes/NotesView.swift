@@ -22,6 +22,8 @@ struct NotesView: View {
     @State private var newFolderFor: Note?
     @State private var newFolderName = ""
     @State private var opened: Note?
+    @Environment(\.horizontalSizeClass) private var notesSizeClass
+    private var notesSideBySide: Bool { TasksView.sideBySide && notesSizeClass == .regular }
     private var emptyFolders: [String] { emptyFoldersRaw.split(separator: "\n").map(String.init) }
     private var folders: [String] { memo.get("folders") { Array(Set(notes.compactMap(\.folder) + emptyFolders)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } } }
 
@@ -216,7 +218,14 @@ struct NotesView: View {
                 liveSearch = search
             }
             .onChange(of: opened) { _, n in if n == nil { openedAt = nil } }
-            .navigationDestination(item: $opened) { n in NoteOrCanvas(note: n, focusBlock: openedAt).navigationTransition(.zoom(sourceID: "n" + n.id.uuidString, in: zoom)) }   // the card grows into the page
+            .navigationDestination(item: Binding(get: { notesSideBySide ? nil : opened }, set: { opened = $0 })) { n in NoteOrCanvas(note: n, focusBlock: openedAt).navigationTransition(.zoom(sourceID: "n" + n.id.uuidString, in: zoom)) }   // the card grows into the page
+            // Mac and wide iPad: the page opens beside your library instead of replacing it.
+            .inspector(isPresented: Binding(get: { notesSideBySide && opened != nil }, set: { if !$0 { opened = nil } })) {
+                if let n = opened {
+                    NavigationStack { NoteOrCanvas(note: n, focusBlock: openedAt).id(n.id) }
+                        .inspectorColumnWidth(min: 460, ideal: 640, max: 1000)
+                }
+            }
             .alert("New folder", isPresented: Binding(get: { newFolderFor != nil }, set: { if !$0 { newFolderFor = nil } })) {
                 TextField("Name", text: $newFolderName)
                 Button("Create") {

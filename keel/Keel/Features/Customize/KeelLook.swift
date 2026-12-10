@@ -165,6 +165,7 @@ struct LookSettingsSection: View {
     }
 
     @AppStorage(Binnacle.key) private var binnacleOn = true
+    @AppStorage(MacDesk.key) private var macDeskOn = true
 
     private var layoutSection: some View {
         Group {
@@ -177,6 +178,9 @@ struct LookSettingsSection: View {
             }
             Toggle(isOn: $binnacleOn) {
                 Label("Floating tab bar with Log button", systemImage: "capsule.bottomhalf.filled")
+            }
+            if ProcessInfo.processInfo.isMacCatalystApp {
+                Toggle(isOn: $macDeskOn) { Label("Mac desk layout (sidebar, lists, goals, Log field)", systemImage: "sidebar.left") }
             }
         } header: { Text("Layout") } footer: {
             Text("iPhone, nautical themes: a floating bar with your tabs and a red Log button in the middle. Tap Log to add a task, event, note, reminder or meal in one line; hold it to speak.")

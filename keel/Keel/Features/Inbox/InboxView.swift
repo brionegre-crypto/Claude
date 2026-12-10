@@ -57,6 +57,8 @@ struct InboxView: View {
     @State private var selected = Set<String>()
     @AppStorage(MailSwipe.threadsKey) private var threaded = true
     @AppStorage(MailSwipe.leadingKey) private var leadingRaw = MailSwipe.defaultLeading
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var macOpen: EmailMessage?               // Mac / wide iPad: the email open beside the list
     @AppStorage(MailSwipe.trailingKey) private var trailingRaw = MailSwipe.defaultTrailing
     @State private var pickSnoozeDate = false
     @State private var confirmReadAll = false
@@ -256,6 +258,15 @@ struct InboxView: View {
             .navigationTitle(mailbox.rawValue)
             .chartInlineTitle()
             .keelSettingsButton(help: .inbox)
+            .inspector(isPresented: Binding(get: { macOpen != nil && TasksView.sideBySide && sizeClass == .regular }, set: { if !$0 { macOpen = nil } })) {
+                if let e = macOpen {
+                    let count = threaded && mailbox != .sent ? threadCount(e) : 1
+                    NavigationStack {
+                        Group { if count > 1 { ThreadView(messages: conversation(e)) } else { EmailDetailView(email: e) } }.id(e.id)
+                    }
+                    .inspectorColumnWidth(min: 420, ideal: 560, max: 900)
+                }
+            }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail, or try from: has:attachment")
             .searchSuggestions {
                 if search.isEmpty {
@@ -730,11 +741,23 @@ struct InboxView: View {
     }
 
     @ViewBuilder
+    /// iPhone: tap pushes the email. Mac and wide iPad: it opens in a panel beside the list, so you keep your place.
+    @ViewBuilder private func emailLink(_ e: EmailMessage, count: Int) -> some View {
+        let label = EmailRow(email: e, count: count, unreadInThread: count > 1 && conversation(e).contains { !$0.isRead }, score: scoreMap[e.from.lowercased()])
+        if TasksView.sideBySide && sizeClass == .regular {
+            Button { macOpen = e } label: { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .listRowBackground(macOpen?.id == e.id ? DS.Palette.accent.opacity(0.12) : nil)
+        } else {
+            NavigationLink {
+                LazyView(count > 1 ? AnyView(ThreadView(messages: conversation(e))) : AnyView(EmailPager(start: e, list: { visible })))
+            } label: { label }
+        }
+    }
+
     private func row(_ e: EmailMessage) -> some View {
         let count = threaded && mailbox != .sent ? threadCount(e) : 1
-        NavigationLink {
-            LazyView(count > 1 ? AnyView(ThreadView(messages: conversation(e))) : AnyView(EmailPager(start: e, list: { visible })))
-        } label: { EmailRow(email: e, count: count, unreadInThread: count > 1 && conversation(e).contains { !$0.isRead }, score: scoreMap[e.from.lowercased()]) }
+        emailLink(e, count: count)
             .swipeActions(edge: .trailing) {
                 ForEach(MailSwipe.actions(trailingRaw).filter { mailbox != .sent || $0 == "task" }, id: \.self) { swipeButton($0, e) }
             }
