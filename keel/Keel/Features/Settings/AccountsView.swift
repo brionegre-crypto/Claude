@@ -1174,7 +1174,7 @@ struct AIKeySettings: View {
                     }
                     .disabled(signingIn)
                 } footer: {
-                    Text("Log in on openrouter.ai and approve Keel. No key to copy. One OpenRouter account reaches Claude, ChatGPT, Gemini and hundreds more, billed by OpenRouter.")
+                    Text("Log in on openrouter.ai and approve Keel. No key to copy. One OpenRouter account reaches Claude, ChatGPT, Gemini and hundreds more, billed by OpenRouter. If OpenRouter shows its dashboard after you log in, close it and tap Sign in again: you'll go straight to the approve page.")
                 }
             }
             Section {

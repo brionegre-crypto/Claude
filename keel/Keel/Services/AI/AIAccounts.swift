@@ -161,8 +161,10 @@ final class OpenRouterSignIn: NSObject, ASWebAuthenticationPresentationContextPr
                 if let url { cont.resume(returning: url) } else { cont.resume(throwing: err ?? URLError(.cancelled)) }
             }
             session.presentationContextProvider = self
-            // A fresh browser session lets you sign in to a second OpenRouter account instead of reusing the first.
-            session.prefersEphemeralWebBrowserSession = true
+            // Shares Safari's sign-in: OpenRouter's login drops you on its dashboard instead of the approve page,
+            // so the second try (already logged in) goes straight to "Authorize". To add another account,
+            // switch accounts on openrouter.ai first.
+            session.prefersEphemeralWebBrowserSession = false
             session.start()
         }
         guard let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?
