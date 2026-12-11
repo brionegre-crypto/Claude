@@ -1,0 +1,77 @@
+# Keel performance audit (December 2026)
+
+Keel is a native SwiftUI + SwiftData app, not a web app. Web metrics such as LCP, CLS, TBT and FCP don't apply.
+The native equivalents are main-thread hangs, frame drops while scrolling, and the time from a tap to the
+screen responding. Keel measures the first of these itself: **Settings → Data & Storage → Slow moments**
+records every main-thread stall of 120 ms or more.
+
+## Evidence used (real measurements, not estimates)
+
+1. **Slow moments, build 277.** Stalls of 0.3–3.9 s on Today, Inbox, Tasks and Notes, mostly during sync steps:
+   Reminders 1.3–1.4 s, Task alerts up to 2.6 s, Mail sorting 1.6 s.
+2. **iOS disk-write diagnostic, build 277.** 1,074 MB written in one session. The call stacks show every
+   sample coming from a SwiftUI list re-running its SwiftData query, ending in SQLite writing to temporary
+   files.
+
+## Root causes, in order of impact
+
+| # | Problem | Root cause |
+|---|---------|------------|
+| 1 | Freezes after every sync step, on every screen | The database had no indexes. Each sorted list (newest mail, notes by edit date, task by id) made SQLite read every row, including full mail bodies and note pages, and sort them in temp files. Every save re-ran this for every list on screen, which explains the 1 GB of writes. |
+| 2 | "Reminders" and "Task alerts" freezes | The Reminders sync compared every reminder with every task on the main thread, each time anything changed in Reminders. |
+| 3 | "Mail sorting" freeze | It fetched every unsorted email (thousands on a big sync) to sort 5. |
+| 4 | 3–4 s freezes on Notes | Build your houses → Preview read every page's text on the main thread in one go. |
+| 5 | Pauses while typing in a note | The links section held a live query of every page, so each autosave re-read the whole library. |
+| 6 | Hitches after sync, and when leaving the app | Briefing, Follow-ups, Keep in touch, Screener and Autopilot each loaded the entire mailbox on the main thread. |
+| 7 | Sluggish Focus setup screen | A one-second timer redrew the whole screen even when no timer was running. |
+| 8 | Misleading diagnostics | One 4 s freeze was logged as 4, 3, 2 and 1 s. |
+
+## Changes
+
+| Change | Files |
+|--------|-------|
+| SQLite indexes on sort keys and ids, built in the background after launch. The data model, data and iCloud sync are untouched. The query plans were checked: every list query now reads an index instead of a temp sort. | `App/StoreIndexes.swift` (new), `App/KeelApp.swift` |
+| Reminders matching runs in a background model worker (same pattern as the existing `MailStore`), and the main thread only talks to EventKit. The sync rules are unchanged. | `Services/Sync/TaskStore.swift` (new), `Services/Calendar/CalendarService.swift`, `Services/Sync/SyncEngine.swift` |
+| Mail sorting fetches only the emails it sorts this round. | `Services/Sync/SyncEngine.swift` |
+| The house preview works a frame at a time and shows a spinner. | `Features/Notes/NoteHouses.swift` |
+| The note links section loads pages once, and its outgoing links follow typing about a second behind. | `Features/Notes/NoteLinks.swift` |
+| After-sync jobs read only the mail they need. | `Services/Briefing.swift`, `Services/Mail/MailExtras.swift`, `Features/People/PeopleView.swift`, `Features/Inbox/ScreenerView.swift`, `Features/Autopilot/Autopilot.swift` |
+| Focus screens redraw every second only while a timer runs. | `Features/Focus/FocusView.swift`, `Features/Focus/FocusRoomView.swift` |
+| Slow moments logs each freeze once. | `App/LagWatch.swift` |
+
+## Features added in this round
+
+- **Tasks:** Delete permanently, alongside the existing move to Recently deleted. It asks for confirmation and
+  also removes the tasks from Apple Reminders in one save, so sync can't bring them back.
+- **Tasks:** Select All / Select None while selecting.
+- **Tasks:** Tasks menu → Delete completed tasks…, which shows the count and asks for confirmation.
+- **Notes:** Recently deleted → Empty.
+
+## Before and after
+
+- **Before:** the Slow moments list and the 1,074 MB disk-write diagnostic above (build 277).
+- **After:** not measured yet. Commits e8439c7 and 11930c1 built and passed Xcode Cloud's iOS and macOS
+  archive and iOS test runs. The latest commit (6c81411) hasn't been built yet. No "after" numbers exist until
+  the new build has been used on the phone. To get them, clear Slow moments, use Keel for a few hours, and
+  share the list.
+
+## Remaining work, by impact
+
+1. **One shared mail list.** About ten screens each query the newest 1,000 emails, and tabs stay alive once
+   visited, so every save reloads each of them. The indexes made each reload cheap, but sharing one list is
+   the real fix. It needs care: a deleted email must never stay on screen, or the app can crash.
+2. **About 25 upkeep jobs** (widgets, Spotlight, scans, briefing, autopilot) still run on the main thread. They
+   mostly run when you leave Keel, but they should move to background workers one at a time.
+3. **Other places that read the whole mailbox or every note** (search, Brain views, Siri, Assistant). They run
+   on demand, not on every save. Bound or move them as Slow moments shows them.
+4. **`PremiumSurface.drawingGroup()`** flattens each card offscreen. Measure scrolling with and without it before
+   changing it.
+
+## Keeping it fast as Keel grows
+
+- Never put an unbounded `@Query` on `EmailMessage` or `Note` in a screen that stays alive. Use a limit, a
+  date window, or load once into `@State`.
+- Whole-library work goes in a `@ModelActor` worker (`MailStore`, `TaskStore`), with values in and one save out.
+- Any new property used to sort or look things up gets added to the `StoreIndexes` column list.
+- A view updated by a timer should redraw only while something on it is actually counting.
+- Check Slow moments after every TestFlight build. Each line names its screen and sync step.
