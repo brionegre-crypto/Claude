@@ -149,6 +149,92 @@ enum NoteHouses {
         return out.sorted { $0.to == $1.to ? $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending : $0.to < $1.to }
     }
 
+    static var aiReady: Bool { AIRouter.shared.onDeviceAvailable || AIRouter.shared.cloudEnabled }
+
+    /// Your own directions ("sermons by year", "anything about the shop goes in Business"): the AI reads the
+    /// pages a batch at a time, with the rule plan beside each one, and changes only what your directions call for.
+    /// New rooms it names inside an existing house are added to that house. If the AI can't run, the rule plan stands.
+    static func revise(_ base: [HouseMove], notes: [Note], houses: inout [HouseBlueprint], directions: String,
+                       progress: (Int, Int) -> Void) async -> [HouseMove] {
+        let wish = directions.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wish.isEmpty, aiReady else { return base }
+        var moves = base
+        var index = Dictionary(uniqueKeysWithValues: moves.enumerated().map { ($1.id, $0) })
+        let ids = Set(notes.map(\.id))
+        // Pages the plan moves come first, then loose pages, then pages already in a folder; newest first in each.
+        let eligible = notes.filter { !$0.isTemplate && !$0.isLocked && ($0.parentId == nil || !ids.contains($0.parentId!)) && !($0.title.isEmpty && $0.plainText.isEmpty) }
+        func rank(_ n: Note) -> Int { index[n.id] != nil ? 0 : (n.folder ?? "").isEmpty ? 1 : 2 }
+        let pages = Array(eligible.sorted { rank($0) == rank($1) ? $0.updatedAt > $1.updatedAt : rank($0) < rank($1) }.prefix(maxAIPages))
+        let batchSize = 20
+        for start in stride(from: 0, to: pages.count, by: batchSize) {
+            if Task.isCancelled { break }
+            progress(start, pages.count)
+            let batch = Array(pages[start..<min(start + batchSize, pages.count)])
+            let on = houses.filter(\.on)
+            let places = on.map { h in "\(h.name): " + h.rooms.joined(separator: ", ") }.joined(separator: "\n")
+            var list = ""
+            for (i, n) in batch.enumerated() {
+                let title = n.title.isEmpty ? "Untitled" : n.title
+                let now = (n.folder ?? "").isEmpty ? "no folder" : n.folder!
+                let plan = index[n.id].map { moves[$0].to } ?? "stays"
+                let about = n.plainText.prefix(110).replacingOccurrences(of: "\n", with: " ")
+                list += "\(i + 1). \(title.prefix(70)) | now: \(now) | plan: \(plan) | \(about)\n"
+            }
+            let prompt = """
+            You are organizing someone's notes into houses (areas of life) and rooms inside them.
+            Houses and their rooms:
+            \(places)
+
+            Their directions, which come first:
+            \(wish.prefix(1200))
+
+            Pages (number. title | where it is now | where the current plan puts it | start of the page):
+            \(list)
+            Reply only for pages whose place should change because of the directions. One line each, exactly:
+            number | House/Room
+            Use a house name from the list. You may name a new room inside a listed house if the directions ask for one.
+            To keep a page where it is now, write: number | stay
+            If nothing should change, reply: none
+            """
+            guard let reply = await AIRouter.shared.write(prompt) else { continue }
+            for line in reply.split(whereSeparator: \.isNewline) {
+                let parts = line.split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\"'*-.`"))) }
+                guard parts.count == 2, let k = Int(parts[0].filter(\.isNumber)), k >= 1, k <= batch.count else { continue }
+                let n = batch[k - 1]
+                let title = n.title.isEmpty ? "Untitled" : n.title
+                if parts[1].lowercased().hasPrefix("stay") {
+                    if let i = index[n.id] { moves[i] = HouseMove(id: n.id, title: title, from: moves[i].from, to: moves[i].to, on: false, reason: "your directions: leave it") }
+                    continue
+                }
+                guard let dest = place(parts[1], houses: &houses) else { continue }
+                if dest == n.folder { if let i = index[n.id] { moves[i].on = false }; continue }
+                let m = HouseMove(id: n.id, title: title, from: n.folder, to: dest, on: true, reason: "your directions")
+                if let i = index[n.id] { moves[i] = m } else { index[n.id] = moves.count; moves.append(m) }
+            }
+            await Task.yield()
+        }
+        progress(pages.count, pages.count)
+        return moves.sorted { $0.to == $1.to ? $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending : $0.to < $1.to }
+    }
+
+    static let maxAIPages = 400
+
+    /// "Church › Sermons", "church/sermons 2024" → a real "House/Room" path. A room the house doesn't have yet is added.
+    private static func place(_ raw: String, houses: inout [HouseBlueprint]) -> String? {
+        let s = raw.replacingOccurrences(of: " › ", with: "/").replacingOccurrences(of: " > ", with: "/").replacingOccurrences(of: ">", with: "/")
+        let bits = s.split(separator: "/", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\"'*`."))) }
+        guard bits.count == 2, !bits[1].isEmpty, bits[1].count <= 40,
+              let h = houses.firstIndex(where: { $0.on && $0.name.caseInsensitiveCompare(bits[0]) == .orderedSame }) else { return nil }
+        let room: String
+        if let r = houses[h].rooms.first(where: { $0.caseInsensitiveCompare(bits[1]) == .orderedSame }) {
+            room = r
+        } else {
+            room = bits[1].prefix(1).uppercased() + bits[1].dropFirst()
+            houses[h].rooms.append(room)
+        }
+        return NotePath.make(houses[h].name, room)
+    }
+
     /// Moves the pages, adds every room (even empty ones), sets the house icons and the featured house, and
     /// remembers how things were so it can all be undone.
     static func apply(_ moves: [HouseMove], houses: [HouseBlueprint], featured: String?, notes: [Note], ctx: ModelContext) {
@@ -334,6 +420,10 @@ struct HouseSetupView: View {
     @State private var moves: [HouseMove] = []
     @State private var featured = "church"
     @State private var planning = false
+    @State private var planTask: Task<Void, Never>?
+    @State private var reading: (done: Int, total: Int)?
+    @AppStorage("notes.houses.directions") private var directions = ""
+    @FocusState private var directionsFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -348,17 +438,9 @@ struct HouseSetupView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if step == 0 {
                         if planning {
-                            ProgressView()
+                            Button("Stop") { planTask?.cancel() }
                         } else {
-                            Button("Preview") {
-                                planning = true
-                                Task {
-                                    let planned = await NoteHouses.plan(notes, houses: houses)
-                                    moves = planned
-                                    planning = false
-                                    withAnimation { step = 1 }
-                                }
-                            }
+                            Button("Preview") { preview() }
                             .disabled(!houses.contains(where: \.on))
                         }
                     } else {
@@ -381,6 +463,7 @@ struct HouseSetupView: View {
                 Text("Each house is an area of your life with the same kinds of rooms inside. Name them your way: your church, your brand, your business. Nothing moves until you see the preview.")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
+            directionsSection
             ForEach($houses) { $h in
                 Section {
                     Toggle(isOn: $h.on) {
@@ -402,6 +485,53 @@ struct HouseSetupView: View {
                     if h.key == "business" { Text("Your business's name.") }
                 }
             }
+        }
+    }
+
+    private var directionsSection: some View {
+        Section {
+            TextField("e.g. Put every sermon in Church › Sermons by year. Recipes go in Home. Leave my work notes alone.",
+                      text: $directions, axis: .vertical)
+                .lineLimit(3...8)
+                .focused($directionsFocused)
+                .disabled(planning)
+            if let r = reading {
+                HStack(spacing: 10) {
+                    ProgressView(value: Double(r.done), total: Double(max(r.total, 1)))
+                    Text("Reading \(r.done) of \(r.total)").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).monospacedDigit()
+                }
+            }
+        } header: {
+            Text("Tell Keel how to organize").textCase(nil)
+        } footer: {
+            if NoteHouses.aiReady {
+                Text("Optional. Your AI reads your pages with these directions (on this device first) and shapes the preview to match. New rooms you ask for are added. You still check every move before anything changes.")
+            } else {
+                Text("Turn on Apple Intelligence or connect Claude in Settings to use directions. Without them, the preview sorts by what each page mentions.")
+            }
+        }
+    }
+
+    /// Rule plan first (fast), then your directions on top of it if you gave any.
+    private func preview() {
+        directionsFocused = false
+        planning = true
+        planTask = Task {
+            var plan = await NoteHouses.plan(notes, houses: houses)
+            if Task.isCancelled { planning = false; planTask = nil; return }      // stopped before anything was ready
+            if !directions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, NoteHouses.aiReady, !Task.isCancelled {
+                var h = houses
+                reading = (0, 0)
+                plan = await NoteHouses.revise(plan, notes: notes, houses: &h, directions: directions) { done, total in
+                    reading = (done, total)
+                }
+                houses = h
+            }
+            reading = nil
+            planning = false
+            planTask = nil
+            moves = plan
+            withAnimation { step = 1 }
         }
     }
 
