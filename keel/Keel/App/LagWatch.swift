@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Notices when the screen freezes (the main thread busy for more than a quarter second) and notes where:
-/// which tab was open and whether sync was running. Kept on this device, newest 50, in Settings → Data & Storage
-/// → Slow moments, so you can send the list and the exact cause gets fixed. Costs one tiny check per second.
+/// Notices when the screen stalls (the main thread busy for more than ~120 ms, a visible stutter) and notes where:
+/// which tab was open and whether sync was running. Kept on this device, newest 100, in Settings → Data & Storage
+/// → Slow moments, so you can send the list and the exact cause gets fixed. Costs one tiny check every quarter second.
 final class LagWatch: @unchecked Sendable {
     static let shared = LagWatch()
     private let queue = DispatchQueue(label: "keel.lagwatch", qos: .utility)
@@ -21,12 +21,12 @@ final class LagWatch: @unchecked Sendable {
     func start() {
         guard timer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 5, repeating: 1.0, leeway: .milliseconds(100))
+        t.schedule(deadline: .now() + 5, repeating: 0.25, leeway: .milliseconds(20))
         t.setEventHandler {
             let sent = Date()
             DispatchQueue.main.async {
                 let ms = Int(Date().timeIntervalSince(sent) * 1000)
-                guard ms >= 250, UIApplication.shared.applicationState == .active else { return }
+                guard ms >= 120, UIApplication.shared.applicationState == .active else { return }
                 MainActor.assumeIsolated {
                     LagWatch.record(Moment(at: sent, ms: ms, place: LagWatch.name(AppRouter.shared.tab), syncing: SyncEngine.shared.isSyncing, step: SyncEngine.step.isEmpty ? nil : SyncEngine.step))
                 }
@@ -39,7 +39,7 @@ final class LagWatch: @unchecked Sendable {
     @MainActor static func record(_ m: Moment) {
         var all = moments
         all.insert(m, at: 0)
-        UserDefaults.standard.set(try? JSONEncoder().encode(Array(all.prefix(50))), forKey: key)
+        UserDefaults.standard.set(try? JSONEncoder().encode(Array(all.prefix(100))), forKey: key)
     }
 
     static var moments: [Moment] {
@@ -70,7 +70,7 @@ struct LagMomentsView: View {
         List {
             Section {
                 if moments.isEmpty {
-                    Text("No slow moments recorded. When the screen freezes for more than a quarter second, it shows up here.")
+                    Text("No slow moments recorded. When the screen stalls for more than about a tenth of a second, it shows up here.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
                 ForEach(moments) { m in
@@ -81,7 +81,7 @@ struct LagMomentsView: View {
                                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                         }
                         Spacer()
-                        Circle().fill(m.ms > 1000 ? Color.red : m.ms > 500 ? .orange : .yellow).frame(width: 8, height: 8)
+                        Circle().fill(m.ms > 1000 ? Color.red : m.ms > 400 ? .orange : .yellow).frame(width: 8, height: 8)
                     }
                 }
             } footer: { Text("Kept only on this device. Share the list so the cause can be fixed.") }

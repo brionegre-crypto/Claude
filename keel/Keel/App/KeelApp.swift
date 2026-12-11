@@ -22,7 +22,7 @@ struct KeelApp: App {
         UNUserNotificationCenter.current().delegate = NotificationHandler.shared
         TaskAlerts.registerCategories()
         KeelDiagnostics.shared.start()
-        LagWatch.shared.start()                 // notes any freeze over 250 ms and where (Settings → Data & Storage)
+        LagWatch.shared.start()                 // notes any stutter over 120 ms and where (Settings → Data & Storage)
         // Opening fast: only what the first screen needs runs before it draws. The rest waits a moment, so the
         // first frame and your first taps never queue behind setup.
         Task { @MainActor in

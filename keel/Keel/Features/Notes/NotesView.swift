@@ -256,6 +256,10 @@ struct NotesView: View {
                         .accessibilityLabel("Jump to a page")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showHouseSetup = true } label: { Image(systemName: "house.lodge") }
+                        .accessibilityLabel("Build my houses")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showReorganize = true } label: { Image(systemName: "sparkles.rectangle.stack") }
                         .accessibilityLabel("Reorganize everything into workspaces")
                 }
@@ -1152,7 +1156,7 @@ extension NotesView {
         Section {
             VStack(spacing: 12) {
                 if unfiled > 0 { inboxCard(unfiled) }
-                if !housesBuilt && houses.count < 3 { buildHousesCard }
+                if !housesBuilt { buildHousesCard }
                 if let top { houseCard(top, featured: true) }
                 FlexGrid(columns: 2, spacing: 12) {
                     ForEach(houses.filter { $0.name != featuredHouse }) { g in houseCard(g, featured: false) }
