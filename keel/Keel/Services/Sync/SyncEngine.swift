@@ -35,6 +35,15 @@ final class SyncEngine {
         return w
     }
     private var pendingReminderSync: Task<Void, Never>?
+    private var taskWorker: TaskStore?
+
+    /// One background task worker per container (Reminders matching runs there, not on the screen's thread).
+    private func taskStore(_ container: ModelContainer) -> TaskStore {
+        if let taskWorker { return taskWorker }
+        let w = TaskStore(modelContainer: container)
+        taskWorker = w
+        return w
+    }
 
     func configure(container: ModelContainer) {
         self.container = container
@@ -81,8 +90,10 @@ final class SyncEngine {
         guard !reminderSyncRunning else { return }
         reminderSyncRunning = true
         defer { reminderSyncRunning = false; lastReminderSync = Date() }
-        let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
-        await CalendarService.shared.syncReminders(tasks: tasks, insert: { ctx.insert($0) }, delete: { ctx.delete($0) })
+        guard let container else { return }
+        await CalendarService.shared.syncReminders(worker: taskStore(container), ctx: ctx)
+        try? ctx.save()                                  // links made by sending tasks to Reminders
+        try? await Task.sleep(for: .milliseconds(50))    // let the screen take in the background save first
         TaskDedupe.run(ctx: ctx)
         try? ctx.save()
     }
@@ -260,7 +271,11 @@ final class SyncEngine {
         // 2. AI triage on anything new (on-device first — free). Results are written together at the end,
         //    so the inbox re-sorts once instead of flickering through every email.
         await breathe("Mail sorting")
-        let untriaged = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.triagedAt == nil }))) ?? []
+        // Only as many as this round sorts: fetching every unsorted email (thousands on a first sync) to use 5 froze
+        // the screen ("Mail sorting", Slow moments build 277).
+        var unsorted = FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.triagedAt == nil })
+        unsorted.fetchLimit = active && !heavy ? 5 : 150
+        let untriaged = (try? ctx.fetch(unsorted)) ?? []
         var updates: [MailStore.TriageUpdate] = []
         // While you're using Keel, sort in small bites (the rest follows next time); more when it's in the background.
         // While you're using Keel: 5 at a time with a pause between each, so the screen keeps answering (sorting 25

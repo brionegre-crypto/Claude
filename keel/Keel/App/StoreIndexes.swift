@@ -17,7 +17,7 @@ enum StoreIndexes {
     private static let columns = [
         "ZID", "ZRECEIVEDAT", "ZPRIORITYSCORE", "ZUPDATEDAT", "ZCREATEDAT", "ZPARENTID", "ZNOTEID", "ZTASKID",
         "ZGOALID", "ZFOLDER", "ZDUEDATE", "ZCOMPLETEDAT", "ZDAY", "ZDATE", "ZSTARTEDAT", "ZSTARTDATE", "ZSTART",
-        "ZTAKENAT", "ZSENTAT", "ZREMINDAT", "ZTHREADID", "ZACCOUNTID", "ZMESSAGEID", "ZTITLE", "ZNAME",
+        "ZTAKENAT", "ZSENTAT", "ZREMINDAT", "ZTHREADID", "ZACCOUNTID", "ZMESSAGEID", "ZTITLE", "ZNAME", "ZTRIAGEDAT", "ZEKREMINDERID",
     ]
 
     /// Runs off the main thread a few seconds after launch. Quick when the indexes are already there (one look at

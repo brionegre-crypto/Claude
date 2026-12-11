@@ -1,5 +1,6 @@
 import Foundation
 import EventKit
+import SwiftData
 import CoreLocation
 import UIKit
 
@@ -235,6 +236,38 @@ final class CalendarService {
         }
         // Keel-only tasks → create reminders
         for t in tasks where t.ekReminderId == nil && !t.isDone { try? push(t) }
+    }
+
+    /// The same two-way sync, with the matching against every task done off the main thread (TaskStore).
+    /// Here: only EventKit (reading reminders, the deleted-for-real check, writing the few that changed in Keel).
+    func syncReminders(worker: TaskStore, ctx: ModelContext) async {
+        guard hasReminderAccess, RemindersBridge.isThisDevice, !KeelRuntime.isDemo else { return }   // demo data stays out of Reminders
+        // Retry anything that didn't make it last time.
+        let failed = Array(ReminderFailures.ids)
+        if !failed.isEmpty {
+            let retry = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { failed.contains($0.id) }))) ?? []
+            for t in retry { try? push(t) }
+        }
+        let reminders = await fetchReminders()
+        let snaps = reminders.map { r in
+            ReminderSnap(id: r.calendarItemIdentifier, title: r.title, isCompleted: r.isCompleted, completionDate: r.completionDate,
+                         due: Self.date(from: r.dueDateComponents), modified: r.lastModifiedDate, calendarTitle: r.calendar?.title,
+                         notes: r.notes, priority: Self.priority(fromEK: r.priority),
+                         recurrence: r.recurrenceRules?.first.flatMap(Recurrence.init(ek:)))
+        }
+        let lists = reminderLists.map(\.title)
+        let defaultList = store.defaultCalendarForNewReminders()?.title
+        let out = await worker.applyReminders(snaps, lists: lists, defaultList: defaultList)
+        if !failed.isEmpty { ReminderFailures.keepOnly(out.allIds) }
+        // Deleted in Reminders → delete in Keel (double-checked so a failed fetch can never wipe tasks).
+        let gone = out.missing.filter { store.calendarItem(withIdentifier: $0.key) == nil }.map(\.value)
+        if !gone.isEmpty { await worker.delete(gone) }
+        // Changed in Keel, or Keel-only → Reminders. Usually none or a handful.
+        if !out.toPush.isEmpty {
+            let ids = out.toPush
+            let send = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
+            for t in send { try? push(t) }
+        }
     }
 
     /// The list a task should be in after reading its reminder. A Keel list that doesn't exist in Reminders is kept:
