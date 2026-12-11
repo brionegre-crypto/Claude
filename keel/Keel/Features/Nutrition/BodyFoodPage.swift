@@ -43,6 +43,20 @@ struct BodyFoodPage: View {
                 NavigationLink { LazyView(FoodHistoryView()) } label: { logChip("History", "clock.arrow.circlepath") }
             }
             .buttonStyle(.plain)
+            NavigationLink { LazyView(FoodIdeasView()) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkle.magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(.green)
+                        .frame(width: 32, height: 32).background(Color.green.opacity(0.12), in: .rect(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Food ideas").font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.ink)
+                        Text("What's in season? What has protein? Just ask.").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .bodyCard()
         savedMealsRow
@@ -249,6 +263,7 @@ struct BodyFoodPage: View {
 
     private var tools: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            tile("Food ideas", "sparkle.magnifyingglass", .green) { FoodIdeasView() }
             tile("Food library", "books.vertical.fill", .green) { FoodLibraryView() }
             tile("Diet guide", "book.closed.fill", .brown) { DietGuideView() }
             tile("Your diets", "list.bullet.clipboard.fill", .green) { MyDietsView() }

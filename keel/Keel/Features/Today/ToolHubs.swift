@@ -71,7 +71,7 @@ enum ToolHubs {
 
     static let memberIds: Set<String> = Set(specs.flatMap { $0.members.map(\.id) })
     /// Removed from Compass because they already live in the Body tab (still reachable from search and links).
-    static let inBodyTab: Set<String> = ["meds", "prn", "food", "describeMeal", "mealplan", "drinks", "fasting", "symptoms", "bp", "sleepSounds", "medicalCard", "doctor"]
+    static let inBodyTab: Set<String> = ["meds", "prn", "food", "describeMeal", "foodIdeas", "mealplan", "drinks", "fasting", "symptoms", "bp", "sleepSounds", "medicalCard", "doctor"]
 }
 
 /// One combined tool: tabs across the top, each showing one of the original tools.

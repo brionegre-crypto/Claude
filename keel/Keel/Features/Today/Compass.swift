@@ -498,6 +498,7 @@ enum HubCatalog {
             t("meds", "Medications", "pills.fill", "meds medication pills dose refill add") { MedsView() },
             t("food", "Food today", "fork.knife.circle.fill", "nutrition protein fiber sugar meals log calories health brain food fish") { NutritionView() },
             t("describeMeal", "Log a meal", "fork.knife", "ate lunch dinner breakfast describe meal food search calories photo snap") { LogFoodView() },
+            t("foodIdeas", "Food ideas", "sparkle.magnifyingglass", "what to eat suggest suggestion in season seasonal fruit vegetable produce high protein fiber low carb snack ideas") { FoodIdeasView() },
             t("mealplan", "Meal plan & groceries", "cart.fill", "meal plan grocery list shopping diet week dinner") { MealPlanView() },
             t("drinks", "Caffeine & water", "cup.and.saucer.fill", "coffee tea water hydration caffeine cutoff drink") { ScrollView { DrinksCard().padding() }.navigationTitle("Caffeine & water") },
             t("prn", "As-needed medicines", "cross.case.fill", "ibuprofen painkiller as needed prn inhaler") { PRNView() },

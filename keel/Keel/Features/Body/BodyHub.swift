@@ -162,6 +162,7 @@ enum BodyHubs {
             (tool("b.log", "Log", "fork.knife") { LogFoodView() }, "Log a meal"),
             (tool("b.history", "History", "calendar") { FoodHistoryView() }, "History"),
             (tool("b.scan", "Scan", "barcode.viewfinder") { FoodScanView() }, "Scan"),
+            (tool("b.ideas", "Food ideas", "sparkle.magnifyingglass") { FoodIdeasView() }, "Food ideas"),
             (tool("b.library", "Library", "books.vertical.fill") { FoodLibraryView() }, "Library"),
             (tool("b.diet", "Diet guide", "book.closed.fill") { DietGuideView() }, "Diet guide"),
             (tool("b.drinks", "Drinks", "cup.and.saucer.fill") { ScrollView { VStack(spacing: 16) { DrinksCard(); CaffeineCurveCard() }.padding() }.navigationTitle("Caffeine & water") }, "Drinks"),
