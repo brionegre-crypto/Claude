@@ -39,6 +39,15 @@ records every main-thread stall of 120 ms or more.
 | Focus screens redraw every second only while a timer runs. | `Features/Focus/FocusView.swift`, `Features/Focus/FocusRoomView.swift` |
 | Slow moments logs each freeze once. | `App/LagWatch.swift` |
 
+## Pull to refresh
+
+Pull to refresh used to run all of about 25 whole-library upkeep jobs on the main thread while you watched. Those
+jobs are briefing, autopilot, appointments, promises, the Claude snapshot, widgets, Spotlight and the rest. This
+caused the run of Today freezes at 2:36–2:39 in build 277. A pull on iPhone or iPad now gets mail, Reminders and
+task alerts straight away and marks the upkeep to run when you next leave Keel, which is when iOS gives an app
+spare time. On a Mac, which never leaves, a pull still runs everything. If you stay in Keel for 6 hours, the
+upkeep still runs (`Services/Sync/SyncEngine.swift`).
+
 ## Features added in this round
 
 - **Tasks:** Delete permanently, alongside the existing move to Recently deleted. It asks for confirmation and
@@ -46,6 +55,9 @@ records every main-thread stall of 120 ms or more.
 - **Tasks:** Select All / Select None while selecting.
 - **Tasks:** Tasks menu → Delete completed tasks…, which shows the count and asks for confirmation.
 - **Notes:** Recently deleted → Empty.
+- **Notes:** Notes menu → Organize → Select pages…. Pick many pages, filter by folder or title, then Select All,
+  Move to a folder, Favorite, Move to Recently deleted, or Delete permanently (also removes their photos and scans).
+  Pages inside deleted ones move up a level, as when deleting one page (`Features/Notes/NoteBulk.swift`, new).
 
 ## Before and after
 
@@ -63,8 +75,9 @@ records every main-thread stall of 120 ms or more.
    the new indexes each reload is a short index read. Sharing one list would save little and adds a real crash
    risk (an email deleted elsewhere still on screen), so it isn't worth it unless Slow moments points at Inbox
    or Today again.
-2. **About 25 upkeep jobs** (widgets, Spotlight, scans, briefing, autopilot) still run on the main thread. They
-   mostly run when you leave Keel, but they should move to background workers one at a time.
+2. **About 25 upkeep jobs** still run on the main thread, but now only when you leave Keel, in background
+   refresh, or after 6 hours in the app (every 30 minutes on Mac). They no longer run while you use Keel. Moving
+   each one into a background worker is still worth doing on Mac.
 3. **Other places that read the whole mailbox or every note** (search, Brain views, Siri, Assistant). They run
    on demand, not on every save. Bound or move them as Slow moments shows them.
 4. **`PremiumSurface.drawingGroup()`** flattens each card offscreen. Measure scrolling with and without it before

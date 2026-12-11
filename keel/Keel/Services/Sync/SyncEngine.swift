@@ -130,7 +130,14 @@ final class SyncEngine {
     /// Now: when you ask (pull to refresh), at launch, in the background, or at most every 10 minutes.
     private func heavyDue(_ full: Bool) -> Bool {
         let inBackground = UIApplication.shared.applicationState != .active
-        if full || inBackground { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
+        if inBackground { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
+        // Pull to refresh while you're in Keel used to run every whole-library job too, on the screen's thread, with you
+        // watching it (the Today freezes "during sync (Follow-ups / Claude snapshot / Appointments / Autopilot)", Slow
+        // moments build 277). A pull now gets mail, Reminders and task alerts at once (see syncOnce); the rest
+        // runs when you leave Keel, unless it's overdue. On a Mac, which never leaves, a pull still runs everything.
+        if full && ProcessInfo.processInfo.isMacCatalystApp {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true
+        }
         // While you're using Keel the whole-library jobs (about 25 of them: every alert, every scan) froze the screen
         // for up to 4 seconds at a time (Slow moments, build 272). On iPhone and iPad they now run when you leave
         // Keel (syncOnLeave) and in background refresh, and while you're in Keel only if they haven't run for 6 hours.
@@ -164,6 +171,14 @@ final class SyncEngine {
         await SendLater.sendDue(ctx: ctx)
         if heavy { await housekeepingBeforeMail(ctx) }
         await mailPass(ctx, container: container, heavy: heavy, active: active)
+        if !heavy && full {
+            // You pulled to refresh: Reminders and alerts now (matching runs in the background), the rest on leave.
+            await breathe("Reminders")
+            await runReminderSync(ctx)
+            await breathe("Task alerts")
+            TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
+            UserDefaults.standard.set(0, forKey: "throttle.sync.leave")      // so leaving Keel next does the upkeep
+        }
         guard heavy else { try? ctx.save(); return }
         await housekeepingAfterMail(ctx)
     }

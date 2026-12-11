@@ -301,6 +301,7 @@ struct NotesView: View {
                                     NoteHouses.undo(notes: allNotes, ctx: ctx); folderEdits += 1; housesUndoable = false; Haptics.tap()
                                 }
                             }
+                            NavigationLink { LazyView(SelectPagesView()) } label: { Label("Select pages…", systemImage: "checkmark.circle") }
                             Button("Sort loose pages…", systemImage: "wand.and.stars") { showOrganize = true }
                             Button("Reorganize everything…", systemImage: "sparkles.rectangle.stack") { showReorganize = true }
                             Button("Tags & saved searches", systemImage: "number") { showTags = true }
