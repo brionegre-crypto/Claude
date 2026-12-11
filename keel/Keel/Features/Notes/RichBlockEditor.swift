@@ -52,6 +52,7 @@ struct RichBlockEditor: View {
     var body: some View {
         TextEditor(text: $text, selection: $selection)
             .font(font)
+            .writingToolsBehavior(.complete)
             .scrollDisabled(true)
             .frame(minHeight: 28)
             .focused(focus, equals: id)

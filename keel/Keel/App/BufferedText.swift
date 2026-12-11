@@ -70,6 +70,7 @@ struct BlockTextField: View {
     var body: some View {
         TextField(placeholder, text: $text, axis: .vertical)
             .font(font)
+            .writingToolsBehavior(.complete)          // Apple's Writing Tools (and ChatGPT, if signed in) rewrite in place
             .focused(focus, equals: id)
             .onAppear {
                 text = committed; synced = committed

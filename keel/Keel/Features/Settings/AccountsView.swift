@@ -788,6 +788,7 @@ struct PrivacySettings: View {
                      : "Used for planning, drafts and summaries when Apple Intelligence isn't enough. Requests go from this iPhone straight to the provider, and they bill you per use. Ask Keel and email sorting stay on Apple Intelligence.")
             }
             AIWriterSettings()
+            ChatGPTAccountSection()
             Section {
                 LabeledContent("Apple Intelligence", value: AIRouter.shared.onDeviceAvailable ? "On" : "Off")
                 if !AIRouter.shared.onDeviceAvailable {
@@ -1531,5 +1532,49 @@ struct FullScreenAlarmRow: View {
             }
         }
         #endif
+    }
+}
+
+
+/// Your own ChatGPT account (Plus, Pro or free), through Apple Intelligence. Apple keeps that sign-in in the
+/// system's settings, not in apps, so this explains the steps and opens the right place. Once signed in, Writing
+/// Tools in any Keel page (select text → Writing Tools → Compose, Rewrite, Proofread) can use ChatGPT under your
+/// account's limits, with no API key and no per-use bill from Keel.
+struct ChatGPTAccountSection: View {
+    var body: some View {
+        Section {
+            LabeledContent("Apple Intelligence", value: AIRouter.shared.onDeviceAvailable ? "On" : "Needed")
+            Button("Sign in to ChatGPT…", systemImage: "person.crop.circle.badge.plus") { open() }
+            VStack(alignment: .leading, spacing: 4) {
+                step(1, "Tap Sign in to ChatGPT. Settings opens.")
+                #if targetEnvironment(macCatalyst)
+                step(2, "In Apple Intelligence & Siri, choose ChatGPT.")
+                #else
+                step(2, "Go back to the main Settings list, then Apple Intelligence & Siri → ChatGPT.")
+                #endif
+                step(3, "Turn it on and sign in with your ChatGPT account.")
+                step(4, "In any Keel page, select text → Writing Tools. Compose uses ChatGPT.")
+            }
+            .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+        } header: { Text("ChatGPT Account") } footer: {
+            Text("Uses your own ChatGPT account through Apple Intelligence, so there's no API key and Keel doesn't bill you. Apple keeps this sign-in in system settings, which is why it opens there. Needs Apple Intelligence (iPhone 15 Pro or newer, iPad and Mac with M1 or newer). Keel's own AI writer (✨) uses the models above.")
+        }
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) { Text("\(n).").monospacedDigit(); Text(text) }
+    }
+
+    private func open() {
+        #if targetEnvironment(macCatalyst)
+        // System Settings → Apple Intelligence & Siri.
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
+            UIApplication.shared.open(url) { ok in
+                if !ok, let s = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(s) }
+            }
+            return
+        }
+        #endif
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 }
