@@ -74,6 +74,7 @@ enum TaskActions {
                 }
                 t.completionCount += 1
                 t.lastCompletedOccurrence = current
+                TaskMeta.markDoneToday(t)              // stays crossed out in your lists until tomorrow
                 t.dueDate = next
                 t.isDone = false
                 for i in t.microSteps.indices { t.microSteps[i].done = false }
@@ -82,9 +83,15 @@ enum TaskActions {
                 t.isDone = true
                 t.completedAt = Date()
             }
+        } else if !done, TaskMeta.repeatDoneToday(t), let previous = t.lastCompletedOccurrence {
+            // Un-ticking a repeat done today: back to today's turn.
+            t.dueDate = previous
+            t.completionCount = max(0, t.completionCount - 1)
+            TaskMeta.clearDoneToday(t)
         } else {
             t.isDone = done
             t.completedAt = done ? Date() : nil
+            if !done { TaskMeta.clearDoneToday(t) }
         }
         t.updatedAt = Date()
         // Reminders sync writes to EventKit, which is slow: do it just after this frame instead of during the tap.

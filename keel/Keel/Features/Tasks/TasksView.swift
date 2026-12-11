@@ -255,7 +255,23 @@ struct TasksView: View {
     }
 
     /// Open tasks that have started (ones with a later start date wait in Upcoming).
-    private var open: [TaskItem] { memo.get(\.open) { tasks.filter { !$0.isDone && !$0.isSomeday && !TaskMeta.isDeferred($0) } } }
+    private var open: [TaskItem] { memo.get(\.open) { tasks.filter { !$0.isDone && !$0.isSomeday && !TaskMeta.isDeferred($0) && !TaskMeta.repeatDoneToday($0) } } }
+
+    /// What you finished today in what you're looking at (from here, Today, the Home Screen widget, Watch or Siri),
+    /// shown crossed out at the bottom so it doesn't look still open or simply vanish.
+    private var doneTodayHere: [TaskItem] {
+        let candidates = tasks.filter { TaskMeta.doneToday($0) }
+        let matching: [TaskItem]
+        switch filter {
+        case .today, .next7, .all, .matrix: matching = candidates
+        case .inbox: matching = candidates.filter { $0.listName == "Inbox" }
+        case .list(let l): matching = candidates.filter { $0.listName == l }
+        case .tag(let t): matching = candidates.filter { $0.tags.contains(t) }
+        case .smart(let id): matching = smartLists.first { $0.id == id }.map { s in candidates.filter { s.matches($0) } } ?? []
+        case .completed, .someday, .upcoming: matching = []
+        }
+        return matching.sorted { ($0.completedAt ?? $0.updatedAt) > ($1.completedAt ?? $1.updatedAt) }
+    }
 
     private var filtered: [TaskItem] { memo.get(\.filtered) { computeFiltered() } }
 
@@ -604,6 +620,15 @@ struct TasksView: View {
                 }
             }
 
+            if search.isEmpty, !selecting, bearingDayIfAhead == nil {
+                let finished = doneTodayHere
+                if !finished.isEmpty {
+                    Section {
+                        ForEach(finished.prefix(50)) { t in row(t).opacity(0.75) }
+                    } header: { ThemedSectionHeader(title: "Done today · \(finished.count)") }
+                }
+            }
+
             if !searchDone.isEmpty {
                 Section("Completed") {
                     ForEach(searchDone.prefix(100)) { t in row(t).opacity(0.7) }
@@ -723,8 +748,12 @@ struct TasksView: View {
         // One swipe rule across Keel: swipe right = done, swipe left = later (delete is at the end of the left swipe).
         .swipeActions(edge: .leading) {
             Button {
-                withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(t, !t.isDone) }
-            } label: { Label(t.isDone ? "Not done" : "Done", systemImage: t.isDone ? "circle" : "checkmark") }.tint(DS.Palette.calm)
+                let finished = t.isDone || TaskMeta.repeatDoneToday(t)
+                withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(t, !finished) }
+            } label: {
+                let finished = t.isDone || TaskMeta.repeatDoneToday(t)
+                Label(finished ? "Not done" : "Done", systemImage: finished ? "circle" : "checkmark")
+            }.tint(DS.Palette.calm)
         }
         .swipeActions(edge: .trailing) {
             Button { move(t, days: 1) } label: { Label("Tomorrow", systemImage: "sunrise") }.tint(DS.Palette.warmth)
@@ -828,6 +857,8 @@ struct TaskRow: View {
     @Bindable var task: TaskItem
     var showList = true
     var onRolled: ((Date) -> Void)? = nil
+    /// Done (or, for a repeat, today's turn done): crossed out.
+    private var struck: Bool { task.isDone || TaskMeta.repeatDoneToday(task) }
 
     var body: some View {
         let prefs = TaskRowPrefs.current     // one cached read instead of six settings lookups per row
@@ -853,7 +884,7 @@ struct TaskRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mark \(task.title) done")
             } else {
-            CompletionCheck(isDone: Binding(get: { task.isDone }, set: { done in
+            CompletionCheck(isDone: Binding(get: { struck }, set: { done in
                 if let next = TaskActions.setDone(task, done) { onRolled?(next) }
             }), linger: true)
             .tint(task.priority.color)
@@ -870,10 +901,10 @@ struct TaskRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 if searchTerms.isEmpty {
-                    Text(task.title).themedRowTitle().strikethrough(task.isDone).foregroundStyle(task.isDone ? DS.Palette.inkSoft : DS.Palette.ink)
+                    Text(task.title).themedRowTitle().strikethrough(struck).foregroundStyle(struck ? DS.Palette.inkSoft : DS.Palette.ink)
                 } else {
-                    Text(EmailRow.lit(task.title, searchTerms, trim: false)).strikethrough(task.isDone)
-                        .foregroundStyle(task.isDone ? DS.Palette.inkSoft : DS.Palette.ink)
+                    Text(EmailRow.lit(task.title, searchTerms, trim: false)).strikethrough(struck)
+                        .foregroundStyle(struck ? DS.Palette.inkSoft : DS.Palette.ink)
                     if let hit = TaskSearch.hiddenMatch(task, searchTerms) {
                         // The word was in the task's notes or steps: show where.
                         Text(EmailRow.lit(hit, searchTerms, trim: true)).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)

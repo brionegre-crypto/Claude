@@ -22,6 +22,26 @@ enum TaskMeta {
         t.tags.append(repeatDayPrefix + String(day))
     }
 
+    /// A repeating task finished today has already moved to its next date. This hidden stamp keeps it shown as
+    /// done (crossed out, under "Done today") in your lists until tomorrow, instead of looking still open.
+    static let doneDayPrefix = "~doneday:"
+    static func dayKey(_ d: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+    static func markDoneToday(_ t: TaskItem) {
+        t.tags.removeAll { $0.hasPrefix(doneDayPrefix) }
+        t.tags.append(doneDayPrefix + dayKey())
+    }
+    static func clearDoneToday(_ t: TaskItem) { t.tags.removeAll { $0.hasPrefix(doneDayPrefix) } }
+    /// Finished today: a one-off ticked today, or a repeat whose today's turn is done.
+    static func doneToday(_ t: TaskItem) -> Bool {
+        if t.isDone { return t.completedAt.map { Calendar.current.isDateInToday($0) } ?? false }
+        return t.tags.contains(doneDayPrefix + dayKey())
+    }
+    /// A repeat done today (not finished for good), shown crossed out until tomorrow.
+    static func repeatDoneToday(_ t: TaskItem) -> Bool { !t.isDone && t.tags.contains(doneDayPrefix + dayKey()) }
+
     static func isHidden(_ tag: String) -> Bool { tag.hasPrefix("~") }
     static func visibleTags(_ t: TaskItem) -> [String] { t.tags.filter { !isHidden($0) } }
 
