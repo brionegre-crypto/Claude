@@ -122,13 +122,21 @@ enum NoteHouses {
         return nil
     }
 
-    /// Builds the whole plan: folders moved in by name, loose pages filed by content.
-    static func plan(_ notes: [Note], houses: [HouseBlueprint]) -> [HouseMove] {
+    /// Builds the whole plan: folders moved in by name, loose pages filed by content. Reading every page's text
+    /// takes a while with a big second brain, so it goes a few pages at a time and lets the screen draw in between
+    /// (doing it in one go froze Notes for up to 4 seconds, Slow moments build 277).
+    static func plan(_ notes: [Note], houses: [HouseBlueprint]) async -> [HouseMove] {
         let byKey = Dictionary(uniqueKeysWithValues: houses.filter(\.on).map { ($0.key, $0) })
         func path(_ h: String, _ room: String) -> String? { byKey[h].map { NotePath.make($0.name, room) } }
         var out: [HouseMove] = []
         let ids = Set(notes.map(\.id))
+        var started = Date()
         for n in notes where !n.isTemplate && !n.isLocked && (n.parentId == nil || !ids.contains(n.parentId!)) {
+            if Date().timeIntervalSince(started) > 0.012 {          // under a frame's worth of work, then breathe
+                try? await Task.sleep(for: .milliseconds(1))
+                if Task.isCancelled { return [] }
+                started = Date()
+            }
             let title = n.title.isEmpty ? "Untitled" : n.title
             if let f = n.folder, !f.isEmpty {
                 guard let r = room(forFolder: f), let to = path(r.house, r.room), to != f else { continue }
@@ -325,6 +333,7 @@ struct HouseSetupView: View {
     @State private var step = 0
     @State private var moves: [HouseMove] = []
     @State private var featured = "church"
+    @State private var planning = false
 
     var body: some View {
         NavigationStack {
@@ -338,11 +347,20 @@ struct HouseSetupView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if step == 0 {
-                        Button("Preview") {
-                            moves = NoteHouses.plan(notes, houses: houses)
-                            withAnimation { step = 1 }
+                        if planning {
+                            ProgressView()
+                        } else {
+                            Button("Preview") {
+                                planning = true
+                                Task {
+                                    let planned = await NoteHouses.plan(notes, houses: houses)
+                                    moves = planned
+                                    planning = false
+                                    withAnimation { step = 1 }
+                                }
+                            }
+                            .disabled(!houses.contains(where: \.on))
                         }
-                        .disabled(!houses.contains(where: \.on))
                     } else {
                         Button("Move \(moves.filter(\.on).count)") {
                             let f = houses.first { $0.key == featured && $0.on }?.name

@@ -237,6 +237,7 @@ struct KeelApp: App {
             let mail = ModelConfiguration("Mail", schema: Schema(localTypes), url: mailURL, cloudKitDatabase: .none)
             let c = try ModelContainer(for: all, configurations: content, mail)
             UserDefaults.standard.set(true, forKey: splitKey)
+            StoreIndexes.ensureSoon([single.url, mailURL])     // lists straight from an index: no freezes, no temp files
             syncState = wantCloud ? "on" : syncWanted ? "iCloud sync isn't available in this build" : "off"
             return c
         } catch {
@@ -248,6 +249,7 @@ struct KeelApp: App {
                 let mail = ModelConfiguration("Mail", schema: Schema(localTypes), url: mailURL, cloudKitDatabase: .none)
                 if let c = try? ModelContainer(for: all, configurations: content, mail) {
                     UserDefaults.standard.set(true, forKey: splitKey)
+                    StoreIndexes.ensureSoon([single.url, mailURL])
                     return c
                 }
             }

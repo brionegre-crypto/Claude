@@ -28,6 +28,10 @@ final class LagWatch: @unchecked Sendable {
                 let ms = Int(Date().timeIntervalSince(sent) * 1000)
                 guard ms >= 120, UIApplication.shared.applicationState == .active else { return }
                 MainActor.assumeIsolated {
+                    // One freeze queues several checks; they all report the same freeze (4 s showed as 4, 3, 2, 1 s).
+                    // Keep only the first, which measured all of it.
+                    guard sent >= LagWatch.lastStallEnd else { return }
+                    LagWatch.lastStallEnd = sent.addingTimeInterval(Double(ms) / 1000)
                     LagWatch.record(Moment(at: sent, ms: ms, place: LagWatch.name(AppRouter.shared.tab), syncing: SyncEngine.shared.isSyncing, step: SyncEngine.step.isEmpty ? nil : SyncEngine.step))
                 }
             }
@@ -35,6 +39,8 @@ final class LagWatch: @unchecked Sendable {
         t.resume()
         timer = t
     }
+
+    @MainActor static var lastStallEnd = Date.distantPast
 
     @MainActor static func record(_ m: Moment) {
         var all = moments
