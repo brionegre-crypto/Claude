@@ -64,8 +64,8 @@ enum Unsubscribe {
 
     private static func archiveSender(_ e: EmailMessage, provider: MailProvider?, ctx: ModelContext) async {
         let sender = e.from.lowercased()
-        let all = (try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? []
-        for m in all where m.from.lowercased() == sender && !m.isArchived {
+        let all = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isArchived }))) ?? []
+        for m in all where m.from.lowercased() == sender {
             m.isArchived = true
             try? await provider?.archive(m.providerMessageId)
         }

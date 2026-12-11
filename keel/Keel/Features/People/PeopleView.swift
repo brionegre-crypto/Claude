@@ -10,7 +10,7 @@ enum KeepInTouch {
         let people = ((try? ctx.fetch(FetchDescriptor<Person>())) ?? []).filter { !$0.email.isEmpty }
         guard !people.isEmpty else { return }
         // Mail older than everyone's last contact can't change anything: skip reading it.
-        let since = people.contains { $0.lastContact == nil } ? Date.distantPast : (people.compactMap(\.lastContact).min() ?? .distantPast)
+        let since = people.contains(where: { $0.lastContact == nil }) ? Date.distantPast : (people.compactMap(\.lastContact).min() ?? .distantPast)
         let mail = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.receivedAt > since }))) ?? []
         for p in people {
             let addr = p.email.lowercased()

@@ -35,7 +35,7 @@ records every main-thread stall of 120 ms or more.
 | Mail sorting fetches only the emails it sorts this round. | `Services/Sync/SyncEngine.swift` |
 | The house preview works a frame at a time and shows a spinner. | `Features/Notes/NoteHouses.swift` |
 | The note links section loads pages once, and its outgoing links follow typing about a second behind. | `Features/Notes/NoteLinks.swift` |
-| After-sync jobs read only the mail they need. | `Services/Briefing.swift`, `Services/Mail/MailExtras.swift`, `Features/People/PeopleView.swift`, `Features/Inbox/ScreenerView.swift`, `Features/Autopilot/Autopilot.swift` |
+| After-sync jobs, and archiving everything from one sender, read only the mail they need. | `Services/Briefing.swift`, `Services/Mail/MailExtras.swift`, `Features/People/PeopleView.swift`, `Features/Inbox/ScreenerView.swift`, `Features/Autopilot/Autopilot.swift` |
 | Focus screens redraw every second only while a timer runs. | `Features/Focus/FocusView.swift`, `Features/Focus/FocusRoomView.swift` |
 | Slow moments logs each freeze once. | `App/LagWatch.swift` |
 
@@ -57,9 +57,12 @@ records every main-thread stall of 120 ms or more.
 
 ## Remaining work, by impact
 
-1. **One shared mail list.** About ten screens each query the newest 1,000 emails, and tabs stay alive once
-   visited, so every save reloads each of them. The indexes made each reload cheap, but sharing one list is
-   the real fix. It needs care: a deleted email must never stay on screen, or the app can crash.
+1. **One shared mail list: looked at and not done.** Of the roughly ten screens with their own mail list, only
+   4–5 stay loaded: Inbox (newest 1,000), and on Today the top 60, Needs you (8 days), Waiting on you
+   (8 days) and Avoided (60 days, up to 600). The rest live in sheets and pages that unload when closed. With
+   the new indexes each reload is a short index read. Sharing one list would save little and adds a real crash
+   risk (an email deleted elsewhere still on screen), so it isn't worth it unless Slow moments points at Inbox
+   or Today again.
 2. **About 25 upkeep jobs** (widgets, Spotlight, scans, briefing, autopilot) still run on the main thread. They
    mostly run when you leave Keel, but they should move to background workers one at a time.
 3. **Other places that read the whole mailbox or every note** (search, Brain views, Siri, Assistant). They run
