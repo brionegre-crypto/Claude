@@ -1407,6 +1407,7 @@ struct NoteEditor: View {
         .accessibilityLabel("Insert")
         Menu {
             Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: note.blocks.last?.id) }
+            Button("ChatGPT & Writing Tools", systemImage: "apple.intelligence") { openWritingTools() }
             Menu("Page actions", systemImage: "doc.text.magnifyingglass") {
                 ForEach(AIAction.page) { a in
                     Button(a.title, systemImage: a.icon) { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: a) }
@@ -1560,6 +1561,23 @@ struct NoteEditor: View {
         barsMovedAt = Date()
         withAnimation(.easeInOut(duration: 0.25)) { barsHidden = want }
         AppRouter.shared.chromeHidden = want
+    }
+
+    /// Apple's Writing Tools on the line you're in (or the last line with text): Rewrite, Proofread, and Compose,
+    /// which uses your ChatGPT account when you've signed in under Apple Intelligence (Settings → AI in Keel).
+    private func openWritingTools() {
+        if editing == nil {
+            let target = note.blocks.last { $0.kind != .code && !$0.text.isEmpty } ?? note.blocks.last
+            guard let id = target?.id else { return }
+            beginEdit(id)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))       // let the line's text box take focus first
+            let shown = UIApplication.shared.sendAction(Selector(("showWritingTools:")), to: nil, from: nil, for: nil)
+            if !shown {
+                UndoCenter.shared.notify(AIRouter.shared.onDeviceAvailable ? "Select some text, then choose Writing Tools" : "Writing Tools need Apple Intelligence (Settings → AI)")
+            }
+        }
     }
 
     /// The selected words (or the whole line) go to AI to rewrite.

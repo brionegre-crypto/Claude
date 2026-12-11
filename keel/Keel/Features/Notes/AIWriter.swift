@@ -686,7 +686,7 @@ struct AIWriterSettings: View {
     var body: some View {
         let all = AIWriter.available
         Section {
-            Picker("Default writing model", selection: Binding(get: { AIWriter.defaultModel?.id ?? "" }, set: { defaultId = $0 })) {
+            Picker("Writes with", selection: Binding(get: { AIWriter.defaultModel?.id ?? "" }, set: { defaultId = $0 })) {
                 ForEach(all) { Text($0.label).tag($0.id) }
                 if all.isEmpty { Text("None available").tag("") }
             }
@@ -695,8 +695,8 @@ struct AIWriterSettings: View {
                 Text("Paste as copied").tag("copied")
                 Text("Preview first, with AI formatting").tag("preview")
             }
-        } header: { Text("AI Writing in Notes") } footer: {
-            Text("Ask AI in any page with / then “Ask AI”, or space on an empty line. Select text to edit it with AI, add a live AI block, or use ✨ for page actions. You can switch models on each request. Claude, ChatGPT and Gemini use your own key and bill you per use.")
+        } header: { Text("Writing in Notes") } footer: {
+            Text("Keel picks the strongest model you've connected unless you choose one here; you can also switch on each request. Ask AI with ✨, space on an empty line, or by selecting text. Every AI change can Replace or Insert.")
         }
     }
 }

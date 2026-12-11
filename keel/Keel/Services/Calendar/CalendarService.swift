@@ -372,6 +372,19 @@ final class CalendarService {
         if removed { try? store.commit() }
     }
 
+    /// Deletes a whole list from Apple Reminders (with whatever is left in it). Not the default list, and only lists
+    /// Reminders lets you change. True if it was removed.
+    @discardableResult
+    func removeReminderList(named name: String) -> Bool {
+        guard let cal = reminderLists.first(where: { $0.title == name }), cal.allowsContentModifications,
+              cal.calendarIdentifier != store.defaultCalendarForNewReminders()?.calendarIdentifier else { return false }
+        do {
+            try store.removeCalendar(cal, commit: true)
+            reminderListCache = nil
+            return true
+        } catch { return false }
+    }
+
     func removeReminder(for t: TaskItem) {
         guard let id = t.ekReminderId, let r = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
         try? store.remove(r, commit: true)

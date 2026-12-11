@@ -233,6 +233,20 @@ enum TaskActions {
         try? ctx.save()
     }
 
+    /// Removes a whole list. With keepTasks its tasks move to the Inbox; otherwise they're deleted permanently (no
+    /// Recently deleted, no undo). Its list in Apple Reminders goes too, unless it's your default list.
+    static func deleteList(_ name: String, keepTasks: Bool, ctx: ModelContext) {
+        let all = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.listName == name }))) ?? []
+        if keepTasks {
+            // A fresh reminder in the default list for each, so removing the old Reminders list can't take them with it.
+            for t in all { t.listName = "Inbox"; t.ekReminderId = nil; t.updatedAt = Date(); try? CalendarService.shared.push(t) }
+            try? ctx.save()
+        } else {
+            deleteForever(all, ctx: ctx)
+        }
+        CalendarService.shared.removeReminderList(named: name)
+    }
+
     static func reschedule(_ t: TaskItem, to day: Date) {
         let cal = Calendar.current
         if let due = t.dueDate, t.hasDueTime {

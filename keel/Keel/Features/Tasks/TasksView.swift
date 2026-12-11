@@ -64,6 +64,7 @@ struct TasksView: View {
     @State private var selectedTasks = Set<UUID>()
     @State private var confirmForever = false
     @State private var confirmClearDone = false
+    @State private var deletingList: String?
     @State private var doneCount = 0
     @State private var newSmart = false
     @AppStorage("tasks.filter") private var filterKey = "today"
@@ -391,6 +392,9 @@ struct TasksView: View {
                                     withAnimation { toast = "Saved as a template" }
                                     Task { try? await Task.sleep(for: .seconds(2)); withAnimation { toast = nil } }
                                 }
+                                if name != "Inbox" {
+                                    Button("Delete “\(name)”…", systemImage: "trash", role: .destructive) { deletingList = name }
+                                }
                             }
                             NavigationLink { LazyView(TemplatesView()) } label: { Label("Templates", systemImage: "doc.on.doc") }
                             NavigationLink { LazyView(TeamBoardsView()) } label: { Label("Team boards", systemImage: "person.3") }
@@ -434,6 +438,30 @@ struct TasksView: View {
                     }
                 }
             } message: { Text(doneCount == 0 ? "There's nothing to clear." : "Stats and streaks that count finished tasks will no longer include them. This can't be undone.") }
+            .confirmationDialog(deletingList.map { name in
+                let n = tasks.filter { $0.listName == name }.count
+                return "Delete the list “\(name)”\(n > 0 ? " and its \(n) task\(n == 1 ? "" : "s")" : "")?"
+            } ?? "", isPresented: Binding(get: { deletingList != nil }, set: { if !$0 { deletingList = nil } }), titleVisibility: .visible) {
+                if let name = deletingList {
+                    let n = tasks.filter { $0.listName == name }.count
+                    Button(n > 0 ? "Delete list and \(n) task\(n == 1 ? "" : "s") permanently" : "Delete list", role: .destructive) {
+                        withAnimation(.easeOut(duration: 0.25)) { TaskActions.deleteList(name, keepTasks: false, ctx: ctx) }
+                        if filter == .list(name) { filterKey = "today" }
+                        Haptics.success()
+                        UndoCenter.shared.notify("Deleted “\(name)”\(n > 0 ? " and \(n) task\(n == 1 ? "" : "s")" : "")")
+                        deletingList = nil
+                    }
+                    if n > 0 {
+                        Button("Delete list, move tasks to Inbox") {
+                            withAnimation(.easeOut(duration: 0.25)) { TaskActions.deleteList(name, keepTasks: true, ctx: ctx) }
+                            if filter == .list(name) { filterKey = "today" }
+                            Haptics.success()
+                            UndoCenter.shared.notify("Deleted “\(name)”. Its tasks are in the Inbox.")
+                            deletingList = nil
+                        }
+                    }
+                }
+            } message: { Text("Deleted tasks don't go to Recently deleted and can't be undone. The list is also removed from Apple Reminders.") }
             .sheet(isPresented: $planning) { DayPlannerView() }
             .sheet(item: Binding(get: { sharingList.map { ListName(name: $0) } }, set: { sharingList = $0?.name })) { ShareListSheet(listName: $0.name) }
             .sheet(isPresented: $newSmart) { SmartListEditor(list: nil, allLists: lists, allTags: tags) }
@@ -453,7 +481,12 @@ struct TasksView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DS.Space.s) {
                 ForEach([TaskFilter.today, .next7, .upcoming, .inbox, .all, .matrix, .someday, .completed], id: \.self) { chip($0) }
-                ForEach(lists, id: \.self) { chip(.list($0)) }
+                ForEach(lists, id: \.self) { l in
+                    chip(.list(l))
+                        .contextMenu {
+                            if l != "Inbox" { Button("Delete “\(l)”…", systemImage: "trash", role: .destructive) { deletingList = l } }
+                        }
+                }
                 ForEach(tags, id: \.self) { chip(.tag($0)) }
                 ForEach(smartLists) { s in
                     Button { withAnimation(DS.spring) { filterKey = key(.smart(s.id)) }; Haptics.tap() } label: {

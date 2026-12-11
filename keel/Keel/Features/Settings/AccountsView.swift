@@ -756,13 +756,55 @@ struct PrivacySettings: View {
 
     var body: some View {
         List {
+            // 1. What's connected, at a glance. Tap any row to set it up or change it.
             Section {
-                Toggle("Require \(AppLock.biometryName)", isOn: Binding(get: { appLock }, set: { on in
-                    Task { if await AppLock.authenticate(on ? "Turn on the Keel lock" : "Turn off the Keel lock") { appLock = on } }
-                }))
-            } header: { Text("App Lock") } footer: {
-                Text("Keel locks when you leave it and hides its contents in the app switcher. Lock single notes from a note's ⋯ menu.")
+                HStack {
+                    Label("Apple Intelligence", systemImage: "apple.intelligence")
+                    Spacer()
+                    if AIRouter.shared.onDeviceAvailable {
+                        status("On", ok: true)
+                    } else {
+                        Button("Turn On…") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+                            .font(.callout)
+                    }
+                }
+                NavigationLink { LazyView(ChatGPTAccountView()) } label: {
+                    HStack {
+                        Label("ChatGPT account", systemImage: "person.crop.circle")
+                        Spacer()
+                        if ChatGPTAccountView.confirmed { status("Set up", ok: true) } else { Text("Set up").foregroundStyle(DS.Palette.inkSoft) }
+                    }
+                }
+                ForEach([AIProvider.claude, .openai, .gemini, .openrouter]) { p in
+                    NavigationLink { LazyView(AIKeySettings(provider: p)) } label: {
+                        HStack {
+                            Label(p.name, systemImage: WriterModel(provider: p, model: "").icon)
+                            Spacer()
+                            if let label = connected(p) { status(label, ok: true) } else { Text("Add").foregroundStyle(DS.Palette.inkSoft) }
+                        }
+                    }
+                }
+            } header: { Text("Your AI") } footer: {
+                Text("Apple Intelligence is free and runs on this device. Adding Claude, ChatGPT, Gemini or OpenRouter gives stronger writing and planning; they bill you per use. Your ChatGPT app account works through Apple's Writing Tools, with no key.")
             }
+
+            // 2. Writing in Notes: which model writes, and how pasting works.
+            AIWriterSettings()
+
+            // 3. Planning, drafts and summaries elsewhere in Keel.
+            Section {
+                Picker("Use", selection: $providerRaw) {
+                    ForEach(AIProvider.allCases) { p in
+                        Text(p.name + (p == .apple || connected(p) != nil ? "" : " (not added)")).tag(p.rawValue)
+                    }
+                }
+            } header: { Text("Planning, Drafts & Summaries") } footer: {
+                Text(providerRaw == "apple"
+                     ? "Day plans, email drafts and summaries run on this device. Pick a connected model above for stronger results."
+                     : "Day plans, email drafts and summaries use this model. Requests go straight from this device to the provider. Ask Keel and email sorting stay on Apple Intelligence.")
+            }
+
+            // 4. What Keel learns and does for you.
             Section {
                 NavigationLink { LazyView(MemoryView()) } label: { LabeledContent("What Keel Knows", value: "\(KeelMemory.shared.facts.count)") }
                 Toggle("Look Up Context on the Web", isOn: Binding(get: { UserDefaults.standard.object(forKey: WebContext.onKey) as? Bool ?? true },
@@ -770,47 +812,40 @@ struct PrivacySettings: View {
                 Toggle("Autopilot", isOn: Binding(get: { UserDefaults.standard.object(forKey: "autopilot.on") as? Bool ?? true },
                                                   set: { UserDefaults.standard.set($0, forKey: "autopilot.on") }))
             } header: { Text("Personal AI") } footer: {
-                Text("Autopilot prepares replies, rebalances overbooked days, finds focus time and more, and waits for your tap before doing anything. Web context lets meeting notes read company websites, invite links and Wikipedia (and run a web search with your own AI key); people's names are never sent, and it's off in Private mode.")
+                Text("Autopilot prepares replies, rebalances overbooked days, finds focus time and more, and waits for your tap before doing anything. Web context lets meeting notes read company websites, invite links and Wikipedia; people's names are never sent, and it's off in Private mode.")
             }
-            Section {
-                Picker("AI Model", selection: $providerRaw) {
-                    ForEach(AIProvider.allCases) { Text($0.name).tag($0.rawValue) }
-                }
-                if let p = AIProvider(rawValue: providerRaw), p != .apple {
-                    NavigationLink { LazyView(AIKeySettings(provider: p)) } label: {
-                        LabeledContent(p.canSignIn ? "Accounts & Sign In" : "\(p.name) Accounts",
-                                       value: AIAccounts.shared.active(for: p)?.label ?? (DirectAI.key(for: p) == nil ? "Not added" : "Added"))
-                    }
-                }
-            } header: { Text("AI Model") } footer: {
-                Text(providerRaw == "apple"
-                     ? "Free and private. Runs on this iPhone. To use Claude, ChatGPT or Gemini, pick OpenRouter to sign in with an account, or pick a provider and add a key. You can keep several accounts."
-                     : "Used for planning, drafts and summaries when Apple Intelligence isn't enough. Requests go from this iPhone straight to the provider, and they bill you per use. Ask Keel and email sorting stay on Apple Intelligence.")
-            }
-            AIWriterSettings()
-            ChatGPTAccountSection()
-            Section {
-                LabeledContent("Apple Intelligence", value: AIRouter.shared.onDeviceAvailable ? "On" : "Off")
-                if !AIRouter.shared.onDeviceAvailable {
-                    Button("Turn On in Settings…") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                }
-            } header: { Text("On-Device AI") } footer: {
-                Text("Sorting, summaries, drafts, planning and Ask Keel run on this iPhone with Apple Intelligence. Turn it on in Settings → Apple Intelligence & Siri (iPhone 15 Pro or newer).")
-            }
+
+            // 5. Privacy.
             Section {
                 Toggle("Private Mode", isOn: $privateMode)
-            } footer: { Text("Keeps everything on this iPhone, even if you connect an optional AI server.") }
+                Toggle("Require \(AppLock.biometryName)", isOn: Binding(get: { appLock }, set: { on in
+                    Task { if await AppLock.authenticate(on ? "Turn on the Keel lock" : "Turn off the Keel lock") { appLock = on } }
+                }))
+            } header: { Text("Privacy") } footer: {
+                Text("Private Mode keeps all AI on this device, even with keys added. The lock hides Keel when you leave it; lock single notes from a note's ⋯ menu.")
+            }
+
+            // 6. Advanced.
             Section {
                 LabeledContent("Status", value: KeelServer.isConfigured ? "Connected" : "Not connected")
                 Button(KeelServer.isConfigured ? "Change Server…" : "Connect Server…") { showServer = true }
-            } header: { Text("Optional AI Server") } footer: {
-                Text("Not needed. Advanced users can connect their own server for stronger day planning.")
+            } header: { Text("Advanced: Own AI Server") } footer: {
+                Text("Not needed. For people who run their own Keel server.")
             }
         }
         .navigationTitle("AI & Privacy")
         .sheet(isPresented: $showServer) { KeelServerSetupView() }
+    }
+
+    /// A provider that's ready to use (a key or a signed-in account), with what to show, or nil.
+    private func connected(_ p: AIProvider) -> String? {
+        if let a = AIAccounts.shared.active(for: p) { return a.label.isEmpty ? "Connected" : a.label }
+        return DirectAI.key(for: p) == nil ? nil : "Connected"
+    }
+
+    private func status(_ text: String, ok: Bool) -> some View {
+        Label(text, systemImage: ok ? "checkmark.circle.fill" : "circle").labelStyle(.titleAndIcon)
+            .font(.callout).foregroundStyle(ok ? DS.Palette.calm : DS.Palette.inkSoft).lineLimit(1)
     }
 }
 
@@ -1537,37 +1572,46 @@ struct FullScreenAlarmRow: View {
 
 
 /// Your own ChatGPT account (Plus, Pro or free), through Apple Intelligence. Apple keeps that sign-in in the
-/// system's settings, not in apps, so this explains the steps and opens the right place. Once signed in, Writing
-/// Tools in any Keel page (select text → Writing Tools → Compose, Rewrite, Proofread) can use ChatGPT under your
-/// account's limits, with no API key and no per-use bill from Keel.
-struct ChatGPTAccountSection: View {
+/// system's settings and doesn't tell apps whether you're signed in, so Keel can't check it for you. This page opens
+/// the right place, has a box to try it right away, and remembers once you've confirmed it works.
+struct ChatGPTAccountView: View {
+    static let confirmedKey = "ai.chatgpt.confirmed"
+    static var confirmed: Bool { UserDefaults.standard.bool(forKey: confirmedKey) }
+    @AppStorage(ChatGPTAccountView.confirmedKey) private var works = false
+    @State private var sample = "Write a short, warm thank-you note to a friend who helped me move this weekend."
+
     var body: some View {
-        Section {
-            LabeledContent("Apple Intelligence", value: AIRouter.shared.onDeviceAvailable ? "On" : "Needed")
-            Button("Sign in to ChatGPT…", systemImage: "person.crop.circle.badge.plus") { open() }
-            VStack(alignment: .leading, spacing: 4) {
-                step(1, "Tap Sign in to ChatGPT. Settings opens.")
+        List {
+            Section {
+                LabeledContent("Apple Intelligence", value: AIRouter.shared.onDeviceAvailable ? "On" : "Needed")
+                Button("Open Apple Intelligence Settings…", systemImage: "gear") { Self.openSettings() }
+            } header: { Text("1. Sign in") } footer: {
                 #if targetEnvironment(macCatalyst)
-                step(2, "In Apple Intelligence & Siri, choose ChatGPT.")
+                Text("In Apple Intelligence & Siri, choose ChatGPT, turn it on and sign in with your ChatGPT account.")
                 #else
-                step(2, "Go back to the main Settings list, then Apple Intelligence & Siri → ChatGPT.")
+                Text("Settings opens on Keel's page. Go back to the main list, then Apple Intelligence & Siri → ChatGPT. Turn it on and sign in with your ChatGPT account.")
                 #endif
-                step(3, "Turn it on and sign in with your ChatGPT account.")
-                step(4, "In any Keel page, select text → Writing Tools. Compose uses ChatGPT.")
             }
-            .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
-        } header: { Text("ChatGPT Account") } footer: {
-            Text("Uses your own ChatGPT account through Apple Intelligence, so there's no API key and Keel doesn't bill you. Apple keeps this sign-in in system settings, which is why it opens there. Needs Apple Intelligence (iPhone 15 Pro or newer, iPad and Mac with M1 or newer). Keel's own AI writer (✨) uses the models above.")
+            Section {
+                TextField("Type anything", text: $sample, axis: .vertical)
+                    .lineLimit(2...6)
+                    .writingToolsBehavior(.complete)
+                Toggle("It works: I see ChatGPT", isOn: $works)
+            } header: { Text("2. Try it") } footer: {
+                Text("Select the text above, then choose Writing Tools → Compose (or right-click on Mac). If ChatGPT writes, you're set. Apple doesn't let apps see your ChatGPT sign-in, so tell Keel here and it'll show as set up.")
+            }
+            Section {
+                Text("In any page: select text → Writing Tools, or ✨ → ChatGPT & Writing Tools. Rewrite and Proofread run on this device; Compose can use ChatGPT.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            } header: { Text("3. Use it in Notes") } footer: {
+                Text("Uses your own ChatGPT account under its limits: no API key, no bill from Keel. Needs Apple Intelligence (iPhone 15 Pro or newer, iPad and Mac with M1 or newer). For ChatGPT inside Keel's own AI writer (✨ Ask AI), add an OpenAI key under Your AI.")
+            }
         }
+        .navigationTitle("ChatGPT Account")
     }
 
-    private func step(_ n: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) { Text("\(n).").monospacedDigit(); Text(text) }
-    }
-
-    private func open() {
+    static func openSettings() {
         #if targetEnvironment(macCatalyst)
-        // System Settings → Apple Intelligence & Siri.
         if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
             UIApplication.shared.open(url) { ok in
                 if !ok, let s = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(s) }

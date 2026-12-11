@@ -30,6 +30,7 @@ struct MacDeskShell: View {
     @State private var logText = ""
     @State private var logNote: String?
     @State private var goalOpen: Goal?
+    @State private var deletingList: String?
     @FocusState private var logFocused: Bool
 
     /// Your tab bar's sections, plus Body if it isn't already one of them.
@@ -112,8 +113,25 @@ struct MacDeskShell: View {
                             taskFilter = "list:" + name
                             router.tab = .tasks
                         }
+                        .contextMenu {
+                            if name != "Inbox" { Button("Delete “\(name)”…", systemImage: "trash", role: .destructive) { deletingList = name } }
+                        }
                     }
                 }
+                .confirmationDialog("Delete the list “\(deletingList ?? "")”?", isPresented: Binding(get: { deletingList != nil }, set: { if !$0 { deletingList = nil } }), titleVisibility: .visible) {
+                    if let name = deletingList {
+                        Button("Delete list and its tasks permanently", role: .destructive) {
+                            TaskActions.deleteList(name, keepTasks: false, ctx: ctx)
+                            if taskFilter == "list:" + name { taskFilter = "today" }
+                            UndoCenter.shared.notify("Deleted “\(name)”"); deletingList = nil
+                        }
+                        Button("Delete list, move tasks to Inbox") {
+                            TaskActions.deleteList(name, keepTasks: true, ctx: ctx)
+                            if taskFilter == "list:" + name { taskFilter = "today" }
+                            UndoCenter.shared.notify("Deleted “\(name)”. Its tasks are in the Inbox."); deletingList = nil
+                        }
+                    }
+                } message: { Text("Deleted tasks don't go to Recently deleted and can't be undone. The list is also removed from Apple Reminders.") }
             }
             if !month.isEmpty {
                 Section("Goals · \(GoalHorizon.month.label())") {
