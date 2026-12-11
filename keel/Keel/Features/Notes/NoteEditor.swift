@@ -19,6 +19,11 @@ struct NoteEditor: View {
     /// This page's sub-pages, live.
     @Query private var childPages: [Note]
     @Query(sort: \Person.name) private var people: [Person]
+    /// Open beside the library (Mac, wide iPad): the page's buttons go in its own bar.
+    @Environment(\.pageInInspector) private var inInspector
+    @State private var pastePreview: PastePreview?
+    @State private var lastPaste: (count: Int, at: Date)?
+    @AppStorage(SmartPaste.modeKey) private var pasteMode = "copied"
 
     init(note: Note, focusBlock: UUID? = nil) {
         self.note = note
@@ -282,8 +287,22 @@ struct NoteEditor: View {
             }
         } message: { Text("It stays in Recently deleted for 30 days, so you can bring it back.") }
         .sheet(item: $personSheet) { p in NavigationStack { PersonPageView(person: p) } }
+        .sheet(item: $pastePreview) { p in
+            PastePreviewSheet(preview: p) { blocks in insertPasted(blocks, at: p.blockId, keeping: p.keeping) }
+        }
         .sheet(item: $aiWrite) { r in
             AIWriteSheet(request: r, pageTitle: note.title, pageText: note.plainText) { text, replace in applyAI(r, text: text, replace: replace) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if inInspector && !zen {
+                HStack(spacing: 18) {
+                    Spacer()
+                    pageActions
+                }
+                .font(.system(size: 17))
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
+            }
         }
         .toolbar(zen || barsHidden ? .hidden : .automatic, for: .navigationBar)
         .toolbar(zen || barsHidden ? .hidden : .automatic, for: .tabBar)
@@ -957,10 +976,21 @@ struct NoteEditor: View {
             let suffixLen = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
             let start = new.index(new.startIndex, offsetBy: prefix.count)
             let end = new.index(new.endIndex, offsetBy: -min(suffixLen, new.count - prefix.count))
-            let inserted = start <= end ? String(new[start..<end]) : ""
-            if inserted.contains("\n") {
-                pasteBlocks(SmartPaste.blocks(from: inserted), into: b, keeping: prefix + String(old.suffix(suffixLen)))
-                return
+            let inserted = SmartPaste.normalizeBreaks(start <= end ? String(new[start..<end]) : "")
+            if inserted.contains("\n") || inserted.count >= 80 {
+                // Take the clipboard itself when that's where this came from: all of it, with its headings and lists.
+                let keeping = prefix + String(old.suffix(suffixLen))
+                let change = UIPasteboard.general.changeCount
+                if let last = lastPaste, last.count == change, Date().timeIntervalSince(last.at) < 2 {
+                    b.wrappedValue.text = keeping; return             // the rest of a paste already put in whole
+                }
+                if let clip = SmartPaste.matchingClipboard(inserted), clip.blocks.count > 1 || inserted.contains("\n") {
+                    lastPaste = (change, Date())
+                    receivePaste(clip.blocks, raw: clip.raw, at: id, keeping: keeping); return
+                }
+                if inserted.contains("\n") {
+                    receivePaste(SmartPaste.blocks(from: inserted), raw: inserted, at: id, keeping: keeping); return
+                }
             }
         }
         // Return → next block (lists continue; an empty list item ends the list).
@@ -1019,42 +1049,59 @@ struct NoteEditor: View {
         } else if mentionFor == id { mentionFor = nil }
     }
 
-    /// Puts pasted blocks in place of (or after) the block you were typing in.
-    private func pasteBlocks(_ pasted: [NoteBlock], into b: Binding<NoteBlock>, keeping: String) {
-        guard !pasted.isEmpty, let i = note.blocks.firstIndex(where: { $0.id == b.wrappedValue.id }) else { return }
-        let kept = keeping.trimmingCharacters(in: .whitespaces)
-        var list = pasted
-        if kept.isEmpty {
-            list[0].id = note.blocks[i].id
-            note.blocks[i] = list[0]
-            note.blocks.insert(contentsOf: list.dropFirst(), at: i + 1)
-        } else {
-            note.blocks[i].text = kept
-            note.blocks.insert(contentsOf: list, at: i + 1)
+    /// A paste: straight in, the way it was copied, or (if you chose so) a preview first with an AI-formatted option.
+    private func receivePaste(_ pasted: [NoteBlock], raw: String, at id: UUID?, keeping: String) {
+        guard !pasted.isEmpty else { return }
+        if SmartPaste.previewFirst {
+            if let id, let i = note.blocks.firstIndex(where: { $0.id == id }) { note.blocks[i].text = keeping }   // nothing lands until you pick
+            editing = nil; focused = nil
+            pastePreview = PastePreview(blockId: id, keeping: keeping, blocks: pasted, raw: raw, startWithAI: false)
+            return
         }
-        editing = nil; focused = nil
-        UndoCenter.shared.notify("Pasted \(pasted.count) block\(pasted.count == 1 ? "" : "s")")
-        Haptics.tap()
+        insertPasted(pasted, at: id, keeping: keeping)
     }
 
-    private func pasteFromClipboard() {
-        buffer.flush?()
-        let pasted = SmartPaste.fromPasteboard()
-        guard !pasted.isEmpty else { UndoCenter.shared.notify("Nothing to paste"); return }
-        if let id = focused ?? editing, let i = note.blocks.firstIndex(where: { $0.id == id }) {
-            if note.blocks[i].text.isEmpty && note.blocks[i].kind == .text {
-                var list = pasted; list[0].id = note.blocks[i].id
-                note.blocks[i] = list[0]; note.blocks.insert(contentsOf: list.dropFirst(), at: i + 1)
+    /// Puts pasted blocks in place of (or after) the block you were in, or at the end. On a page with no title yet,
+    /// a short first line becomes the title (as it would have been in the original).
+    private func insertPasted(_ pasted: [NoteBlock], at id: UUID?, keeping: String) {
+        guard !pasted.isEmpty else { return }
+        var list = pasted
+        let kept = keeping.trimmingCharacters(in: .whitespaces)
+        let i = id.flatMap { id in note.blocks.firstIndex(where: { $0.id == id }) }
+        let atTop = kept.isEmpty && note.blocks[..<(i ?? note.blocks.count)].allSatisfy { $0.kind == .text && $0.text.isEmpty }
+        if note.title.trimmingCharacters(in: .whitespaces).isEmpty, atTop, let t = SmartPaste.takeTitle(from: &list) { note.title = t }
+        if let i {
+            if kept.isEmpty && note.blocks[i].kind == .text {
+                list[0].id = note.blocks[i].id
+                note.blocks[i] = list[0]
+                note.blocks.insert(contentsOf: list.dropFirst(), at: i + 1)
             } else {
-                note.blocks.insert(contentsOf: pasted, at: i + 1)
+                note.blocks[i].text = kept
+                note.blocks.insert(contentsOf: list, at: i + 1)
             }
         } else {
             if let last = note.blocks.last, last.kind == .text, last.text.isEmpty { note.blocks.removeLast() }
-            note.blocks += pasted
+            note.blocks += list
         }
+        note.updatedAt = Date()
         editing = nil; focused = nil
-        UndoCenter.shared.notify("Pasted \(pasted.count) block\(pasted.count == 1 ? "" : "s")")
+        UndoCenter.shared.notify("Pasted \(list.count) block\(list.count == 1 ? "" : "s")")
         Haptics.tap()
+    }
+
+    /// Paste from the menu: the whole clipboard with its formatting (or, with AI, shown first to pick a format).
+    private func pasteFromClipboard(withAI: Bool = false) {
+        buffer.flush?()
+        let pasted = SmartPaste.fromPasteboard()
+        guard !pasted.isEmpty else { UndoCenter.shared.notify("Nothing to paste"); return }
+        let id = focused ?? editing
+        let keeping = id.flatMap { id in note.blocks.first(where: { $0.id == id })?.text } ?? ""
+        if withAI || SmartPaste.previewFirst {
+            editing = nil; focused = nil
+            pastePreview = PastePreview(blockId: id, keeping: keeping, blocks: pasted, raw: UIPasteboard.general.string ?? "", startWithAI: withAI)
+        } else {
+            insertPasted(pasted, at: id, keeping: keeping)
+        }
     }
 
     private func insertBlock(after id: UUID, kind: BlockKind, text: String, indent: Int? = nil) {
@@ -1323,114 +1370,127 @@ struct NoteEditor: View {
         return ids
     }
 
+    /// The page's own buttons (dictate, favorite, insert, AI, ⋯ page settings). In the window toolbar normally;
+    /// on Mac and wide iPad, where the page opens beside the library, the window toolbar belongs to the library,
+    /// so the same buttons sit in a bar at the top of the page instead.
+    @ViewBuilder private var pageActions: some View {
+        if !note.isLocked { KeelMicButton(text: .constant(""), context: .note, size: 13, customTarget: voiceTarget) }
+        Button { note.isPinned.toggle(); Haptics.tap() } label: { Image(systemName: note.isPinned ? "star.fill" : "star") }
+            .accessibilityLabel(note.isPinned ? "Remove from favorites" : "Add to favorites")
+        Menu {
+            Button("Photo", systemImage: "photo") { imageTarget = nil; showPhotoPicker = true }
+            Button("Sketch", systemImage: "pencil.tip") { showSketch = true }
+            #if !targetEnvironment(macCatalyst)
+            if VNDocumentCameraViewController.isSupported {
+                Button("Scan document", systemImage: "doc.viewfinder") { showScanner = true }
+            }
+            #endif
+            Button("AI meeting notes", systemImage: "waveform.badge.mic") { recording = true }
+            Button("PDF to read and highlight", systemImage: "doc.richtext") { importingPDF = true }
+            Button("Paste with formatting", systemImage: "doc.on.clipboard") { pasteFromClipboard() }
+            Button("Paste with AI formatting…", systemImage: "wand.and.sparkles") { pasteFromClipboard(withAI: true) }
+            Divider()
+            Button("Sub-page", systemImage: "doc.badge.plus") {
+                let nb = NoteBlock(kind: .text, text: "")
+                note.blocks.append(nb)
+                if let last = $note.blocks.last { apply(SlashCommand.all.first { $0.kind == .page }!, to: last) }
+            }
+            Button("Database", systemImage: "tablecells.badge.ellipsis") {
+                let db = NotesDatabase.create(title: "Untitled database", parent: note, ctx: ctx)
+                note.blocks.append(NoteBlock(kind: .page, text: "", refId: db.id.uuidString))
+                openPage = db
+            }
+        } label: { Image(systemName: "plus.circle") }
+        .accessibilityLabel("Insert")
+        Menu {
+            Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: note.blocks.last?.id) }
+            Menu("Page actions", systemImage: "doc.text.magnifyingglass") {
+                ForEach(AIAction.page) { a in
+                    Button(a.title, systemImage: a.icon) { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: a) }
+                }
+            }
+            Button("Add a live AI block", systemImage: "sparkles.rectangle.stack") {
+                var nb = NoteBlock(kind: .code, text: "")
+                nb.lang = SpecialBlock.aiblock
+                note.blocks.append(nb)
+                scrollTarget = nb.id
+            }
+            Divider()
+            Button("Continue writing", systemImage: "text.append") { Task { await continueWriting() } }
+            Button("Summarize", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { await summarize() } }
+            Button("Ask this page", systemImage: "questionmark.bubble") { answer = nil; question = ""; asking = true }
+            Button("Turn to-dos into tasks", systemImage: "checklist") { extractTasks() }
+            ForEach(Extensions.commands) { c in
+                Button(c.name, systemImage: c.icon) { Task { aiWorking = true; await Extensions.run(c, on: note); aiWorking = false } }
+            }
+            Button("Make flashcards", systemImage: "rectangle.on.rectangle.angled") {
+                Task { aiWorking = true; let n = await Flashcards.generate(for: note); aiWorking = false; UndoCenter.shared.notify(n == 0 ? "Couldn't make cards from this page" : "Added \(n) flashcards") }
+            }
+        } label: { Image(systemName: "sparkles") }.accessibilityLabel("AI tools")
+        .disabled(note.isLocked)
+        Menu {
+            SendToSpaceMenu { SpaceChatAPI.item(for: note) }
+            Button("Outline", systemImage: "list.bullet.indent") { showOutline = true }
+            Button("Local graph", systemImage: "point.3.filled.connected.trianglepath.dotted") { showLocalGraph = true }
+            Button("Focus mode", systemImage: "arrow.up.left.and.arrow.down.right") { withAnimation(DS.spring) { zen = true } }
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Toggle(isOn: Binding(get: { autoHideBars }, set: { autoHideBars = $0; if !$0 { setBars(hidden: false) } })) {
+                    Label("Hide bars while reading", systemImage: "rectangle.expand.vertical")
+                }
+            }
+            Picker("Page width", selection: $pageWidth) {
+                Text("Comfortable").tag("comfortable"); Text("Wide").tag("wide"); Text("Full width").tag("full")
+            }
+            if multiWindow {
+                Button("Open side by side", systemImage: "rectangle.split.2x1") { openWindow(id: "note", value: note.id) }
+            }
+            if note.isTemplate { TemplateScheduleMenu(template: note) }
+            Button("Select blocks", systemImage: "checklist.unchecked") { startSelecting(nil) }
+            Button("Select all blocks", systemImage: "checklist.checked") { startSelecting(nil); blockSelection = Set(note.blocks.map(\.id)) }
+            Button("Select all text", systemImage: "selection.pin.in.out") { buffer.flush?(); showAllText = true }
+            Button("Find & replace", systemImage: "magnifyingglass") { showFindReplace = true }
+            Button("Comments", systemImage: "text.bubble") { commentTarget = CommentTarget(blockId: nil) }
+            Button(reordering ? "Done reordering" : "Reorder blocks", systemImage: "arrow.up.arrow.down") { withAnimation { reordering.toggle() } }
+            Button("Move to…", systemImage: "folder") { movingPage = true }
+            Button(note.isLocked ? "Remove lock" : "Lock page", systemImage: note.isLocked ? "lock.open" : "lock") { toggleLock() }
+            Button("Version history", systemImage: "clock.arrow.circlepath") { showHistory = true }
+            Button(NotePublisher.url(note) == nil ? "Publish to web" : "Update web page", systemImage: "globe") {
+                Task {
+                    do { publishedURL = try await NotePublisher.publish(note) } catch { publishError = error.localizedDescription }
+                }
+            }
+            if NotePublisher.url(note) != nil {
+                Button("Unpublish", systemImage: "eye.slash") { Task { try? await NotePublisher.unpublish(note) } }
+            }
+            pageStyleMenu
+            Picker(selection: $pasteMode) {
+                Text("Paste as copied").tag("copied")
+                Text("Preview first, with AI formatting").tag("preview")
+            } label: { Label("When you paste", systemImage: "doc.on.clipboard") }
+            .pickerStyle(.menu)
+            Button("Save as template", systemImage: "doc.on.doc") {
+                let t = Note(title: note.title, blocks: note.blocks.map { var b = $0; b.id = UUID(); b.checked = false; return b })
+                t.isTemplate = true; t.icon = note.icon
+                ctx.insert(t)
+                UndoCenter.shared.notify("Saved “\(note.title)” as a template")
+            }
+            Divider()
+            Button("Export as Markdown", systemImage: "doc.plaintext") { exportURL = NoteExport.markdownFile(note) }
+            Button("Export as PDF", systemImage: "doc.richtext") { exportURL = NoteExport.pdfFile(note) }
+            if note.blocks.contains(where: { $0.kind == .todo }) {
+                Button("Print checklist", systemImage: "printer") { ChecklistPrint.present(title: note.title.isEmpty ? "Checklist" : note.title, lines: ChecklistPrint.lines(for: note)) }
+            }
+            Divider()
+            Button("Delete page", systemImage: "trash", role: .destructive) { confirmDelete = true }
+        } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+    }
+
     // MARK: Toolbar
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if !note.isLocked { KeelMicButton(text: .constant(""), context: .note, size: 13, customTarget: voiceTarget) }
-            Button { note.isPinned.toggle(); Haptics.tap() } label: { Image(systemName: note.isPinned ? "star.fill" : "star") }
-                .accessibilityLabel(note.isPinned ? "Remove from favorites" : "Add to favorites")
-            Menu {
-                Button("Photo", systemImage: "photo") { imageTarget = nil; showPhotoPicker = true }
-                Button("Sketch", systemImage: "pencil.tip") { showSketch = true }
-                #if !targetEnvironment(macCatalyst)
-                if VNDocumentCameraViewController.isSupported {
-                    Button("Scan document", systemImage: "doc.viewfinder") { showScanner = true }
-                }
-                #endif
-                Button("AI meeting notes", systemImage: "waveform.badge.mic") { recording = true }
-                Button("PDF to read and highlight", systemImage: "doc.richtext") { importingPDF = true }
-                Button("Paste with formatting", systemImage: "doc.on.clipboard") { pasteFromClipboard() }
-                Divider()
-                Button("Sub-page", systemImage: "doc.badge.plus") {
-                    let nb = NoteBlock(kind: .text, text: "")
-                    note.blocks.append(nb)
-                    if let last = $note.blocks.last { apply(SlashCommand.all.first { $0.kind == .page }!, to: last) }
-                }
-                Button("Database", systemImage: "tablecells.badge.ellipsis") {
-                    let db = NotesDatabase.create(title: "Untitled database", parent: note, ctx: ctx)
-                    note.blocks.append(NoteBlock(kind: .page, text: "", refId: db.id.uuidString))
-                    openPage = db
-                }
-            } label: { Image(systemName: "plus.circle") }
-            .accessibilityLabel("Insert")
-            Menu {
-                Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: note.blocks.last?.id) }
-                Menu("Page actions", systemImage: "doc.text.magnifyingglass") {
-                    ForEach(AIAction.page) { a in
-                        Button(a.title, systemImage: a.icon) { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: a) }
-                    }
-                }
-                Button("Add a live AI block", systemImage: "sparkles.rectangle.stack") {
-                    var nb = NoteBlock(kind: .code, text: "")
-                    nb.lang = SpecialBlock.aiblock
-                    note.blocks.append(nb)
-                    scrollTarget = nb.id
-                }
-                Divider()
-                Button("Continue writing", systemImage: "text.append") { Task { await continueWriting() } }
-                Button("Summarize", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { await summarize() } }
-                Button("Ask this page", systemImage: "questionmark.bubble") { answer = nil; question = ""; asking = true }
-                Button("Turn to-dos into tasks", systemImage: "checklist") { extractTasks() }
-                ForEach(Extensions.commands) { c in
-                    Button(c.name, systemImage: c.icon) { Task { aiWorking = true; await Extensions.run(c, on: note); aiWorking = false } }
-                }
-                Button("Make flashcards", systemImage: "rectangle.on.rectangle.angled") {
-                    Task { aiWorking = true; let n = await Flashcards.generate(for: note); aiWorking = false; UndoCenter.shared.notify(n == 0 ? "Couldn't make cards from this page" : "Added \(n) flashcards") }
-                }
-            } label: { Image(systemName: "sparkles") }.accessibilityLabel("AI tools")
-            .disabled(note.isLocked)
-            Menu {
-                SendToSpaceMenu { SpaceChatAPI.item(for: note) }
-                Button("Outline", systemImage: "list.bullet.indent") { showOutline = true }
-                Button("Local graph", systemImage: "point.3.filled.connected.trianglepath.dotted") { showLocalGraph = true }
-                Button("Focus mode", systemImage: "arrow.up.left.and.arrow.down.right") { withAnimation(DS.spring) { zen = true } }
-                if UIDevice.current.userInterfaceIdiom == .phone {
-                    Toggle(isOn: Binding(get: { autoHideBars }, set: { autoHideBars = $0; if !$0 { setBars(hidden: false) } })) {
-                        Label("Hide bars while reading", systemImage: "rectangle.expand.vertical")
-                    }
-                }
-                Picker("Page width", selection: $pageWidth) {
-                    Text("Comfortable").tag("comfortable"); Text("Wide").tag("wide"); Text("Full width").tag("full")
-                }
-                if multiWindow {
-                    Button("Open side by side", systemImage: "rectangle.split.2x1") { openWindow(id: "note", value: note.id) }
-                }
-                if note.isTemplate { TemplateScheduleMenu(template: note) }
-                Button("Select blocks", systemImage: "checklist.unchecked") { startSelecting(nil) }
-                Button("Select all blocks", systemImage: "checklist.checked") { startSelecting(nil); blockSelection = Set(note.blocks.map(\.id)) }
-                Button("Select all text", systemImage: "selection.pin.in.out") { buffer.flush?(); showAllText = true }
-                Button("Find & replace", systemImage: "magnifyingglass") { showFindReplace = true }
-                Button("Comments", systemImage: "text.bubble") { commentTarget = CommentTarget(blockId: nil) }
-                Button(reordering ? "Done reordering" : "Reorder blocks", systemImage: "arrow.up.arrow.down") { withAnimation { reordering.toggle() } }
-                Button("Move to…", systemImage: "folder") { movingPage = true }
-                Button(note.isLocked ? "Remove lock" : "Lock page", systemImage: note.isLocked ? "lock.open" : "lock") { toggleLock() }
-                Button("Version history", systemImage: "clock.arrow.circlepath") { showHistory = true }
-                Button(NotePublisher.url(note) == nil ? "Publish to web" : "Update web page", systemImage: "globe") {
-                    Task {
-                        do { publishedURL = try await NotePublisher.publish(note) } catch { publishError = error.localizedDescription }
-                    }
-                }
-                if NotePublisher.url(note) != nil {
-                    Button("Unpublish", systemImage: "eye.slash") { Task { try? await NotePublisher.unpublish(note) } }
-                }
-                pageStyleMenu
-                Button("Save as template", systemImage: "doc.on.doc") {
-                    let t = Note(title: note.title, blocks: note.blocks.map { var b = $0; b.id = UUID(); b.checked = false; return b })
-                    t.isTemplate = true; t.icon = note.icon
-                    ctx.insert(t)
-                    UndoCenter.shared.notify("Saved “\(note.title)” as a template")
-                }
-                Divider()
-                Button("Export as Markdown", systemImage: "doc.plaintext") { exportURL = NoteExport.markdownFile(note) }
-                Button("Export as PDF", systemImage: "doc.richtext") { exportURL = NoteExport.pdfFile(note) }
-                if note.blocks.contains(where: { $0.kind == .todo }) {
-                    Button("Print checklist", systemImage: "printer") { ChecklistPrint.present(title: note.title.isEmpty ? "Checklist" : note.title, lines: ChecklistPrint.lines(for: note)) }
-                }
-                Divider()
-                Button("Delete page", systemImage: "trash", role: .destructive) { confirmDelete = true }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
+            if !inInspector { pageActions }
         }
         ToolbarItemGroup(placement: .keyboard) {
             if let id = focused, let i = note.blocks.firstIndex(where: { $0.id == id }) {
@@ -1755,4 +1815,14 @@ struct DeferredMenu<Content: View>: View {
     let content: () -> Content
     init(@ViewBuilder _ content: @escaping () -> Content) { self.content = content }
     var body: some View { content() }
+}
+
+
+private struct PageInInspectorKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True when a page opens beside the library (an inspector), where the window toolbar belongs to the library.
+    var pageInInspector: Bool {
+        get { self[PageInInspectorKey.self] }
+        set { self[PageInInspectorKey.self] = newValue }
+    }
 }

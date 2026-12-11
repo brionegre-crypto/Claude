@@ -226,7 +226,7 @@ struct NotesView: View {
             // Mac and wide iPad: the page opens beside your library instead of replacing it.
             .inspector(isPresented: Binding(get: { notesSideBySide && opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let n = opened {
-                    NavigationStack { NoteOrCanvas(note: n, focusBlock: openedAt).id(n.id) }
+                    NavigationStack { NoteOrCanvas(note: n, focusBlock: openedAt).id(n.id) }.environment(\.pageInInspector, true)
                         .inspectorColumnWidth(min: 460, ideal: 640, max: 1000)
                 }
             }

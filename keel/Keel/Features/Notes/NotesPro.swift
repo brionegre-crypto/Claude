@@ -880,7 +880,7 @@ enum SmartPaste {
 
     /// Plain text → blocks: a link, a table (tabs or CSV, e.g. from a spreadsheet), code, or Markdown and paragraphs.
     static func blocks(from raw: String, markdown: Bool = false) -> [NoteBlock] {
-        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\u{00A0}", with: " ")
+        let text = normalizeLists(normalizeBreaks(raw).replacingOccurrences(of: "\u{00A0}", with: " "))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
         let lines = text.components(separatedBy: "\n")
@@ -925,7 +925,7 @@ enum SmartPaste {
                 || t.range(of: #"^\d+[.)] "#, options: .regularExpression) != nil || t.hasPrefix("[ ]") || t.hasPrefix("- [")
                 || t.hasPrefix("• ") || t.hasPrefix("◦ ")
         }
-        let source = looksMarkdown ? text.replacingOccurrences(of: "• ", with: "- ").replacingOccurrences(of: "◦ ", with: "    - ") : rejoin(text)
+        let source = looksMarkdown ? (markdown ? text : separateLines(text)) : rejoin(text)
         let r = MarkdownImport.parse(source, dir: "")
         var out = r.blocks
         if let t = r.title, !t.isEmpty, !out.contains(where: { $0.text == t }) { out.insert(NoteBlock(kind: .heading, text: t), at: 0) }
@@ -933,20 +933,89 @@ enum SmartPaste {
     }
 
     /// Joins lines that were hard-wrapped mid-sentence (emails, PDFs) back into paragraphs; blank lines stay as breaks.
+    /// Only text that really was wrapped at a fixed width is joined: if any line is long, the lines are the author's own
+    /// (a heading, then its paragraph) and each stays on its own. Joining those bunched headings into the text below.
     static func rejoin(_ text: String) -> String {
+        let all = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let widest = all.map(\.count).max() ?? 0
+        guard widest <= 100 else {
+            return all.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
         let paras = text.components(separatedBy: "\n\n")
         return paras.map { p in
             let ls = p.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            var out = ""
+            var out = "", prev = ""
             for l in ls {
-                if out.isEmpty { out = l; continue }
-                let endsSentence = out.last.map { ".!?:;\"”)".contains($0) } ?? true
+                if out.isEmpty { out = l; prev = l; continue }
+                let endsSentence = prev.last.map { ".!?:;\"”)".contains($0) } ?? true
                 let startsLower = l.first.map { $0.isLowercase } ?? false
-                out += (!endsSentence || startsLower) ? " " + l : "\n\n" + l
+                let wrapped = Double(prev.count) >= Double(widest) * 0.6        // a short line ended on purpose
+                out += wrapped && (!endsSentence || startsLower) ? " " + l : "\n\n" + l
+                prev = l
             }
             return out
         }.joined(separator: "\n\n")
     }
+
+    /// Copied text puts each paragraph on its own line. Markdown would fold neighbouring lines into one block,
+    /// so (unless the text was wrapped at a fixed width) each line gets its own block. Tables and code stay whole.
+    static func separateLines(_ text: String) -> String {
+        let lines = text.components(separatedBy: "\n")
+        guard (lines.map(\.count).max() ?? 0) > 100 else { return text }
+        var out: [String] = [], fence = false
+        for (i, l) in lines.enumerated() {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") { fence.toggle() }
+            out.append(l)
+            guard !fence, i + 1 < lines.count else { continue }
+            let next = lines[i + 1].trimmingCharacters(in: .whitespaces)
+            func listy(_ x: String) -> Bool { x.hasPrefix("- ") || x.hasPrefix("* ") || x.hasPrefix(">") || x.range(of: #"^\d+[.)] "#, options: .regularExpression) != nil }
+            if !t.isEmpty, !next.isEmpty, !t.hasPrefix("|"), !next.hasPrefix("|"), !(listy(t) && listy(next)) { out.append("") }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    /// Paragraph and line separators some apps use instead of a newline, as plain newlines.
+    static func normalizeBreaks(_ s: String) -> String {
+        s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
+    }
+
+    /// Bullets and numbers as other apps copy them ("•<tab>", "◦ ", "1.<tab>") → Markdown list lines.
+    static func normalizeLists(_ s: String) -> String {
+        var t = s
+        t = t.replacingOccurrences(of: #"(?m)^[ \t]{2,}[◦▪‣○■□–]\s+"#, with: "    - ", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?m)^[ \t]*[•●◦▪‣○■□–]\s+"#, with: "- ", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?m)^([ \t]*\d{1,3}[.)])\t+"#, with: "$1 ", options: .regularExpression)
+        return t
+    }
+
+    /// A paste that came from the clipboard: the clipboard's full content as blocks (with its HTML formatting when
+    /// it has some), plus its plain text. The text box can hand over only part of a long rich paste, or the paste
+    /// without its headings; the clipboard has all of it. Nil if what was typed isn't what's on the clipboard.
+    static func matchingClipboard(_ inserted: String) -> (blocks: [NoteBlock], raw: String)? {
+        let pb = UIPasteboard.general
+        guard pb.hasStrings else { return nil }
+        func squash(_ t: String) -> String { String(t.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init)) }
+        let mine = String(squash(inserted).prefix(40))
+        guard mine.count >= 12, let s = pb.string, squash(s).contains(mine) else { return nil }
+        let blocks = fromPasteboard()
+        return blocks.isEmpty ? nil : (blocks, s)
+    }
+
+    /// Turns a pasted first line into the page's title when the page has none yet.
+    static func takeTitle(from blocks: inout [NoteBlock]) -> String? {
+        guard blocks.count > 1, let first = blocks.first, [.heading, .heading2, .heading3, .text].contains(first.kind) else { return nil }
+        let t = RichText.plain(first.text).replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "#*")))
+        guard !t.isEmpty, t.count <= 90, !t.hasSuffix("."), !t.contains("\n") else { return nil }
+        blocks.removeFirst()
+        return t
+    }
+
+    static let modeKey = "notes.paste.mode"
+    /// "copied": paste the way it was copied. "preview": show it first, with an AI-formatted version to pick.
+    static var previewFirst: Bool { UserDefaults.standard.string(forKey: modeKey) == "preview" }
 
     /// Even spacing: every paragraph is its own block and the page spaces blocks evenly, so blank lines from the
     /// clipboard are dropped instead of becoming uneven gaps. Extra spaces are trimmed too.

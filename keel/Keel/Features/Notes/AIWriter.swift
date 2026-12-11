@@ -568,6 +568,7 @@ struct AIBlockView: View {
 struct AIWriterSettings: View {
     @AppStorage(AIWriter.defaultKey) private var defaultId = ""
     @AppStorage(AIWriter.spaceKey) private var spaceOpens = true
+    @AppStorage(SmartPaste.modeKey) private var pasteMode = "copied"
 
     var body: some View {
         let all = AIWriter.available
@@ -577,6 +578,10 @@ struct AIWriterSettings: View {
                 if all.isEmpty { Text("None available").tag("") }
             }
             Toggle("Space on an empty line asks AI", isOn: $spaceOpens)
+            Picker("When you paste", selection: $pasteMode) {
+                Text("Paste as copied").tag("copied")
+                Text("Preview first, with AI formatting").tag("preview")
+            }
         } header: { Text("AI Writing in Notes") } footer: {
             Text("Ask AI in any page with / then “Ask AI”, or space on an empty line. Select text to edit it with AI, add a live AI block, or use ✨ for page actions. You can switch models on each request. Claude, ChatGPT and Gemini use your own key and bill you per use.")
         }
