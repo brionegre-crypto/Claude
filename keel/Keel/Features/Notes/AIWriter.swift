@@ -73,35 +73,65 @@ enum AIWriter {
         return out
     }
 
-    /// Your default (Settings), or the best one you have.
+    /// Your default (Settings), or the strongest one you have: Claude Opus, then Sonnet, then your other keys,
+    /// then Apple Intelligence. The small on-device model was the default before, which made writing feel weak
+    /// even for people who had added a stronger model.
     static var defaultModel: WriterModel? {
         let all = available
         if let saved = UserDefaults.standard.string(forKey: defaultKey), let m = WriterModel(id: saved), all.contains(m) { return m }
-        return all.first { $0.provider == .apple } ?? all.first
+        return strongest(all)
     }
+
+    static func strongest(_ all: [WriterModel]) -> WriterModel? {
+        func rank(_ m: WriterModel) -> Int {
+            switch m.provider {
+            case .claude: m.model.contains("opus") ? 0 : m.model.contains("sonnet") ? 1 : m.model.contains("haiku") ? 4 : 2
+            case .openai: 3
+            case .gemini: 3
+            case .openrouter: 5
+            case .apple: 9
+            }
+        }
+        return all.min { rank($0) < rank($1) }
+    }
+
+    /// True when only the on-device model is there (it's small: fine for short edits, weaker for long writing).
+    static var onlyOnDevice: Bool { available.allSatisfy { $0.provider == .apple } }
 
     static var system: String {
         """
-        You are the writing assistant inside Keel, a notes app. Write clear, warm, plain English. \
-        Reply with only the text to put in the page: no preamble, no "Here is…", no closing remarks. \
-        Use Markdown where it helps: # headings, - bullets, 1. numbered steps, - [ ] to-dos, **bold**, and | tables |. \
-        Keep paragraphs short. Follow the request's length and format exactly.
+        You are the AI writer inside Keel, a notes app, working the way a great editor would inside a Notion page.
+        Rules:
+        - Reply with only the text that goes into the page. No preamble ("Here is…", "Sure"), no closing remarks, no code fences around the answer.
+        - Do exactly what was asked, at the length asked. When rewriting, keep the meaning, facts, names, numbers and scripture references, and keep the writer's voice.
+        - Write in the same language as the page unless asked to translate.
+        - Use Markdown so the page gets real blocks: ## headings, ### sub-headings, - bullets, 1. numbered steps, - [ ] to-dos, > quotes, **bold** for key terms and labels, | tables | when comparing.
+        - Short paragraphs. Specific and concrete over generic. Never invent facts about the person or their work; if something is unknown, leave a clear [placeholder].
+        - Match the style of the page around it: its headings, tone and how it formats lists.
         """ + (KeelMemory.shared.context.isEmpty ? "" : "\n\nAbout the person you write for:\n" + KeelMemory.shared.context)
     }
 
     /// Streams the answer. Each value is the whole text so far, so a view can show it as it grows.
     static func stream(_ prompt: String, with m: WriterModel) -> AsyncThrowingStream<String, Error> {
         let sys = system
-        let user = String(prompt.prefix(m.provider == .apple ? 9_000 : 60_000))
+        let user = String(prompt.prefix(m.provider == .apple ? 6_000 : 120_000))
         let key = DirectAI.key(for: m.provider)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
                     switch m.provider {
                     case .apple:
-                        let session = LanguageModelSession(instructions: sys)
-                        let r = try await session.respond(to: user).content
-                        continuation.yield(r)
+                        // The on-device model has a small window: if the page is too long for it, try again with less of it.
+                        var r: String?
+                        for limit in [6_000, 3_000] {
+                            do {
+                                let session = LanguageModelSession(instructions: sys)
+                                r = try await session.respond(to: String(user.prefix(limit))).content
+                                break
+                            } catch is CancellationError { throw CancellationError() }
+                            catch { if limit == 3_000 { throw error } }
+                        }
+                        continuation.yield(r ?? "")
                     case .claude, .openai, .gemini, .openrouter:
                         guard let key else { throw DirectAI.Failure.empty }
                         var text = ""
@@ -171,8 +201,15 @@ enum WriterStreams {
             req.setValue(key, forHTTPHeaderField: "x-api-key")
             req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
             req.setValue("application/json", forHTTPHeaderField: "content-type")
-            body = ["model": model, "max_tokens": 8_192, "stream": true, "system": system,
-                    "messages": [["role": "user", "content": user]]]
+            // Full effort for writing, room to think, and (on the 5.5 models) a safe fallback if a request is declined.
+            var b: [String: Any] = ["model": model, "max_tokens": 16_000, "stream": true, "system": system,
+                                    "output_config": ["effort": "high"],
+                                    "messages": [["role": "user", "content": user]]]
+            if model.hasPrefix("claude-opus-5-5") || model.hasPrefix("claude-sonnet-5-5") {
+                req.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
+                b["fallbacks"] = "default"
+            }
+            body = b
         case .openai, .openrouter:
             req = URLRequest(url: URL(string: p == .openrouter ? "https://openrouter.ai/api/v1/chat/completions" : "https://api.openai.com/v1/chat/completions")!)
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -308,12 +345,18 @@ struct AIWriteRequest: Identifiable {
     var range: Range<String.Index>?
 }
 
+/// Where an AI answer goes. Hard rule: every AI result offers Replace as well as Insert, so a change can always
+/// take the place of what was there (the old version stays in Version history).
+enum AIApply { case insert, replace, replacePage }
+
 struct AIWriteSheet: View {
     let request: AIWriteRequest
     let pageTitle: String
     let pageText: String
-    /// Called with the final text and whether it should replace the selection.
-    var onDone: (String, Bool) -> Void
+    /// The line it was asked from has text (so "Replace line" means something).
+    var lineHasText: Bool = false
+    /// Called with the final text and where it goes.
+    var onDone: (String, AIApply) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var prompt = ""
@@ -322,7 +365,11 @@ struct AIWriteSheet: View {
     @State private var error: String?
     @State private var choice: WriterModel?
     @State private var job: Task<Void, Never>?
+    @State private var followUp = ""
+    @State private var lastFull = ""
+    @State private var steps: [String] = []          // earlier drafts, so "Back" can return to one
     @FocusState private var focused: Bool
+    @FocusState private var followFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -393,26 +440,76 @@ struct AIWriteSheet: View {
         if !prompt.isEmpty { Text(prompt).font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2) }
         Group {
             if output.isEmpty { HStack { ProgressView(); Text("Writing…").foregroundStyle(DS.Palette.inkSoft) } }
-            else { Text(rendered).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            else if working { Text(rendered).frame(maxWidth: .infinity, alignment: .leading) }
+            else {
+                // As it will look on the page: headings, lists, quotes.
+                VStack(alignment: .leading, spacing: 8) {
+                    let blocks = SmartPaste.blocks(from: output, markdown: true)
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { i, b in
+                        PastedBlockRow(block: b, number: blocks[..<i].reversed().prefix { $0.kind == .numbered }.count + 1)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(12)
         .background(DS.Palette.elevated.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
         .animation(.easeOut(duration: 0.12), value: output.count / 40)
         if !working && !output.isEmpty {
-            HStack {
-                if request.mode == .edit {
-                    Button { finish(replace: true) } label: { Label("Replace", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
-                    Button { finish(replace: false) } label: { Label("Insert below", systemImage: "text.insert") }.buttonStyle(.bordered)
-                } else {
-                    Button { finish(replace: false) } label: { Label("Insert", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
-                }
-                Button { run() } label: { Label("Retry", systemImage: "arrow.clockwise") }.buttonStyle(.bordered)
-                Spacer()
-                Button(role: .destructive) { output = "" } label: { Image(systemName: "trash") }.accessibilityLabel("Discard")
+            // Replace is always offered (hard rule), next to Insert.
+            ViewThatFits(in: .horizontal) {
+                HStack { applyButtons }
+                VStack(alignment: .leading, spacing: 8) { applyButtons }
             }
             .font(.callout)
+            HStack {
+                Button { if let m = choice, !lastFull.isEmpty { start(lastFull, with: m) } else { run() } } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(.bordered)
+                if !steps.isEmpty {
+                    Button { output = steps.removeLast() } label: { Label("Back", systemImage: "arrow.uturn.backward") }.buttonStyle(.bordered)
+                }
+                Spacer()
+                Button(role: .destructive) { output = ""; steps = [] } label: { Image(systemName: "trash") }.accessibilityLabel("Discard")
+            }
+            .font(.callout)
+            // Keep going, like Notion: tell it what to change about this draft.
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Tell AI what to change… (shorter, add a verse, more formal)", text: $followUp, axis: .vertical)
+                    .focused($followFocused)
+                    .lineLimit(1...4)
+                    .padding(10)
+                    .background(DS.Palette.elevated, in: RoundedRectangle(cornerRadius: 12))
+                    .onSubmit(refine)
+                Button(action: refine) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    .disabled(followUp.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Change draft")
+            }
+            if choice?.provider == .apple && AIWriter.onlyOnDevice {
+                Text("Written on this device. For stronger writing, add a Claude key in Settings → AI & Privacy.")
+                    .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+            }
         } else if working {
             Button("Stop") { job?.cancel(); working = false }.font(.callout)
+        }
+    }
+
+    @ViewBuilder private var applyButtons: some View {
+        switch request.mode {
+        case .edit:
+            Button { finish(.replace) } label: { Label(request.range != nil ? "Replace selection" : "Replace", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+            Button { finish(.insert) } label: { Label("Insert below", systemImage: "text.insert") }.buttonStyle(.bordered)
+        case .page:
+            if request.preset?.id == "outline" {
+                Button { finish(.replacePage) } label: { Label("Replace page", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+                Button { finish(.insert) } label: { Label("Insert below", systemImage: "text.insert") }.buttonStyle(.bordered)
+            } else {
+                Button { finish(.insert) } label: { Label("Insert", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+                Button { finish(.replacePage) } label: { Label("Replace page", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.bordered)
+            }
+        case .ask:
+            Button { finish(.insert) } label: { Label("Insert", systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+            Button { finish(.replace) } label: { Label(lineHasText ? "Replace line" : "Replace", systemImage: "arrow.triangle.2.circlepath") }.buttonStyle(.bordered)
+            Button { finish(.replacePage) } label: { Label("Replace page", systemImage: "doc.text") }.buttonStyle(.bordered)
         }
     }
 
@@ -420,11 +517,26 @@ struct AIWriteSheet: View {
         (try? AttributedString(markdown: output, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(output)
     }
 
+    /// Changes the current draft by your follow-up, keeping the earlier one to go back to.
+    private func refine() {
+        let ask = followUp.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let m = choice, !ask.isEmpty, !output.isEmpty else { return }
+        steps.append(output)
+        let draft = output
+        followUp = ""; followFocused = false
+        prompt = ask
+        start(AIWriter.prompt(for: .edit, instruction: ask, source: draft, title: pageTitle, page: pageText), with: m)
+    }
+
     private func run() {
         guard let m = choice, !prompt.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        start(AIWriter.prompt(for: request.mode, instruction: prompt, source: request.source, title: pageTitle, page: pageText), with: m)
+    }
+
+    private func start(_ full: String, with m: WriterModel) {
         job?.cancel()
+        lastFull = full
         output = ""; error = nil; working = true; focused = false
-        let full = AIWriter.prompt(for: request.mode, instruction: prompt, source: request.source, title: pageTitle, page: pageText)
         job = Task {
             do {
                 for try await t in AIWriter.stream(full, with: m) { output = t }
@@ -432,13 +544,14 @@ struct AIWriteSheet: View {
             } catch {
                 self.error = error.localizedDescription
             }
+            if output.isEmpty, let prev = steps.popLast() { output = prev }     // a failed change keeps the draft you had
             working = false
             Haptics.tap()
         }
     }
 
-    private func finish(replace: Bool) {
-        onDone(output.trimmingCharacters(in: .whitespacesAndNewlines), replace)
+    private func finish(_ how: AIApply) {
+        onDone(output.trimmingCharacters(in: .whitespacesAndNewlines), how)
         Haptics.success()
         dismiss()
     }

@@ -89,7 +89,8 @@ struct PastePreviewSheet: View {
 
     private func format() {
         let raw = preview.raw.isEmpty ? preview.blocks.map(\.text).joined(separator: "\n\n") : preview.raw
-        let parts = Self.chunks(SmartPaste.normalizeBreaks(raw))
+        let onDevice = (AIWriter.defaultModel?.provider ?? .apple) == .apple
+        let parts = Self.chunks(SmartPaste.normalizeBreaks(raw), size: onDevice ? 2_500 : 20_000)   // bigger parts for stronger models
         working = (0, parts.count)
         job = Task {
             var out: [NoteBlock] = []
@@ -133,7 +134,11 @@ struct PastePreviewSheet: View {
         Text:
         \(part)
         """
-        guard var md = await AIRouter.shared.write(prompt) else { return nil }
+        // Your strongest writing model (Claude if you added a key), else the on-device one.
+        var reply: String?
+        if let m = AIWriter.defaultModel, m.provider != .apple { reply = try? await AIWriter.write(prompt, with: m) }
+        if reply?.isEmpty ?? true { reply = await AIRouter.shared.write(prompt) }
+        guard var md = reply else { return nil }
         md = md.trimmingCharacters(in: .whitespacesAndNewlines)
         if md.hasPrefix("```") {
             md = md.components(separatedBy: "\n").dropFirst().joined(separator: "\n")
@@ -147,7 +152,7 @@ struct PastePreviewSheet: View {
 }
 
 /// One block as it will look on the page.
-private struct PastedBlockRow: View {
+struct PastedBlockRow: View {
     let block: NoteBlock
     let number: Int
 

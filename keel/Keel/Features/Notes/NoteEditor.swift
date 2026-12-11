@@ -291,7 +291,10 @@ struct NoteEditor: View {
             PastePreviewSheet(preview: p) { blocks in insertPasted(blocks, at: p.blockId, keeping: p.keeping) }
         }
         .sheet(item: $aiWrite) { r in
-            AIWriteSheet(request: r, pageTitle: note.title, pageText: note.plainText) { text, replace in applyAI(r, text: text, replace: replace) }
+            AIWriteSheet(request: r, pageTitle: note.title, pageText: note.plainText,
+                         lineHasText: r.blockId.flatMap { id in note.blocks.first { $0.id == id } }.map { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty } ?? false) { text, how in
+                applyAI(r, text: text, how: how)
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if inInspector && !zen {
@@ -1416,12 +1419,16 @@ struct NoteEditor: View {
                 scrollTarget = nb.id
             }
             Divider()
-            Button("Continue writing", systemImage: "text.append") { Task { await continueWriting() } }
-            Button("Summarize", systemImage: "text.line.first.and.arrowtriangle.forward") { Task { await summarize() } }
+            Button("Continue writing", systemImage: "text.append") { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: AIAction.page.first { $0.id == "continue" }) }
+            Button("Summarize", systemImage: "text.line.first.and.arrowtriangle.forward") { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: AIAction.page.first { $0.id == "summary" }) }
             Button("Ask this page", systemImage: "questionmark.bubble") { answer = nil; question = ""; asking = true }
             Button("Turn to-dos into tasks", systemImage: "checklist") { extractTasks() }
             ForEach(Extensions.commands) { c in
-                Button(c.name, systemImage: c.icon) { Task { aiWorking = true; await Extensions.run(c, on: note); aiWorking = false } }
+                Button(c.name, systemImage: c.icon) {
+                    // Through the AI sheet like every other AI change: see it first, then Insert or Replace.
+                    aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id,
+                                             preset: AIAction(id: "cmd." + c.name, title: c.name, icon: c.icon, instruction: c.prompt))
+                }
             }
             Button("Make flashcards", systemImage: "rectangle.on.rectangle.angled") {
                 Task { aiWorking = true; let n = await Flashcards.generate(for: note); aiWorking = false; UndoCenter.shared.notify(n == 0 ? "Couldn't make cards from this page" : "Added \(n) flashcards") }
@@ -1569,11 +1576,27 @@ struct NoteEditor: View {
     }
 
     /// Puts AI's answer into the page.
-    private func applyAI(_ r: AIWriteRequest, text: String, replace: Bool) {
+    private func applyAI(_ r: AIWriteRequest, text: String, how: AIApply) {
         guard !text.isEmpty else { return }
         NoteHistory.snapshot(note)                 // so any AI change can be undone from Version history
         let idx = r.blockId.flatMap { id in note.blocks.firstIndex { $0.id == id } }
         let newBlocks = SmartPaste.blocks(from: text, markdown: true)
+        let replace = how == .replace
+        if how == .replacePage {
+            note.blocks = newBlocks.isEmpty ? [NoteBlock(kind: .text, text: text)] : newBlocks
+            note.updatedAt = Date()
+            UndoCenter.shared.notify("Page replaced. The old version is in Version history.")
+            return
+        }
+        if r.mode != .edit, replace, let i = idx {
+            // Replace the line it was asked from (empty or not) with the answer.
+            var add = newBlocks.isEmpty ? [NoteBlock(kind: .text, text: text)] : newBlocks
+            add[0].indent = note.blocks[i].indent
+            note.blocks.replaceSubrange(i...i, with: add)
+            note.updatedAt = Date()
+            UndoCenter.shared.notify("Replaced. The old version is in Version history.")
+            return
+        }
         switch r.mode {
         case .edit where replace:
             guard let i = idx else { return }
@@ -1594,9 +1617,6 @@ struct NoteEditor: View {
             note.blocks.insert(c, at: 0)
         case .page where r.preset?.id == "actions" && text.lowercased().hasPrefix("none"):
             UndoCenter.shared.notify("No action items on this page")
-        case .page where r.preset?.id == "outline":
-            note.blocks = newBlocks
-            UndoCenter.shared.notify("Restructured. The old version is in Version history.")
         default:
             var add = newBlocks
             if r.mode == .page, let p = r.preset, p.id != "continue" { add.insert(NoteBlock(kind: .heading3, text: p.title.replacingOccurrences(of: " page", with: "")), at: 0) }
@@ -1609,23 +1629,6 @@ struct NoteEditor: View {
                 note.blocks.append(contentsOf: add)
             }
         }
-    }
-
-    private func continueWriting() async {
-        aiWorking = true; defer { aiWorking = false }
-        guard let more = await AIRouter.shared.write("Continue this page naturally with one or two short paragraphs in the same voice. Reply with only the new text.\n\n\(pageText.suffix(4_000))") else { return }
-        for para in more.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).filter({ !$0.isEmpty }) {
-            note.blocks.append(NoteBlock(kind: .text, text: para))
-        }
-    }
-
-    private func summarize() async {
-        aiWorking = true; defer { aiWorking = false }
-        guard let s = await AIRouter.shared.summarize(note.plainText) else { return }
-        note.aiSummary = s
-        var c = NoteBlock(kind: .callout, text: s.replacingOccurrences(of: "\n", with: " "))
-        c.icon = "✨"
-        note.blocks.insert(c, at: 0)
     }
 
     private var askSheet: some View {
