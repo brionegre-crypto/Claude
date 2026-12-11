@@ -361,6 +361,17 @@ final class CalendarService {
         return ns.localizedDescription
     }
 
+    /// Removes many reminders with one save to Reminders.
+    func removeReminders(ids: [String]) {
+        guard !ids.isEmpty else { return }
+        var removed = false
+        for id in ids {
+            guard let r = store.calendarItem(withIdentifier: id) as? EKReminder else { continue }
+            if (try? store.remove(r, commit: false)) != nil { removed = true }
+        }
+        if removed { try? store.commit() }
+    }
+
     func removeReminder(for t: TaskItem) {
         guard let id = t.ekReminderId, let r = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
         try? store.remove(r, commit: true)

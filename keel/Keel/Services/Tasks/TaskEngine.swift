@@ -219,6 +219,20 @@ enum TaskActions {
         UndoCenter.shared.offer("Deleted “\(kept.title)”") { TaskTrash.restore(kept, ctx: ctx) }
     }
 
+    /// Deletes for good: no Recently deleted, no Undo. Also removes each task's reminder in Apple Reminders (or the
+    /// next sync would bring it back) and its alerts and calendar blocks. Reminders are removed in one commit, so a
+    /// few hundred go at once without a pause.
+    static func deleteForever(_ tasks: [TaskItem], ctx: ModelContext) {
+        guard !tasks.isEmpty else { return }
+        CalendarService.shared.removeReminders(ids: tasks.compactMap(\.ekReminderId))
+        for t in tasks {
+            TaskAlerts.cancel(t)
+            if t.scheduledBlockStart != nil { CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: false) }
+            ctx.delete(t)
+        }
+        try? ctx.save()
+    }
+
     static func reschedule(_ t: TaskItem, to day: Date) {
         let cal = Calendar.current
         if let due = t.dueDate, t.hasDueTime {

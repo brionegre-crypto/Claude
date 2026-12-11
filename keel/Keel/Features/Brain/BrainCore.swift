@@ -319,6 +319,7 @@ enum NoteTrash {
 struct TrashView: View {
     @Environment(\.modelContext) private var ctx
     @State private var items = NoteTrash.items
+    @State private var confirmEmpty = false
     var body: some View {
         List {
             if items.isEmpty { Text("Nothing in the trash.").foregroundStyle(DS.Palette.inkSoft) }
@@ -338,6 +339,16 @@ struct TrashView: View {
             }
         }
         .navigationTitle("Recently deleted")
+        .toolbar {
+            if !items.isEmpty { Button("Empty", role: .destructive) { confirmEmpty = true } }
+        }
+        .confirmationDialog("Delete \(items.count) page\(items.count == 1 ? "" : "s") for good?", isPresented: $confirmEmpty, titleVisibility: .visible) {
+            Button("Delete \(items.count) permanently", role: .destructive) {
+                for s in items { NoteTrash.forget(s) }
+                withAnimation { items = [] }
+                Haptics.success()
+            }
+        } message: { Text("This can't be undone.") }
     }
 }
 

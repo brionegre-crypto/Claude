@@ -107,7 +107,9 @@ enum FollowUps {
     static func check(ctx: ModelContext) {
         let open = ((try? ctx.fetch(FetchDescriptor<FollowUp>())) ?? []).filter { $0.resolvedAt == nil }
         guard !open.isEmpty else { return }
-        let mail = (try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? []
+        // Only mail newer than the oldest open follow-up can close one (it used to read the whole mailbox each sync).
+        let since = open.map(\.sentAt).min() ?? Date()
+        let mail = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.receivedAt > since }))) ?? []
         for f in open {
             let topic = normalized(f.subject)
             if mail.contains(where: { $0.from.lowercased() == f.recipient && $0.receivedAt > f.sentAt && normalized($0.subject).contains(topic) }) {

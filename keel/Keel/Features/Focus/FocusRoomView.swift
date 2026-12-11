@@ -63,8 +63,8 @@ struct FocusRoomView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if chosen == nil { chosen = task } }
         .onReceive(tick) { t in
+            guard shutdown.active != nil else { return }     // before a session starts, nothing on screen counts down
             now = t
-            guard shutdown.active != nil else { return }
             if let n = nextCheck, t >= n, !showCheckIn { showCheckIn = true; Haptics.tap() }
             if Int(t.timeIntervalSince1970) % 180 == 0 { withAnimation { messageIndex += 1 } }
             if let end = shutdown.endsAt, t >= end, !askKeepGoing { askKeepGoing = true; Haptics.milestone() }

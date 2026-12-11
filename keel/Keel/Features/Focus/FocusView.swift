@@ -71,7 +71,11 @@ struct FocusView: View {
             #if !targetEnvironment(macCatalyst)
             .familyActivityPicker(isPresented: $showPicker, selection: Binding(get: { shutdown.selection }, set: { shutdown.selection = $0 }))
             #endif
-            .onReceive(tick) { now = $0; if coolDownLeft > 0 { coolDownLeft -= 1 } }
+            // Only a running timer needs the clock: redrawing the whole setup screen every second made it sluggish.
+            .onReceive(tick) { t in
+                if shutdown.active != nil || breakEndsAt != nil { now = t }
+                if coolDownLeft > 0 { coolDownLeft -= 1 }
+            }
     }
 
     private var setup: some View {

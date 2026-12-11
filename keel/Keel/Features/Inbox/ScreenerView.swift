@@ -41,7 +41,7 @@ enum Screener {
         let blocked = Set(((try? ctx.fetch(FetchDescriptor<SenderRule>())) ?? []).filter { !$0.allowed }.map(\.address))
         guard !blocked.isEmpty else { return }
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
-        for e in ((try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? []) where !e.isArchived && blocked.contains(e.from.lowercased()) {
+        for e in ((try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isArchived }))) ?? []) where blocked.contains(e.from.lowercased()) {
             e.isArchived = true
             if let a = accounts.first(where: { $0.id == e.accountId }) {
                 let id = e.providerMessageId

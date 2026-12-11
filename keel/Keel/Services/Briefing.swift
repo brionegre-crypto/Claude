@@ -67,8 +67,8 @@ enum Briefing {
         if let m = meds.first, let t = m.times.min() {
             out.append("Meds: \(m.name) at \(MedEngine.timeLabel(t)).")
         }
-        let important = ((try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? [])
-            .filter { !$0.isRead && !$0.isArchived && $0.category == .important && !MailNoise.isAutomated($0) }.count
+        let important = ((try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isRead && !$0.isArchived }))) ?? [])
+            .filter { $0.category == .important && !MailNoise.isAutomated($0) }.count       // unread only, not the whole mailbox
         if important > 0 { out.append("\(important) important email\(important == 1 ? "" : "s") waiting.") }
         if cal.isDateInToday(day), let w = KeelWeather.shared.today { out.append("Weather: \(w.plannerLine).") }
         return out

@@ -5,7 +5,9 @@ import SwiftData
 struct NoteLinksSection: View {
     let note: Note
     @Environment(\.modelContext) private var ctx
-    @Query private var notes: [Note]
+    /// Every page, read once when this page opens. It was a live query: each autosave while typing re-read the
+    /// whole library and re-checked it for links (a pause every few words on a big second brain).
+    @State private var notes: [Note] = []
 
     static func linkTitles(in text: String) -> [String] {
         guard let re = try? NSRegularExpression(pattern: #"\[\[([^\[\]]+)\]\]"#) else { return [] }
@@ -32,7 +34,9 @@ struct NoteLinksSection: View {
                                 NavigationLink { LazyView(NoteEditor(note: target)) } label: { Label(target.title, systemImage: "arrow.up.right.square") }
                             } else {
                                 Button {
-                                    ctx.insert(Note(title: title))
+                                    let made = Note(title: title)
+                                    ctx.insert(made)
+                                    notes.append(made)
                                     Haptics.tap()
                                 } label: { Label("Create “\(title)”", systemImage: "plus.square.dashed") }
                             }
@@ -50,7 +54,17 @@ struct NoteLinksSection: View {
         }
         // Worked out after the page appears, from the background index, and again only when pages change:
         // typing in this page no longer re-reads the whole library on every redraw.
-        .task(id: "\(note.id)|\(LinkIndex.stampOf(notes))") { await refresh() }
+        .task(id: note.id) {
+            notes = (try? ctx.fetch(FetchDescriptor<Note>())) ?? []
+            await refresh()
+        }
+        // While you type, links out of this page follow a moment behind, without touching the rest of the library.
+        .task(id: "\(note.id)|\(Int(note.updatedAt.timeIntervalSince1970))") {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            let now = Self.linkTitles(in: note.plainText)
+            if now != outgoing { outgoing = now }
+        }
     }
 
     private func refresh() async {

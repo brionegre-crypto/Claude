@@ -62,6 +62,9 @@ struct TasksView: View {
     @State private var planning = false
     @State private var planningWeek = false
     @State private var selectedTasks = Set<UUID>()
+    @State private var confirmForever = false
+    @State private var confirmClearDone = false
+    @State private var doneCount = 0
     @State private var newSmart = false
     @AppStorage("tasks.filter") private var filterKey = "today"
     @State private var newTitle = ""
@@ -219,7 +222,10 @@ struct TasksView: View {
                 Haptics.success()
             } label: { Label("Combine", systemImage: "rectangle.stack") }
             .disabled(selectedTasks.count < 2)
-            Button(role: .destructive) { chosen.forEach { TaskActions.delete($0, ctx: ctx) }; finishBulk("Deleted") } label: { Label("Delete", systemImage: "trash") }
+            Menu {
+                Button("Move to Recently deleted", systemImage: "trash") { chosen.forEach { TaskActions.delete($0, ctx: ctx) }; finishBulk("Deleted") }
+                Button("Delete permanently…", systemImage: "trash.slash", role: .destructive) { confirmForever = true }
+            } label: { Label("Delete", systemImage: "trash") }
         }
         .labelStyle(.iconOnly).font(.title3)
         .disabled(selectedTasks.isEmpty)
@@ -318,6 +324,12 @@ struct TasksView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done") { withAnimation { selecting = false; selectedTasks = [] } }.fontWeight(.semibold)
                     }
+                    ToolbarItem(placement: .topBarLeading) {
+                        let all = Set(filtered.map(\.id))
+                        Button(!all.isEmpty && selectedTasks == all ? "Select None" : "Select All") {
+                            selectedTasks = selectedTasks == all ? [] : all
+                        }
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -333,6 +345,10 @@ struct TasksView: View {
                         Button("Print this list", systemImage: "printer") { printList() }
                         NavigationLink { LazyView(TasksCustomizeView()) } label: { Label("Customize Tasks…", systemImage: "slider.horizontal.3") }
                         NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
+                        Button("Delete completed tasks…", systemImage: "trash.slash") {
+                            doneCount = (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0
+                            confirmClearDone = true
+                        }
                         Button(boardMode ? "Show as list" : "Show as board", systemImage: boardMode ? "list.bullet" : "rectangle.split.3x1") {
                             withAnimation { boardMode.toggle() }
                         }
@@ -395,6 +411,29 @@ struct TasksView: View {
                 }
             }
             .refreshable { await SyncEngine.shared.syncAll() }
+            .confirmationDialog("Delete \(selectedTasks.count) task\(selectedTasks.count == 1 ? "" : "s") permanently?", isPresented: $confirmForever, titleVisibility: .visible) {
+                Button("Delete permanently", role: .destructive) {
+                    let picked = chosen
+                    let n = picked.count
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        TaskActions.deleteForever(picked, ctx: ctx)
+                        selectedTasks = []
+                        selecting = false
+                    }
+                    Haptics.success()
+                    UndoCenter.shared.notify("Deleted \(n) task\(n == 1 ? "" : "s") permanently")
+                }
+            } message: { Text("They won't go to Recently deleted and can't be undone. They're also removed from Apple Reminders.") }
+            .confirmationDialog(doneCount == 0 ? "No completed tasks" : "Delete all \(doneCount) completed task\(doneCount == 1 ? "" : "s") permanently?", isPresented: $confirmClearDone, titleVisibility: .visible) {
+                if doneCount > 0 {
+                    Button("Delete \(doneCount) permanently", role: .destructive) {
+                        let done = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? []
+                        withAnimation(.easeOut(duration: 0.25)) { TaskActions.deleteForever(done, ctx: ctx) }
+                        Haptics.success()
+                        UndoCenter.shared.notify("Deleted \(done.count) completed task\(done.count == 1 ? "" : "s")")
+                    }
+                }
+            } message: { Text(doneCount == 0 ? "There's nothing to clear." : "Stats and streaks that count finished tasks will no longer include them. This can't be undone.") }
             .sheet(isPresented: $planning) { DayPlannerView() }
             .sheet(item: Binding(get: { sharingList.map { ListName(name: $0) } }, set: { sharingList = $0?.name })) { ShareListSheet(listName: $0.name) }
             .sheet(isPresented: $newSmart) { SmartListEditor(list: nil, allLists: lists, allTags: tags) }

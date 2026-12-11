@@ -178,7 +178,8 @@ enum Autopilot {
             }
         case "declutter":
             let ids = Set(s.payload.split(separator: "\n").map(String.init))
-            let items = ((try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? []).filter { ids.contains($0.id) }
+            let wanted = Array(ids)
+            let items = (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { wanted.contains($0.id) }))) ?? []
             let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
             for m in items { m.isArchived = true }
             Task {
