@@ -161,10 +161,10 @@ enum NoteHouses {
         var moves = base
         var index = Dictionary(uniqueKeysWithValues: moves.enumerated().map { ($1.id, $0) })
         let ids = Set(notes.map(\.id))
-        // Pages the plan moves come first, then loose pages, then pages already in a folder; newest first in each.
+        // Every page is read. Pages the plan moves come first, then loose pages, then pages already in a folder; newest first in each.
         let eligible = notes.filter { !$0.isTemplate && !$0.isLocked && ($0.parentId == nil || !ids.contains($0.parentId!)) && !($0.title.isEmpty && $0.plainText.isEmpty) }
         func rank(_ n: Note) -> Int { index[n.id] != nil ? 0 : (n.folder ?? "").isEmpty ? 1 : 2 }
-        let pages = Array(eligible.sorted { rank($0) == rank($1) ? $0.updatedAt > $1.updatedAt : rank($0) < rank($1) }.prefix(maxAIPages))
+        let pages = eligible.sorted { rank($0) == rank($1) ? $0.updatedAt > $1.updatedAt : rank($0) < rank($1) }
         let batchSize = 20
         for start in stride(from: 0, to: pages.count, by: batchSize) {
             if Task.isCancelled { break }
@@ -217,7 +217,11 @@ enum NoteHouses {
         return moves.sorted { $0.to == $1.to ? $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending : $0.to < $1.to }
     }
 
-    static let maxAIPages = 400
+    /// Rough time to read every page: about 4 seconds per batch of 20.
+    static func estimate(pages: Int) -> String {
+        let minutes = Int((Double(pages) / 20 * 4 / 60).rounded(.up))
+        return minutes <= 1 ? "about a minute" : "about \(minutes) minutes"
+    }
 
     /// "Church › Sermons", "church/sermons 2024" → a real "House/Room" path. A room the house doesn't have yet is added.
     private static func place(_ raw: String, houses: inout [HouseBlueprint]) -> String? {
@@ -453,6 +457,7 @@ struct HouseSetupView: View {
                 }
             }
             .onAppear(perform: prefill)
+            .onDisappear { planTask?.cancel() }
         }
         .presentationDetents([.large])
     }
@@ -500,12 +505,16 @@ struct HouseSetupView: View {
                     ProgressView(value: Double(r.done), total: Double(max(r.total, 1)))
                     Text("Reading \(r.done) of \(r.total)").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).monospacedDigit()
                 }
+                if r.total > r.done {
+                    Text("This may take a while: \(NoteHouses.estimate(pages: r.total - r.done)) left. Keep Keel open; the screen stays on. Stop shows what's done so far.")
+                        .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                }
             }
         } header: {
             Text("Tell Keel how to organize").textCase(nil)
         } footer: {
             if NoteHouses.aiReady {
-                Text("Optional. Your AI reads your pages with these directions (on this device first) and shapes the preview to match. New rooms you ask for are added. You still check every move before anything changes.")
+                Text("Optional. Your AI reads all \(notes.count) pages with these directions (on this device first) and shapes the preview to match. This may take a while, \(NoteHouses.estimate(pages: notes.count)). New rooms you ask for are added. You still check every move before anything changes.")
             } else {
                 Text("Turn on Apple Intelligence or connect Claude in Settings to use directions. Without them, the preview sorts by what each page mentions.")
             }
@@ -522,6 +531,8 @@ struct HouseSetupView: View {
             if !directions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, NoteHouses.aiReady, !Task.isCancelled {
                 var h = houses
                 reading = (0, 0)
+                UIApplication.shared.isIdleTimerDisabled = true          // a long read shouldn't die when the screen locks
+                defer { UIApplication.shared.isIdleTimerDisabled = false }
                 plan = await NoteHouses.revise(plan, notes: notes, houses: &h, directions: directions) { done, total in
                     reading = (done, total)
                 }
