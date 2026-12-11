@@ -125,7 +125,10 @@ enum BioAge {
 
     /// The cached answer when it's recent, otherwise a fresh one. Callers at the same moment share one read.
     @MainActor static func current(force: Bool = false) async -> BioAgeResult? {
-        if !force, let m = memo, Date().timeIntervalSince(m.at) < 20 * 60 { lastInputs = lastInputs ?? m.inputs; return m.result }
+        // Recent enough, and worked out today: reuse it. A new day (or a pull to refresh) always recomputes.
+        if !force, let m = memo, Date().timeIntervalSince(m.at) < 20 * 60, Calendar.current.isDateInToday(m.at) {
+            lastInputs = lastInputs ?? m.inputs; return m.result
+        }
         if let t = inFlight { return await t.value }
         let t = Task { @MainActor in await compute() }
         inFlight = t
@@ -142,6 +145,8 @@ enum BioAge {
     /// The Apple Health reads run side by side, and only the few samples the estimate needs are fetched.
     @MainActor private static func compute() async -> BioAgeResult? {
         guard BodyHealth.available else { return nil }
+        // Make sure the last 30 days are loaded (Today or Body may not have read Health yet this launch).
+        if BodyEngine.shared.days.count < 7 { await BodyEngine.shared.refresh() }
         try? await BodyHealth.store.requestAuthorization(toShare: [], read: [HKCharacteristicType(.biologicalSex), HKCharacteristicType(.dateOfBirth)])
         guard let dob = try? BodyHealth.store.dateOfBirthComponents(), let birth = Calendar.current.date(from: dob) else { return nil }
         let age = Date().timeIntervalSince(birth) / (365.25 * 86_400)
@@ -166,8 +171,9 @@ enum BioAge {
         x.crp = labs["crp"]?.value
         let r = estimate(x)
         lastInputs = x
-        var h = history
-        if !h.contains(where: { $0.week == weekKey() }), r.confidence >= 30 {
+        // This week's point follows the latest estimate (it used to freeze on the first look of the week).
+        if r.confidence >= 30 {
+            var h = history.filter { $0.week != weekKey() }
             h.append(Snapshot(week: weekKey(), bioAge: r.bioAge, age: r.age)); history = h
         }
         return r
@@ -202,7 +208,8 @@ struct BioAgeCard: View {
             .bodyCard()
         }
         .buttonStyle(.plain)
-        .task { result = await BioAge.current(); loaded = true }
+        // Recomputes when Health brings in a new day of sleep, heart and activity data.
+        .task(id: BodyEngine.shared.days.last?.day) { result = await BioAge.current(); loaded = true }
     }
 }
 
@@ -272,7 +279,7 @@ struct BioAgeView: View {
             Section { Text("An estimate for everyday wellbeing, not a medical test.").font(.caption).foregroundStyle(DS.Palette.inkSoft) }
         }
         .navigationTitle("Biological age")
-        .refreshable { result = await BioAge.current(force: true) }
-        .task { result = await BioAge.current(); loaded = true }
+        .refreshable { await BodyEngine.shared.refresh(force: true); result = await BioAge.current(force: true) }
+        .task(id: BodyEngine.shared.days.last?.day) { result = await BioAge.current(); loaded = true }
     }
 }

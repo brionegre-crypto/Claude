@@ -41,11 +41,30 @@ enum MailNoise {
                                             "declined", "transaction", "statement", "payment received", "autopay", "invoice available",
                                             "welcome to", "new device", "security alert", "unusual activity", "sudo"]
 
+    /// Sending subdomains used by mailing services ("e.store.com", "mg.app.com", "notifications.site.com"). People write
+    /// from their own domain or a mail provider, not from these.
+    private static let machinePrefixes = ["e.", "em.", "mailer.", "mg.", "news.", "newsletter.", "notifications.", "notification.",
+                                          "notify.", "alerts.", "info.", "messages.", "message.", "updates.", "reply.", "bounce.", "send.", "comms.", "txn.", "t."]
+
+    /// A machine address, however it's spelled: no_reply@, no.reply@, noreply-xyz@, a service's sending subdomain, or
+    /// a person's name relayed by a service ("Jane via TestFlight", "Sam (via Google Docs)").
+    static func isMachineSender(_ e: EmailMessage) -> Bool {
+        let addr = e.from.lowercased()
+        let parts = addr.split(separator: "@", maxSplits: 1).map(String.init)
+        let local = (parts.first ?? "").filter { $0.isLetter || $0.isNumber }
+        if ["noreply", "donotreply", "dontreply", "notreply", "noresponse", "autoreply", "autoresponder", "mailerdaemon", "postmaster"].contains(where: local.contains) { return true }
+        if let domain = parts.last, parts.count == 2, machinePrefixes.contains(where: domain.hasPrefix), domain.split(separator: ".").count >= 3 { return true }
+        let name = " " + e.fromName.lowercased() + " "
+        if name.contains(" via ") || name.contains("(via") { return true }
+        return false
+    }
+
     static func isAutomated(_ e: EmailMessage) -> Bool {
         remembered(e.id + "|auto") {
             let from = (e.from + " " + e.fromName).lowercased()
             let subject = e.subject.lowercased()
             if e.unsubscribeHeader != nil { return true }                      // bulk mail always carries one
+            if isMachineSender(e) { return true }
             if automatedSenders.contains(where: from.contains) { return true }
             if automatedSubjects.contains(where: subject.contains) { return true }
             return false

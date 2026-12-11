@@ -25,12 +25,27 @@ enum NutritionHealth {
     ]
     private static var types: Set<HKQuantityType> { Set(map.map { HKQuantityType($0.1) }) }
 
+    /// Vitamins and minerals other apps (MyFitnessPal, Cronometer…) save to Health, read for the Vitamins & minerals card.
+    static let vitaminReadTypes: Set<HKObjectType> = Set(([
+        .dietaryVitaminA, .dietaryVitaminC, .dietaryVitaminD, .dietaryVitaminE, .dietaryVitaminK, .dietaryThiamin, .dietaryRiboflavin,
+        .dietaryNiacin, .dietaryVitaminB6, .dietaryFolate, .dietaryVitaminB12, .dietaryCalcium, .dietaryPotassium, .dietaryPhosphorus,
+        .dietarySelenium, .dietaryCopper, .dietaryManganese, .dietaryFatSaturated, .dietaryCholesterol,
+        .dietaryMagnesium, .dietaryZinc, .dietaryIron,
+    ] as [HKQuantityTypeIdentifier]).map { HKQuantityType($0) as HKObjectType })
+
+    /// Asks for reading vitamins only (people who connected Health before Keel read them). iOS shows nothing if already answered.
+    static func askForVitamins() async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        try? await store.requestAuthorization(toShare: [], read: vitaminReadTypes)
+    }
+
     /// Asks once for permission to save meals and read nutrition and weight.
     static func connect() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
         do {
             var read: Set<HKObjectType> = Set(types.map { $0 as HKObjectType })
             read.insert(HKQuantityType(.bodyMass))
+            read.formUnion(vitaminReadTypes)
             try await store.requestAuthorization(toShare: Set(types.map { $0 as HKSampleType }), read: read)
             UserDefaults.standard.set(true, forKey: syncKey)
             return true

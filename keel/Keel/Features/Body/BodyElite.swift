@@ -592,7 +592,8 @@ struct MicronutrientsCard: View {
                 .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
         }
         .bodyCard()
-        .task {
+        .task(id: keel.micros?.count ?? 0) {
+            if NutritionHealth.isOn { await NutritionHealth.askForVitamins() }
             var out: [String: Double] = [:]
             for (id, t) in Self.healthTypes { if let v = await StressNowCard.sumToday(t.0, unit: t.1) { out[id] = v } }
             health = out

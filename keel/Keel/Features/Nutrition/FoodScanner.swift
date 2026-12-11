@@ -33,7 +33,10 @@ enum NutritionLog {
         ctx.insert(e)
         try? ctx.save()
         Haptics.success()
-        Task { await NutritionHealth.save(e); try? ctx.save() }
+        Task {
+            await MicroFill.fill(e, ctx: ctx)          // vitamins & minerals for foods that came without them
+            await NutritionHealth.save(e); try? ctx.save()
+        }
     }
 
     /// "Log again": the same food, now, as the meal it is at this time of day.

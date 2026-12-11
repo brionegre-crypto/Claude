@@ -30,6 +30,7 @@ struct InboxView: View {
         return d
     }
     @Query private var accounts: [MailAccount]
+    private var myAddresses: Set<String> { Set(accounts.map { $0.address.lowercased() }) }
     @Query private var rules: [SenderRule]
     @AppStorage("focus.hideInbox") private var hiddenByFocus = false
     @State private var mailbox: Mailbox = .inbox
@@ -557,7 +558,9 @@ struct InboxView: View {
             // Above the waterline: new mail from real people, every account, newest first. Below: everything else, quieter.
             let items = paged(collapse(visible))
             let since = Date().addingTimeInterval(-72 * 3600)
-            let fresh = items.filter { !$0.isRead && $0.receivedAt > since && (AutoDrafts.isRealPerson($0) || scoreMap[$0.from.lowercased()]?.isVIP == true) }
+            // Only mail a person wrote to you: never your own, never a machine or a service relaying someone's name, VIP or not.
+            let fresh = items.filter { !$0.isRead && $0.receivedAt > since && !myAddresses.contains($0.from.lowercased()) && !MailNoise.isMachineSender($0)
+                && (AutoDrafts.isRealPerson($0) || scoreMap[$0.from.lowercased()]?.isVIP == true) }
             let freshIds = Set(fresh.map(\.id))
             let newOther = items.filter { !$0.isRead && !freshIds.contains($0.id) && $0.receivedAt > since }
             Section {
