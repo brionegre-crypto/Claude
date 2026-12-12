@@ -19,9 +19,16 @@ struct HouseBlueprint: Identifiable, Hashable {
     var on: Bool = true
     var id: String { key }
 
+    /// The church house, laid out like a ministry hub: the command center and its documents, then sermon prep and
+    /// teaching (drafts, preached, tools and templates, the preaching calendar, every kind of class), then the people
+    /// side (flock care, fellowship), then the everyday rooms.
+    static let churchRooms = ["Command Center", "Admin Documents", "Meetings",
+                              "Sermon Drafts", "Preached Sermons", "Sermon Tools & Templates", "Preaching Calendar",
+                              "Bible Studies", "Sabbath Classes", "Feasts Classes", "Bible in a Year", "Bible Basics", "Kids' Classes", "Consecration",
+                              "Flock Care", "Fellowship", "Ministries", "Feasts & Events", "Finance", "Ideas", "Resources"]
+
     static let defaults: [HouseBlueprint] = [
-        HouseBlueprint(key: "church", name: "Church", icon: "⛪️",
-                       rooms: ["Sermons", "Teaching", "Admin", "Meetings", "Ministries", "Ideas", "Feasts & Events", "Finance", "Resources"]),
+        HouseBlueprint(key: "church", name: "Church", icon: "⛪️", rooms: churchRooms),
         HouseBlueprint(key: "faith", name: "Faith & Study", icon: "📖", rooms: ["Bible Reading", "Devotions", "Prayer", "Word Studies"]),
         HouseBlueprint(key: "home", name: "Home & Family", icon: "🏡", rooms: ["Marriage", "Kids", "Meals & Recipes", "House Projects", "Preparedness"]),
         HouseBlueprint(key: "work", name: "Work", icon: "🛠️", rooms: ["Meetings", "Processes", "Jobs", "People"]),
@@ -30,6 +37,44 @@ struct HouseBlueprint: Identifiable, Hashable {
         HouseBlueprint(key: "life", name: "Life OS", icon: "🧭", rooms: ["Goals & Planning", "Weekly Reviews", "Health", "Money"]),
         HouseBlueprint(key: "archive", name: "Archive", icon: "🗄️", rooms: ["Old"]),
     ]
+
+    /// A watchtower over four rooms: ministry, business, money and home, each with its own areas inside.
+    static let fourRooms: [HouseBlueprint] = [
+        HouseBlueprint(key: "church", name: "Sanctuary", icon: "🏛️", rooms: churchRooms),
+        HouseBlueprint(key: "business", name: "Market", icon: "🏪",
+                       rooms: ["Storefront", "Content & Marketing", "Products & Suppliers", "Revenue & Analytics", "Marketing Plan", "Admin", "Ideas"]),
+        HouseBlueprint(key: "money", name: "Vault", icon: "🏦",
+                       rooms: ["Income & Work", "Monthly Obligations", "Budget & Debt", "Investments", "Money Reviews"]),
+        HouseBlueprint(key: "home", name: "Den", icon: "🏠",
+                       rooms: ["Marriage", "Daily Habits & Rhythms", "Health & Workouts", "Joy & Sabbath", "Kids", "Meals & Recipes", "House Projects", "Collections", "Preparedness"]),
+        HouseBlueprint(key: "life", name: "Watchtower", icon: "🗼", rooms: ["Vision", "Goals & Planning", "Weekly Reviews", "Daily Scripture"]),
+        HouseBlueprint(key: "faith", name: "Faith & Study", icon: "📖", rooms: ["Bible Reading", "Devotions", "Prayer", "Word Studies"]),
+        HouseBlueprint(key: "work", name: "Work", icon: "🛠️", rooms: ["Meetings", "Processes", "Jobs", "People"]),
+        HouseBlueprint(key: "content", name: "Content", icon: "🎥", rooms: ["Content Plan", "Scripts", "YouTube", "Ideas", "Insights"]),
+        HouseBlueprint(key: "archive", name: "Archive", icon: "🗄️", rooms: ["Old"]),
+    ]
+
+    static func set(_ layout: HouseLayout) -> [HouseBlueprint] { layout == .fourRooms ? fourRooms : defaults }
+
+    /// Where a room goes when the chosen layout doesn't have it ("house/Room" → "house/Room").
+    static let redirects: [String: String] = [
+        "life/Money": "money/Budget & Debt",
+        "life/Health": "home/Health & Workouts",
+        "business/Marketing": "business/Content & Marketing",
+        "business/Products": "business/Products & Suppliers",
+    ]
+}
+
+/// How the houses are laid out: one per area of life, or a watchtower over four rooms.
+enum HouseLayout: String, CaseIterable, Identifiable {
+    case areas, fourRooms
+    var id: String { rawValue }
+    var title: String { self == .areas ? "Areas of life" : "Four rooms" }
+    var blurb: String {
+        self == .areas
+            ? "A house for each area: church, faith, home, work, content, business, life."
+            : "A watchtower over four rooms: Sanctuary (ministry), Market (business), Vault (money) and Den (home, marriage, health, rest)."
+    }
 }
 
 /// One page's move in the plan.
@@ -50,10 +95,23 @@ enum NoteHouses {
 
     // What a page is about → (house key, room). Each word or phrase found adds its weight.
     private static let rules: [(house: String, room: String, words: [(String, Int)])] = [
-        ("church", "Sermons", [("sermon", 3), ("preach", 3), ("central message", 3), ("central theme", 3), ("primary scripture", 3), ("altar call", 3), ("pastoral", 2), ("congregation", 1), ("the church", 1)]),
-        ("church", "Admin", [("bylaws", 3), ("tax exempt", 3), ("exemption", 2), ("order of service", 3), ("intro letter", 3), ("logo", 1), ("ministry", 1), ("501(c)", 3), ("incorporat", 2)]),
+        ("church", "Sermons", [("sermon", 3), ("preach", 3), ("central message", 3), ("central theme", 3), ("primary scripture", 3), ("altar call", 3), ("climactic close", 3), ("textual background", 3), ("congregation", 1), ("the church", 1)]),
+        ("church", "Sermon Tools & Templates", [("c.r.a.c", 5), ("crac", 4), ("sermon flow", 5), ("sermon model", 5), ("sermon tool", 5), ("sermon template", 5), ("study template", 5), ("template", 2)]),
+        ("church", "Preaching Calendar", [("preaching calendar", 6), ("preaching schedule", 6), ("sermon calendar", 6), ("sermon series plan", 5)]),
+        ("church", "Command Center", [("command center", 5), ("weekly rhythm", 4), ("church dna", 5), ("mission statement", 4), ("core values", 3), ("church vision", 4), ("flock dashboard", 5), ("governance", 3)]),
+        ("church", "Admin Documents", [("bylaws", 3), ("tax exempt", 3), ("exemption", 2), ("order of service", 3), ("intro letter", 3), ("logo", 1), ("ministry", 1), ("501(c)", 3), ("incorporat", 2),
+                                       ("protocol", 3), ("handbook", 3), ("policy", 2), ("membership class", 4), ("membership group", 4), ("constitution", 3), ("sponsor", 2), ("reading schedule", 3)]),
+        ("church", "Bible Studies", [("bible study", 4), ("anchor question", 5), ("one-sentence aim", 5), ("study guide", 3)]),
+        ("church", "Sabbath Classes", [("sabbath class", 6), ("sabbath school", 6), ("sabbath lesson", 6)]),
+        ("church", "Feasts Classes", [("feast class", 6), ("feasts class", 6), ("feast lesson", 6), ("feasts lesson", 6)]),
+        ("church", "Bible in a Year", [("bible in a year", 6), ("reading plan", 4), ("discipleship program", 5)]),
+        ("church", "Bible Basics", [("bible basics", 6), ("new believer", 4), ("foundations class", 5)]),
+        ("church", "Kids' Classes", [("kids class", 6), ("kid's class", 6), ("kids' class", 6), ("children's church", 6), ("children's lesson", 6), ("sunday school", 4), ("children's sabbath", 6)]),
+        ("church", "Consecration", [("consecration", 5), ("consecrate", 4), ("fasting", 3), ("fast day", 3)]),
+        ("church", "Flock Care", [("pastoral care", 5), ("counseling", 3), ("member roadmap", 5), ("roadmap for", 2), ("visitation", 4), ("shepherd", 3), ("check in on", 2), ("follow up with", 2), ("pastoral", 2)]),
+        ("church", "Fellowship", [("fellowship", 3), ("convocation", 5), ("credentials", 3), ("ordination", 4), ("pastor's walk", 5)]),
         ("church", "Meetings", [("minutes", 2), ("pastor's meeting", 3), ("pastors meeting", 3), ("leaders meeting", 3), ("men's meeting", 3), ("church meeting", 3)]),
-        ("church", "Teaching", [("lesson", 2), ("class", 1), ("study guide", 2), ("bible study", 2), ("teaching", 2), ("course", 1)]),
+        ("church", "Teaching", [("lesson", 2), ("class", 1), ("teaching", 2), ("course", 1)]),
         ("church", "Ministries", [("helps ministry", 3), ("usher", 3), ("outreach", 2), ("volunteer", 2), ("evangelism", 2), ("discipleship", 2)]),
         ("church", "Finance", [("tithe", 3), ("tithing", 3), ("offering", 2), ("church budget", 3)]),
         ("faith", "Word Studies", [("strong's", 3), ("hebrew", 2), ("greek", 2), ("etymology", 3), ("in the hebrew", 3)]),
@@ -62,7 +120,9 @@ enum NoteHouses {
         ("faith", "Prayer", [("prayer list", 3), ("pray for", 2), ("prayer", 1)]),
         ("home", "Meals & Recipes", [("recipe", 3), ("tablespoon", 2), ("teaspoon", 2), ("cups of", 2), ("grocery", 2), ("meals", 2), ("ingredients", 2)]),
         ("home", "Kids", [("kids", 1), ("school", 1), ("bedtime", 2), ("homework", 2), ("children", 1)]),
-        ("home", "Marriage", [("my wife", 2), ("date night", 3), ("marriage", 2), ("anniversary", 2)]),
+        ("home", "Marriage", [("my wife", 2), ("my husband", 2), ("date night", 3), ("marriage", 2), ("anniversary", 2)]),
+        ("home", "Daily Habits & Rhythms", [("daily habits", 4), ("habit tracker", 4), ("morning declaration", 4), ("character log", 4), ("evening self-evaluation", 4)]),
+        ("home", "Joy & Sabbath", [("family fun", 4), ("movie night", 3), ("sabbath rest", 4), ("game night", 3)]),
         ("home", "House Projects", [("paint", 2), ("limewash", 3), ("home depot", 2), ("lowe's", 2), ("repair", 2), ("supplies", 1)]),
         ("home", "Preparedness", [("emergency", 2), ("blackout", 3), ("preparedness", 3), ("first aid", 2)]),
         ("work", "Meetings", [("action items", 1), ("workload", 2), ("job tracking", 3), ("bids", 2), ("rfq", 3), ("estimat", 2), ("pricing", 1), ("vendor", 2)]),
@@ -83,16 +143,22 @@ enum NoteHouses {
         let ws = (NotePath.workspace(path) ?? "").lowercased()
         let leaf = NotePath.leaf(path)
         let l = leaf.lowercased()
-        if ws.contains("ministry") || ws.contains("church") || l.contains("church") || l.contains("ministry") {
+        if let exact = HouseBlueprint.churchRooms.first(where: { $0.lowercased() == l }),
+           ws.contains("ministry") || ws.contains("church") || ws.contains("sanctuary") {
+            return ("church", exact)
+        }
+        if l == "admin" && (ws.contains("church") || ws.contains("ministry")) { return ("church", "Admin Documents") }
+        if ws.contains("ministry") || ws.contains("church") || ws.contains("sanctuary") || l.contains("church") || l.contains("ministry") {
             if l.contains("meeting") { return ("church", "Meetings") }
             if l.contains("teach") || l.contains("class") || l.contains("lesson") { return ("church", "Teaching") }
             if l.contains("sermon") || l.contains("message") { return ("church", "Sermons") }
             if l.contains("bible") || l.contains("reading") || l.contains("study") { return ("faith", "Bible Reading") }
-            if l.contains("admin") || l.contains("legal") { return ("church", "Admin") }
+            if l.contains("admin") || l.contains("legal") || l.contains("document") { return ("church", "Admin Documents") }
+            if l.contains("care") || l.contains("flock") || l.contains("shepherd") { return ("church", "Flock Care") }
             return ("church", leaf)
         }
         if l.contains("weekly digest") || l.contains("weekly review") || l == "reviews" { return ("life", "Weekly Reviews") }
-        if ws.contains("life os") || l.contains("goals") || l.contains("planning") { return ("life", l.contains("goal") || l.contains("plan") ? "Goals & Planning" : leaf) }
+        if ws.contains("life os") || ws.contains("watchtower") || l.contains("goals") || l.contains("planning") { return ("life", l.contains("goal") || l.contains("plan") ? "Goals & Planning" : leaf) }
         if l.contains("recipe") || l == "meals" || l.contains("cooking") { return ("home", "Meals & Recipes") }
         if l.contains("bible") || l.contains("devotion") || l.contains("prayer") { return ("faith", l.contains("devotion") ? "Devotions" : l.contains("prayer") ? "Prayer" : "Bible Reading") }
         if l.contains("sermon") { return ("church", "Sermons") }
@@ -115,11 +181,40 @@ enum NoteHouses {
         if n.title.hasPrefix("Week of ") { return ("life", "Weekly Reviews", "a weekly digest") }
         // Lots of verses and no stronger signal: a teaching.
         let refs = scriptureRef?.numberOfMatches(in: body, range: NSRange(body.startIndex..., in: body)) ?? 0
-        if refs >= 4 && best.2 < 4 { return ("church", "Teaching", "\(refs) scripture references") }
-        if best.2 >= 3 { return (best.0, best.1, "mentions " + best.3.prefix(3).map { "“\($0)”" }.joined(separator: ", ")) }
+        if refs >= 4 && best.2 < 4 { return ("church", teachingRoom(n), "\(refs) scripture references") }
+        if best.2 >= 3 {
+            let why = "mentions " + best.3.prefix(3).map { "“\($0)”" }.joined(separator: ", ")
+            if best.0 == "church" && best.1 == "Sermons" { let s = sermonRoom(n); return ("church", s.room, s.why) }
+            if best.0 == "church" && best.1 == "Teaching" { return ("church", teachingRoom(n), why) }
+            return (best.0, best.1, why)
+        }
         // Untouched for two years: the archive.
         if n.updatedAt < Date().addingTimeInterval(-2 * 365 * 86_400) { return ("archive", "Old", "not opened in 2+ years") }
         return nil
+    }
+
+    private static let preachedDate = try? NSRegularExpression(pattern: #"date preached:\s*[0-9a-z]"#)
+
+    /// Sermons split into drafts (still being written) and preached (done), the way sermon prep is laid out.
+    static func sermonRoom(_ n: Note) -> (room: String, why: String) {
+        let t = (n.title + "\n" + String(n.plainText.prefix(1500))).lowercased()
+        if t.contains("draft") || t.contains("work in progress") { return ("Sermon Drafts", "marked as a draft") }
+        if t.contains("preached on") || t.contains("preached at")
+            || (preachedDate?.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil) { return ("Preached Sermons", "has a date preached") }
+        if n.updatedAt > Date().addingTimeInterval(-30 * 86_400) { return ("Sermon Drafts", "a sermon still being worked on") }
+        return ("Preached Sermons", "a sermon finished a while ago")
+    }
+
+    /// Which class room a teaching belongs in, by what it says; plain studies go in Bible Studies.
+    static func teachingRoom(_ n: Note) -> String {
+        let t = (n.title + "\n" + String(n.plainText.prefix(1500))).lowercased()
+        if t.contains("kids") || t.contains("kid's") || t.contains("children") { return "Kids' Classes" }
+        if t.contains("sabbath") { return "Sabbath Classes" }
+        if t.contains("feast") || t.contains("passover") || t.contains("tabernacles") || t.contains("unleavened") { return "Feasts Classes" }
+        if t.contains("bible in a year") || t.contains("reading plan") || t.contains("discipleship") { return "Bible in a Year" }
+        if t.contains("basics") || t.contains("new believer") || t.contains("foundation") { return "Bible Basics" }
+        if t.contains("consecrat") { return "Consecration" }
+        return "Bible Studies"
     }
 
     /// Builds the whole plan: folders moved in by name, loose pages filed by content. Reading every page's text
@@ -127,7 +222,14 @@ enum NoteHouses {
     /// (doing it in one go froze Notes for up to 4 seconds, Slow moments build 277).
     static func plan(_ notes: [Note], houses: [HouseBlueprint]) async -> [HouseMove] {
         let byKey = Dictionary(uniqueKeysWithValues: houses.filter(\.on).map { ($0.key, $0) })
-        func path(_ h: String, _ room: String) -> String? { byKey[h].map { NotePath.make($0.name, room) } }
+        func path(_ h: String, _ room: String) -> String? {
+            var (h, room) = (h, room)
+            if let bp = byKey[h], !bp.rooms.contains(room), let r = HouseBlueprint.redirects["\(h)/\(room)"] {
+                let bits = r.split(separator: "/", maxSplits: 1).map(String.init)
+                if bits.count == 2, byKey[bits[0]] != nil { (h, room) = (bits[0], bits[1]) }
+            }
+            return byKey[h].map { NotePath.make($0.name, room) }
+        }
         var out: [HouseMove] = []
         let ids = Set(notes.map(\.id))
         var started = Date()
@@ -139,8 +241,12 @@ enum NoteHouses {
             }
             let title = n.title.isEmpty ? "Untitled" : n.title
             if let f = n.folder, !f.isEmpty {
-                guard let r = room(forFolder: f), let to = path(r.house, r.room), to != f else { continue }
-                out.append(HouseMove(id: n.id, title: title, from: f, to: to, on: true, reason: "was in \(f)"))
+                guard var r = room(forFolder: f) else { continue }
+                var why = "was in \(f)"
+                if r.house == "church" && r.room == "Sermons" { let s = sermonRoom(n); r.room = s.room; why += ", " + s.why }
+                if r.house == "church" && r.room == "Teaching" { r.room = teachingRoom(n) }
+                guard let to = path(r.house, r.room), to != f else { continue }
+                out.append(HouseMove(id: n.id, title: title, from: f, to: to, on: true, reason: why))
             } else if let g = guess(n), let to = path(g.house, g.room) {
                 if n.title.isEmpty && n.plainText.isEmpty { continue }
                 out.append(HouseMove(id: n.id, title: title, from: nil, to: to, on: true, reason: g.reason))
@@ -303,13 +409,41 @@ enum NoteHouses {
                 return ("Sermon · \(date)", "🎙️", [p("Date preached: · Series:"), h("Scripture"), b("Primary: "), b("Supporting: "),
                         h("Central message"), p("One sentence the church should walk out with."), h("Points"), b("1. "), b("2. "), b("3. "),
                         h("Illustrations"), b(), h("Altar call / response"), p(), h("This week, the church will…"), todo()])
+            case "sermon drafts", "preached sermons":
+                // C.R.A.C. sermon flow: a hook, the text's background, three points with three subpoints and three scriptures each, then the close.
+                func point(_ k: Int) -> [NoteBlock] {
+                    [h("Point \(k): "), b("Subpoint · Scripture: "), b("Subpoint · Scripture: "), b("Subpoint · Scripture: ")]
+                }
+                return ("Sermon · \(date)", leaf == "preached sermons" ? "🎙️" : "✍️",
+                        [p("Date preached: · Series: · Text:"), h("Introduction"), b("Hook: "), b("Scene: "),
+                         h("Textual background"), p("Who wrote it, to whom, and what was happening.")]
+                        + point(1) + point(2) + point(3)
+                        + [h("Climactic close"), p("Bring it home: the one thing they carry out the door."), h("Altar call / response"), p()])
+            case "bible studies", "sabbath classes", "feasts classes", "bible basics", "kids' classes", "bible in a year":
+                // C.R.A.C. study: aim, anchor question, then Claim, Reason, Application, Conclusion.
+                let kinds: [String: String] = ["sabbath classes": "Sabbath class", "feasts classes": "Feast class", "bible basics": "Bible Basics",
+                                               "kids' classes": "Kids' class", "bible in a year": "Reading"]
+                let kind = kinds[leaf] ?? "Bible study"
+                return ("\(kind) · \(date)", leaf == "kids' classes" ? "🧒" : "📚",
+                        [h("One-sentence aim"), p(), h("Anchor question"), p(), h("Claim"), p("What the text says."), b("Scripture: "),
+                         h("Reason"), p("Why it's true: the verses that back it up."), b(), h("Application"), p("What changes this week."), todo(),
+                         h("Conclusion"), p(), h("Discussion questions"), b()])
+            case "flock care":
+                return ("Care · \(date)", "🐑", [p("Who: · Last contact:"), h("How they're doing"), p(), h("Needs / prayer"), b(),
+                        h("Next step"), todo("Follow up "), h("Notes"), p()])
+            case "command center":
+                return ("Week of \(date)", "⛪", [h("This week's rhythm"), b("Sabbath: "), b("Midweek: "), b("Admin: "),
+                        h("Flock"), b(), h("Decisions"), b(), h("Next actions"), todo()])
+            case "preaching calendar":
+                return ("Preaching calendar", "🗓️", [h("This month"), b("Week 1 · Text: · Title:"), b("Week 2 · Text: · Title:"),
+                        b("Week 3 · Text: · Title:"), b("Week 4 · Text: · Title:"), h("Series ideas"), b()])
             case "teaching":
                 return ("Lesson · \(date)", "📚", [h("Aim"), p(), h("Scriptures"), b(), h("Teaching outline"), b("1. "), b("2. "), h("Discussion questions"), b(), h("Homework"), todo()])
             case "meetings":
                 return ("Meeting · \(date)", "🤝", [p("Who: · Where:"), h("Agenda"), b(), h("Notes"), p(), h("Decisions"), b(), h("Action items"), todo()])
             case "ideas":
                 return ("Idea · \(date)", "💡", [h("The idea"), p(), h("Why it matters"), p(), h("First small step"), todo()])
-            case "admin":
+            case "admin", "admin documents":
                 return ("Admin · \(date)", "🗂️", [h("What it is"), p(), h("Due"), p(), h("Steps"), todo(), h("Documents / links"), b()])
             case "meals & recipes":
                 return ("Recipe", "🍽️", [h("Ingredients"), b(), h("Steps"), b("1. "), h("Notes"), p()])
@@ -420,6 +554,7 @@ struct HouseSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var notes: [Note]
     @State private var houses = HouseBlueprint.defaults
+    @AppStorage("notes.houses.layout") private var layout = HouseLayout.areas.rawValue
     @State private var step = 0
     @State private var moves: [HouseMove] = []
     @State private var featured = "church"
@@ -456,7 +591,10 @@ struct HouseSetupView: View {
                     }
                 }
             }
-            .onAppear(perform: prefill)
+            .onAppear {
+                houses = HouseBlueprint.set(HouseLayout(rawValue: layout) ?? .areas)
+                prefill()
+            }
             .onDisappear { planTask?.cancel() }
         }
         .presentationDetents([.large])
@@ -467,6 +605,19 @@ struct HouseSetupView: View {
             Section {
                 Text("Each house is an area of your life with the same kinds of rooms inside. Name them your way: your church, your brand, your business. Nothing moves until you see the preview.")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
+            Section {
+                Picker("Layout", selection: $layout) {
+                    ForEach(HouseLayout.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: layout) { _, _ in
+                    withAnimation { houses = HouseBlueprint.set(HouseLayout(rawValue: layout) ?? .areas); featured = "church"; prefill() }
+                }
+            } header: {
+                Text("Layout").textCase(nil)
+            } footer: {
+                Text((HouseLayout(rawValue: layout) ?? .areas).blurb)
             }
             directionsSection
             ForEach($houses) { $h in
@@ -485,7 +636,8 @@ struct HouseSetupView: View {
                         }
                     }
                 } footer: {
-                    if h.key == "church" { Text("Tip: type your church's name here. It becomes its own house with sermons, teaching, admin, meetings and more.") }
+                    if h.key == "church" { Text("Tip: type your church's name here. It's laid out like a ministry hub: command center and admin documents, sermon drafts and preached sermons, tools and templates, the preaching calendar, every kind of class, flock care and fellowship.") }
+                    if h.key == "money" { Text("Income, monthly obligations, budget and debt, investments.") }
                     if h.key == "content" { Text("Your channel or brand's name.") }
                     if h.key == "business" { Text("Your business's name.") }
                 }
@@ -584,6 +736,7 @@ struct HouseSetupView: View {
 
     /// Uses the names of houses you already have where they match (a workspace with "church" in it, and so on).
     private func prefill() {
+        guard (HouseLayout(rawValue: layout) ?? .areas) == .areas else { return }      // four rooms keeps its own names
         let existing = Set(notes.compactMap(\.folder).compactMap(NotePath.workspace))
         for i in houses.indices {
             let k = houses[i].key
