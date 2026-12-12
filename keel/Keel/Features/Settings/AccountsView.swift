@@ -384,7 +384,7 @@ struct RemindersSettings: View {
                     Text("Inbox").tag("Inbox")
                     ForEach(CalendarService.shared.reminderLists, id: \.calendarIdentifier) { Text($0.title).tag($0.title) }
                 }
-            } footer: { Text("New tasks go here unless you add one with ~ListName.") }
+            } footer: { Text("New tasks go here unless you add one with ~ListName. In Reminders, tasks only go into a list with the same name. Everything else goes into Keel's own list, “Keel”, which only you can see. A list you share, like ~Family, shares those tasks.") }
             Section {
                 ForEach(CalendarService.shared.reminderLists, id: \.calendarIdentifier) { l in
                     HStack { Circle().fill(Color(cgColor: l.cgColor)).frame(width: 12, height: 12); Text(l.title) }

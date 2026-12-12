@@ -292,6 +292,16 @@ final class CalendarService {
         let defaultList = store.defaultCalendarForNewReminders()?.title
         let out = await worker.applyReminders(snaps, lists: lists, defaultList: defaultList)
         if !failed.isEmpty { ReminderFailures.keepOnly(out.allIds) }
+        // Once: tasks Keel put in your default Reminders list (often shared with family) move to Keel's own list.
+        let movedKey = "reminders.movedPrivate.v1"
+        if !UserDefaults.standard.bool(forKey: movedKey), let def = store.defaultCalendarForNewReminders() {
+            let inDefault = Set(reminders.filter { $0.calendar?.calendarIdentifier == def.calendarIdentifier }.map(\.calendarItemIdentifier))
+            if !inDefault.isEmpty {
+                let linked = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.ekReminderId != nil }))) ?? []
+                for t in linked where t.listName != def.title && inDefault.contains(t.ekReminderId ?? "") { try? push(t) }
+            }
+            UserDefaults.standard.set(true, forKey: movedKey)
+        }
         // Deleted in Reminders → delete in Keel (double-checked so a failed fetch can never wipe tasks).
         let offLists = Self.ids(Self.hiddenListsKey)
         let gone = out.missing.filter { m in
@@ -312,7 +322,7 @@ final class CalendarService {
     /// (and out of any routine that list feeds). Moving a reminder into a real list in Reminders still moves the task.
     nonisolated static func listAfterPull(keel: String, reminders: String?, lists: [String], defaultList: String?) -> String {
         guard let reminders, reminders != keel else { return keel }
-        if reminders == defaultList && !lists.contains(keel) { return keel }
+        if (reminders == defaultList || reminders == privateListName) && !lists.contains(keel) { return keel }
         return reminders
     }
 
@@ -338,19 +348,41 @@ final class CalendarService {
         return off.isEmpty ? reminderLists : reminderLists.filter { !off.contains($0.calendarIdentifier) }
     }
 
+    /// Keel's own Reminders list, only yours. Tasks whose Keel list has no Reminders list of the same name go
+    /// here, never into your default Reminders list: that one is often shared with family, and everyone on a
+    /// shared list gets your tasks and their alerts. Only a list you pick by name (~Family) is shared on purpose.
+    nonisolated static let privateListName = "Keel"
+    private func privateList() -> EKCalendar? {
+        if let c = reminderLists.first(where: { $0.title == Self.privateListName && $0.allowsContentModifications }) { return c }
+        let cal = EKCalendar(for: .reminder, eventStore: store)
+        cal.title = Self.privateListName
+        cal.cgColor = UIColor.systemIndigo.cgColor
+        guard let source = store.defaultCalendarForNewReminders()?.source
+                ?? store.sources.first(where: { $0.sourceType == .calDAV || $0.sourceType == .local }) else { return nil }
+        cal.source = source
+        do { try store.saveCalendar(cal, commit: true) } catch { return nil }
+        reminderListCache = nil
+        return cal
+    }
+
     private func pushNow(_ t: TaskItem) throws {
         let r: EKReminder
         if let id = t.ekReminderId, let existing = store.calendarItem(withIdentifier: id) as? EKReminder {
             r = existing
         } else {
             r = EKReminder(eventStore: store)
-            r.calendar = usableLists.first { $0.title == t.listName } ?? store.defaultCalendarForNewReminders()
+            r.calendar = usableLists.first { $0.title == t.listName } ?? privateList() ?? store.defaultCalendarForNewReminders()
         }
         if let list = usableLists.first(where: { $0.title == t.listName }), list != r.calendar { r.calendar = list }
-        // A list Reminders won't let Keel write to (shared read-only, a work account, or deleted): use your default
-        // list (or any list that accepts changes) instead of failing every time.
+        // Sitting in your default Reminders list only because its Keel list has no Reminders list (how Keel used to
+        // do it): move it to Keel's private list, so people that default list is shared with stop seeing it.
+        else if let def = store.defaultCalendarForNewReminders(), r.calendar?.calendarIdentifier == def.calendarIdentifier,
+                def.title != t.listName, let mine = privateList() { r.calendar = mine }
+        // A list Reminders won't let Keel write to (shared read-only, a work account, or deleted): use Keel's own
+        // list (or your default, or any list that accepts changes) instead of failing every time.
         if r.calendar == nil || r.calendar?.allowsContentModifications == false {
-            r.calendar = [store.defaultCalendarForNewReminders()].compactMap { $0 }.first(where: \.allowsContentModifications)
+            r.calendar = privateList()
+                ?? [store.defaultCalendarForNewReminders()].compactMap { $0 }.first(where: \.allowsContentModifications)
                 ?? reminderLists.first(where: \.allowsContentModifications)
         }
         r.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled" : t.title
