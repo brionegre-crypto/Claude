@@ -5,7 +5,6 @@ import SwiftData
 /// fit your plan, your diets, brain foods, and every food tool, on one page (no digging through menus).
 struct BodyFoodPage: View {
     @Query private var entries: [FoodEntry]           // the last 7 days
-    @Environment(\.modelContext) private var ctx
     @State private var healthTotals: NutritionFacts?
     @State private var weight: Double?
     @AppStorage(PersonalDiets.builtInKey) private var builtIn = true

@@ -411,14 +411,14 @@ enum NoteHouses {
                         h("Illustrations"), b(), h("Altar call / response"), p(), h("This week, the church will…"), todo()])
             case "sermon drafts", "preached sermons":
                 // C.R.A.C. sermon flow: a hook, the text's background, three points with three subpoints and three scriptures each, then the close.
-                func point(_ k: Int) -> [NoteBlock] {
-                    [h("Point \(k): "), b("Subpoint · Scripture: "), b("Subpoint · Scripture: "), b("Subpoint · Scripture: ")]
+                var out: [NoteBlock] = [p("Date preached: · Series: · Text:"), h("Introduction"), b("Hook: "), b("Scene: "),
+                                        h("Textual background"), p("Who wrote it, to whom, and what was happening.")]
+                for k in 1...3 {
+                    out.append(h("Point \(k): "))
+                    for _ in 0..<3 { out.append(b("Subpoint · Scripture: ")) }
                 }
-                return ("Sermon · \(date)", leaf == "preached sermons" ? "🎙️" : "✍️",
-                        [p("Date preached: · Series: · Text:"), h("Introduction"), b("Hook: "), b("Scene: "),
-                         h("Textual background"), p("Who wrote it, to whom, and what was happening.")]
-                        + point(1) + point(2) + point(3)
-                        + [h("Climactic close"), p("Bring it home: the one thing they carry out the door."), h("Altar call / response"), p()])
+                out.append(contentsOf: [h("Climactic close"), p("Bring it home: the one thing they carry out the door."), h("Altar call / response"), p()])
+                return ("Sermon · \(date)", leaf == "preached sermons" ? "🎙️" : "✍️", out)
             case "bible studies", "sabbath classes", "feasts classes", "bible basics", "kids' classes", "bible in a year":
                 // C.R.A.C. study: aim, anchor question, then Claim, Reason, Application, Conclusion.
                 let kinds: [String: String] = ["sabbath classes": "Sabbath class", "feasts classes": "Feast class", "bible basics": "Bible Basics",
