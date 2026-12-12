@@ -343,6 +343,8 @@ struct NotesView: View {
             .navigationDestination(item: $openHouse) { h in housePage(h.name) }
             .onAppear {
                 housesUndoable = NoteHouses.canUndo
+                NoteHouses.addChurchRooms(notes: notes)
+                emptyFoldersRaw = UserDefaults.standard.string(forKey: "notes.emptyFolders") ?? emptyFoldersRaw
                 // Houses is the new home for Notes; your old layout stays one tap away in the Layout menu.
                 if !UserDefaults.standard.bool(forKey: "notes.houses.v1") {
                     UserDefaults.standard.set(true, forKey: "notes.houses.v1")
@@ -1247,6 +1249,8 @@ extension NotesView {
     private static let quickKinds: [(room: String, label: String, icon: String)] = [
         ("Sermons", "Sermon", "mic"), ("Teaching", "Lesson", "book"), ("Meetings", "Minutes", "person.2"),
         ("Ideas", "Idea", "lightbulb"), ("Admin", "Admin", "folder"), ("Meals & Recipes", "Recipe", "fork.knife"),
+        ("Sermon Drafts", "Sermon", "mic"), ("Bible Studies", "Study", "book"), ("Sabbath Classes", "Sabbath class", "sun.max"),
+        ("Flock Care", "Care note", "heart"), ("Admin Documents", "Document", "doc.text"),
     ]
 
     @ViewBuilder fileprivate func housePage(_ name: String) -> some View {
@@ -1274,15 +1278,53 @@ extension NotesView {
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
             }
-            Section {
-                FlexGrid(columns: 2, spacing: 12) {
-                    ForEach(rooms.filter { $0.name != nil }) { f in folderCard(f) }
-                    NewFolderCard { newFolderName = ""; newFolderWorkspace = name; creatingFolder = true }
+            let leaves = Set(rooms.compactMap(\.name).map(NotePath.leaf))
+            if leaves.intersection(HouseBlueprint.churchRooms).count >= 4 {
+                // A ministry hub: rooms grouped into areas, like the command center and sermon prep pages.
+                let oldCount = rooms.filter { f in f.name.map { ["Sermons", "Teaching", "Admin"].contains(NotePath.leaf($0)) } ?? false }.reduce(0) { $0 + $1.count }
+                if oldCount > 0 {
+                    Section {
+                        Button { showHouseSetup = true } label: {
+                            Label("Sort \(oldCount) pages from Sermons, Teaching and Admin into the new rooms", systemImage: "wand.and.stars")
+                                .font(DS.Font.caption.weight(.semibold))
+                        }
+                    } footer: { Text("Drafts and preached sermons, each kind of class, admin documents. You see every move first.") }
                 }
-                .padding(.vertical, 4)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
-                .listRowBackground(Color.clear)
-            } header: { sectionHeader("Rooms", "\(rooms.count)") }
+                ForEach(NoteHouses.churchAreas.indices, id: \.self) { i in
+                    let area = NoteHouses.churchAreas[i]
+                    let these = rooms.filter { f in f.name.map { area.rooms.contains(NotePath.leaf($0)) } ?? false }
+                        .sorted { (area.rooms.firstIndex(of: NotePath.leaf($0.name ?? "")) ?? 0) < (area.rooms.firstIndex(of: NotePath.leaf($1.name ?? "")) ?? 0) }
+                    if !these.isEmpty {
+                        Section {
+                            FlexGrid(columns: 2, spacing: 12) { ForEach(these) { f in folderCard(f) } }
+                                .padding(.vertical, 4)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                                .listRowBackground(Color.clear)
+                        } header: { sectionHeader("\(area.icon) \(area.title)", "\(these.reduce(0) { $0 + $1.count })") }
+                    }
+                }
+                let grouped = Set(NoteHouses.churchAreas.flatMap(\.rooms))
+                let more = rooms.filter { f in f.name.map { !grouped.contains(NotePath.leaf($0)) } ?? false }
+                Section {
+                    FlexGrid(columns: 2, spacing: 12) {
+                        ForEach(more) { f in folderCard(f) }
+                        NewFolderCard { newFolderName = ""; newFolderWorkspace = name; creatingFolder = true }
+                    }
+                    .padding(.vertical, 4)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                } header: { sectionHeader("More rooms", more.isEmpty ? nil : "\(more.count)") }
+            } else {
+                Section {
+                    FlexGrid(columns: 2, spacing: 12) {
+                        ForEach(rooms.filter { $0.name != nil }) { f in folderCard(f) }
+                        NewFolderCard { newFolderName = ""; newFolderWorkspace = name; creatingFolder = true }
+                    }
+                    .padding(.vertical, 4)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                } header: { sectionHeader("Rooms", "\(rooms.count)") }
+            }
             if !recentPages.isEmpty {
                 Section { ForEach(recentPages) { row($0, showSnippet: false) } } header: { sectionHeader("Recent in this house", nil) }
             }

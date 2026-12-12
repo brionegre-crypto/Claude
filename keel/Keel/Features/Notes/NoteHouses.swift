@@ -377,6 +377,40 @@ enum NoteHouses {
         try? ctx.save()
     }
 
+    /// The church house, grouped the way a ministry hub is: command center, sermon prep and teaching, the flock, fellowship.
+    static let churchAreas: [(title: String, icon: String, rooms: [String])] = [
+        ("Command Center", "⛪", ["Command Center", "Admin Documents", "Meetings", "Finance"]),
+        ("Sermon Prep & Teaching", "📖", ["Sermon Drafts", "Preached Sermons", "Sermon Tools & Templates", "Preaching Calendar",
+                                         "Bible Studies", "Sabbath Classes", "Feasts Classes", "Bible in a Year", "Bible Basics", "Kids' Classes", "Consecration"]),
+        ("Flock Care", "🐑", ["Flock Care", "Ministries"]),
+        ("Fellowship", "🤝", ["Fellowship", "Feasts & Events"]),
+    ]
+
+    /// Houses built before the ministry-hub rooms existed get them, once: every church room that's missing is added
+    /// (empty, ready to use). Nothing moves; pages in the old rooms stay until you sort them.
+    static func addChurchRooms(notes: [Note]) {
+        let d = UserDefaults.standard
+        let key = "notes.houses.churchRooms.v1"
+        guard !d.bool(forKey: key) else { return }
+        var empty = (d.string(forKey: "notes.emptyFolders") ?? "").split(separator: "\n").map(String.init)
+        let paths = Set(notes.compactMap(\.folder)).union(empty)
+        let icons = NotePath.icons
+        let houses = Set(paths.compactMap(NotePath.workspace)).filter { w in
+            let l = w.lowercased()
+            return l.contains("church") || l.contains("sanctuary") || (l.contains("ministry") && !l.contains("men")) || icons[w] == "⛪️" || icons[w] == "🏛️"
+        }
+        guard !houses.isEmpty else { return }          // no church house yet: try again next time
+        let lower = Set(paths.map { $0.lowercased() })
+        for h in houses {
+            for r in HouseBlueprint.churchRooms {
+                let p = NotePath.make(h, r)
+                if !lower.contains(p.lowercased()) { empty.append(p) }
+            }
+        }
+        d.set(empty.joined(separator: "\n"), forKey: "notes.emptyFolders")
+        d.set(true, forKey: key)
+    }
+
     static var canUndo: Bool { UserDefaults.standard.dictionary(forKey: undoKey) != nil }
 
     static func undo(notes: [Note], ctx: ModelContext) {
