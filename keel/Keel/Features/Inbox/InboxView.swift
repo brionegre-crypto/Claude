@@ -565,7 +565,7 @@ struct InboxView: View {
             let newOther = items.filter { !$0.isRead && !freshIds.contains($0.id) && $0.receivedAt > since }
             Section {
                 if fresh.isEmpty {
-                    Label("Nobody's waiting on you. Calm waters.", systemImage: "sailboat").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                    Label("Nobody's waiting on you.", systemImage: "sailboat").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
                 ForEach(Array(fresh.enumerated()), id: \.element.id) { i, e in row(e).environment(\.waypointNumber, i + 1) }
             } header: {
@@ -580,7 +580,7 @@ struct InboxView: View {
                 }
                 .textCase(nil)
             }
-            Section { Waterline(label: "Below the waterline · updates, newsletters, everything else") }
+            Section { Waterline(label: "Updates, newsletters and everything else") }
                 .listRowBackground(Color.clear)
             let rest = items.filter { !freshIds.contains($0.id) }
             ForEach(["Today", "Yesterday", "This week", "Older"], id: \.self) { name in

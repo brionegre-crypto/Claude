@@ -5,7 +5,7 @@ import UserNotifications
 import Contacts
 import EventKit
 
-/// First run: a few minutes that leave Keel set up for you. Every step can be skipped.
+/// First run: a short tour, then about three minutes of setup that Keel does most of. Every step can be skipped.
 struct OnboardingFlow: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("onboarding.done") private var done = false
@@ -31,9 +31,12 @@ struct OnboardingFlow: View {
     @State private var showDiscover = false
     @State private var showClaudeConnector = false
     @State private var page = 0
+    @State private var allowingAll = false
 
-    /// welcome · connect your apps · tour of Keel · Today style · about you · Claude · done
+    /// tour · what setup involves · connect your apps · calendars · make it yours · Claude · done
     private let steps = 7
+    /// Minutes of setup left at each step, shown so nobody is surprised by how long it takes.
+    private let minutesLeft = [3, 3, 3, 2, 1, 1, 0]
     @State private var showImport = false
     @State private var claudeKey = ""
     @State private var keyTesting = false
@@ -43,14 +46,21 @@ struct OnboardingFlow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ProgressView(value: Double(step + 1), total: Double(steps)).tint(DS.Palette.accent).padding()
+            VStack(spacing: 6) {
+                ProgressView(value: Double(step + 1), total: Double(steps)).tint(DS.Palette.accent)
+                if step >= 2 && step < steps - 1 {
+                    Text("Setup \(step - 1) of 4 · \(minutesLeft[step] <= 1 ? "about a minute left" : "about \(minutesLeft[step]) minutes left")")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).monospacedDigit()
+                }
+            }
+            .padding()
             ScrollView {
                 VStack(spacing: DS.Space.l) {
                     switch step {
-                    case 0: welcome
-                    case 1: connect
-                    case 2: explore
-                    case 3: today
+                    case 0: explore
+                    case 1: setupPlan
+                    case 2: connect
+                    case 3: calendars
                     case 4: you
                     case 5: ownClaude
                     default: finished
@@ -61,11 +71,15 @@ struct OnboardingFlow: View {
             }
             VStack(spacing: DS.Space.s) {
                 Button { next() } label: {
-                    Text(step == steps - 1 ? "Open Today" : "Continue")
+                    Text(step == steps - 1 ? "Open Today" : step == 0 ? "Set up Keel" : step == 1 ? "Start" : "Continue")
                         .font(DS.Font.headline).frame(maxWidth: .infinity).padding(.vertical, DS.Space.m)
                         .background(DS.Palette.accent, in: Capsule()).foregroundStyle(.white)
                 }
-                if step > 0 && step < steps - 1 {
+                if step == 0 {
+                    Button("Skip the tour") { next() }.font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                } else if step == 1 {
+                    Button("Set up later") { finish() }.font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                } else if step < steps - 1 {
                     Button("Skip this step") { next() }.font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
             }
@@ -92,32 +106,46 @@ struct OnboardingFlow: View {
         }
     }
 
-    private var welcome: some View {
+    /// Before any setup: how long it takes and what's in it, so nothing comes as a surprise.
+    private var setupPlan: some View {
         VStack(spacing: DS.Space.l) {
-            HorizonHeader(title: "Welcome to Keel", detail: "Your second brain, on calm water")
-            Text("Email, calendar, tasks, notes and habits in one calm place, built for busy brains. The sky above every screen follows your day; what needs you sits above the waterline.")
-                .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                bullet("1.circle.fill", "One thing at a time", "Today shows your single best next step, not a wall of everything.")
-                bullet("sparkles", "Keel does the prep", "Replies drafted, your day balanced, inbox sorted. You approve with a tap.")
-                bullet("lock.shield.fill", "Private by design", "AI runs on your iPhone with Apple Intelligence. Your notes, tasks and mail stay on your devices and in your own iCloud.")
+            hero("timer", .blue, "Setup takes about 3 minutes", "Keel does most of it. Skip anything and finish later in Settings.")
+            VStack(spacing: DS.Space.s) {
+                planRow("link", "Connect your apps", "1 min")
+                planRow("calendar", "Pick your calendars", "30 sec")
+                planRow("person.crop.circle", "Make it yours", "1 min")
+                planRow("sparkles", "Add Claude (optional)", "30 sec")
             }
-            // One tap: your devices stay in sync through your iCloud, and Keel's server gives you your own private
-            // space. Claude help comes from your own key (the Claude step). Optional; Skip works too.
             if account.isSignedIn {
                 Label(account.serverMessage ?? "Signed in with Apple.", systemImage: "checkmark.circle.fill")
-                    .font(DS.Font.caption).foregroundStyle(DS.Palette.calm).multilineTextAlignment(.leading)
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
             } else {
                 VStack(spacing: 6) {
                     SignInWithAppleButton(.signIn) { req in req.requestedScopes = [.fullName, .email] }
-                        onCompletion: { result in Task { await account.handle(result) } }
+                        onCompletion: { result in Task { await account.handle(result); fillName() } }
                         .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
                         .frame(height: 48)
-                    Text("Gives you your own private Keel space and keeps your devices in sync. You can skip and do it later in Settings → Account.")
-                        .font(.caption2).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
+                    Text("Keeps your devices in sync. Optional.")
+                        .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                 }
             }
         }
+    }
+
+    private func planRow(_ icon: String, _ title: String, _ time: String) -> some View {
+        HStack(spacing: DS.Space.m) {
+            Image(systemName: icon).font(.body.weight(.semibold)).foregroundStyle(DS.Palette.accent).frame(width: 28)
+            Text(title).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+            Spacer()
+            Text(time).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).monospacedDigit()
+        }
+        .padding(DS.Space.m)
+        .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
+    }
+
+    /// Your first name from Sign in with Apple, so you don't have to type it.
+    private func fillName() {
+        if name.isEmpty, let first = account.name.split(separator: " ").first { name = String(first) }
     }
 
     private func bullet(_ icon: String, _ title: String, _ text: String) -> some View {
@@ -143,37 +171,45 @@ struct OnboardingFlow: View {
     private var connectors: [Connector] {
         var c: [Connector] = [
             Connector(id: "mail", icon: "envelope.fill", color: .blue, title: "Email",
-                      why: "Gmail, Outlook, iCloud, Yahoo or any account. Keel sorts it and finds what needs you.",
+                      why: "Keel sorts it and finds what needs you.",
                       on: !accounts.isEmpty, action: accounts.isEmpty ? "Connect" : "Add another"),
             Connector(id: "calendar", icon: "calendar", color: .red, title: "Calendar & Reminders",
-                      why: "Every calendar on this device, and Apple Reminders synced both ways.",
+                      why: "Your events and reminders, synced both ways.",
                       on: calendarAllowed, action: "Allow"),
             Connector(id: "notify", icon: "bell.badge.fill", color: .orange, title: "Notifications",
-                      why: "Nudges for tasks, medications, water and focus. Never more than you choose.",
+                      why: "Gentle nudges, only the ones you choose.",
                       on: notificationsAllowed, action: "Allow"),
             Connector(id: "notes", icon: "doc.richtext.fill", color: .teal, title: "Your notes",
-                      why: "Bring in Notion, Obsidian, Evernote, Google Keep, Apple Notes or Bear, with folders and links.",
+                      why: "Bring in Notion, Obsidian, Apple Notes and more.",
                       on: notesImported, action: "Import"),
         ]
         if BodyHealth.available {
             c.append(Connector(id: "health", icon: "heart.fill", color: .pink, title: "Apple Health",
-                               why: "Sleep sets your energy for the day; water, steps and workouts fill in Body by themselves.",
+                               why: "Sleep, steps and workouts fill in on their own.",
                                on: healthOn, action: "Connect"))
         }
         #if !targetEnvironment(macCatalyst)
         c.append(Connector(id: "screentime", icon: "hourglass", color: .indigo, title: "Screen Time",
-                           why: "Lets Focus block the apps that pull you away, only while you're focusing.",
+                           why: "Blocks distracting apps while you focus.",
                            on: blockingOn, action: "Allow"))
         #endif
         c.append(Connector(id: "contacts", icon: "person.crop.circle.fill", color: .gray, title: "Contacts",
-                           why: "Birthdays become countdowns, and Keep in touch knows who matters.",
+                           why: "Birthdays and people to keep in touch with.",
                            on: contactsOn, action: "Allow"))
         return c
     }
 
     private var connect: some View {
         VStack(spacing: DS.Space.l) {
-            hero("link.circle.fill", .blue, "Connect your apps", "Each one makes Keel more useful. Connect what you like now; the rest can wait.")
+            hero("link.circle.fill", .blue, "Connect your apps", "One tap allows them all. Or pick one by one.")
+            if connectedCount < connectors.count {
+                Button { Task { await allowAll() } } label: {
+                    Label(allowingAll ? "Asking…" : "Allow all", systemImage: "checkmark.circle").font(DS.Font.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).tint(DS.Palette.accent)
+                .disabled(allowingAll)
+                .accessibilityIdentifier("onboarding.allowAll")
+            }
             Text("\(connectedCount) of \(connectors.count) connected")
                 .font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
                 .accessibilityIdentifier("onboarding.connectedCount")
@@ -181,10 +217,10 @@ struct OnboardingFlow: View {
                 ForEach(connectors) { c in connectorRow(c) }
             }
             Button { showConnected = true } label: {
-                Label("More: Photos, Messages, Siri and Shortcuts", systemImage: "ellipsis.circle").font(DS.Font.caption)
+                Label("More apps", systemImage: "ellipsis.circle").font(DS.Font.caption)
             }
             .buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
-            Text("Everything here stays on your devices. Change any of it later in Settings → Connected Apps.")
+            Text("Stays on your devices. Change it any time in Settings.")
                 .font(.caption2).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
         }
         .task {
@@ -220,6 +256,14 @@ struct OnboardingFlow: View {
         .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
     }
 
+    /// Asks for every permission in a row, so you tap once instead of seven times. Email and notes need you
+    /// to pick an account or app, so they stay one tap each.
+    private func allowAll() async {
+        allowingAll = true; defer { allowingAll = false }
+        for c in connectors where !c.on && c.id != "mail" && c.id != "notes" { await connectNow(c.id) }
+        Haptics.success()
+    }
+
     private func connectNow(_ id: String) async {
         switch id {
         case "mail": showMail = true
@@ -247,45 +291,36 @@ struct OnboardingFlow: View {
     private struct Area { let icon: String, color: Color, title: String, what: String, tips: [String], tryID: String, tryLabel: String }
 
     private let areas: [Area] = [
-        Area(icon: "sun.max.fill", color: .orange, title: "Today", what: "Your day as a few clear jobs and one next step, not a wall of everything.",
-             tips: ["The sky follows your day; what needs you sits above the waterline.", "Feeling overloaded? \"Too much today\" moves what can wait."],
-             tryID: "plan", tryLabel: "Plan my day"),
-        Area(icon: "checklist", color: .blue, title: "Tasks & routines", what: "Capture anything in plain words; Keel adds the date, list and time it really takes.",
-             tips: ["Hold a task to start it now with a Lock Screen timer.", "Turn repeated tasks into a routine that runs itself."],
-             tryID: "routines", tryLabel: "See routines"),
-        Area(icon: "doc.text.fill", color: .teal, title: "Notes & second brain", what: "Pages, links, databases and meeting notes, all searchable and connected.",
-             tips: ["Type [[ to link a page; backlinks show up by themselves.", "Ask your notes a question and get an answer with sources."],
-             tryID: "capture", tryLabel: "Open Capture"),
-        Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "Every account in one inbox, sorted, with replies drafted for you to approve.",
-             tips: ["What needs you rises to the top; newsletters and noise wait below.", "Clear five emails in a minute with Quick replies."],
-             tryID: "quickReplies", tryLabel: "Quick replies"),
-        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything: plan the week, change your calendar, find a note, draft a message.",
-             tips: ["Hold the mic and just talk; Keel turns it into tasks and events.", "It can do things for you, and always asks first."],
-             tryID: "ask", tryLabel: "Ask the Captain"),
-        Area(icon: "scope", color: .red, title: "Focus", what: "Timers, a focus room with company, and blocking of the apps that pull you away.",
-             tips: ["Focus forecast shows your sharpest hours.", "Soft focus hides the inbox; hard focus blocks apps."],
-             tryID: "focusRoom", tryLabel: "Focus room"),
-        Area(icon: "heart.fill", color: .pink, title: "Body & health", what: "Medications, water, food, sleep and training, with Apple Health filling in the rest.",
-             tips: ["Log a meal by describing it or scanning it.", "Water reminders adjust to what you've already had."],
-             tryID: "drinks", tryLabel: "Water & caffeine"),
-        Area(icon: "target", color: .green, title: "Goals", what: "Weekly, monthly and yearly goals that turn into this week's steps.",
-             tips: ["Plan the week on Sunday in two minutes.", "Reviews show how far you've come."],
-             tryID: "goals", tryLabel: "Set a goal"),
-        Area(icon: "wind", color: .mint, title: "When it's too much", what: "A one-minute reset, breathing, and one tiny step to get going again.",
-             tips: ["Tap the lifebuoy on Today any time.", "The Dopamine menu has easy wins when you're low."],
-             tryID: "sos", tryLabel: "Try a reset"),
+        Area(icon: "sun.max.fill", color: .orange, title: "Today", what: "Your day as a few clear jobs and one next step.",
+             tips: ["Too much? Tap “Too much today.”"], tryID: "plan", tryLabel: "Plan my day"),
+        Area(icon: "checklist", color: .blue, title: "Tasks & routines", what: "Type a task in plain words. Keel adds the date, list and time.",
+             tips: ["Repeated tasks become routines."], tryID: "routines", tryLabel: "See routines"),
+        Area(icon: "doc.text.fill", color: .teal, title: "Notes", what: "Pages, links and meeting notes, all searchable.",
+             tips: ["Ask your notes a question."], tryID: "capture", tryLabel: "Open Capture"),
+        Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "Every account in one place, with replies drafted for you.",
+             tips: ["What needs you comes first."], tryID: "quickReplies", tryLabel: "Quick replies"),
+        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything: plan your week, find a note, draft a message.",
+             tips: ["Hold the mic and just talk."], tryID: "ask", tryLabel: "Ask the Captain"),
+        Area(icon: "scope", color: .red, title: "Focus", what: "Timers and app blocking for deep work.",
+             tips: ["See your sharpest hours."], tryID: "focusRoom", tryLabel: "Focus room"),
+        Area(icon: "heart.fill", color: .pink, title: "Body", what: "Medications, water, food and sleep.",
+             tips: ["Log a meal by describing it."], tryID: "drinks", tryLabel: "Water & caffeine"),
+        Area(icon: "target", color: .green, title: "Goals", what: "Big goals turned into this week's steps.",
+             tips: ["Plan the week in two minutes."], tryID: "goals", tryLabel: "Set a goal"),
+        Area(icon: "wind", color: .mint, title: "When it's too much", what: "A one-minute reset and one tiny next step.",
+             tips: ["Tap the lifebuoy on Today."], tryID: "sos", tryLabel: "Try a reset"),
     ]
 
     private var explore: some View {
         VStack(spacing: DS.Space.m) {
-            Text("A quick tour").font(DS.Font.hero)
-            Text("Swipe through the parts of Keel. Tap Try it to open one; close it to come back here.")
+            Text("Welcome to Keel").font(DS.Font.hero)
+            Text("Email, calendar, tasks and notes in one place. Swipe for a quick tour.")
                 .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
             TabView(selection: $page) {
                 ForEach(areas.indices, id: \.self) { i in areaCard(areas[i]).tag(i).padding(.horizontal, 2) }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 390)
+            .frame(height: 320)
             HStack(spacing: 6) {
                 ForEach(areas.indices, id: \.self) { i in
                     Circle().fill(i == page ? DS.Palette.accent : DS.Palette.inkSoft.opacity(0.3)).frame(width: 7, height: 7)
@@ -299,7 +334,7 @@ struct OnboardingFlow: View {
                     .disabled(page == areas.count - 1).accessibilityIdentifier("tour.next")
             }
             .font(DS.Font.caption).buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
-            Button { showDiscover = true } label: { Label("More to find: vault, errands, shared lists and more", systemImage: "square.grid.2x2") }
+            Button { showDiscover = true } label: { Label("More to find", systemImage: "square.grid.2x2") }
                 .font(DS.Font.caption).buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
         }
     }
@@ -328,40 +363,38 @@ struct OnboardingFlow: View {
         .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.card))
     }
 
-    private var today: some View {
+    /// Which calendars and reminder lists Keel uses. Shared ones can be turned off in one tap.
+    private var calendars: some View {
         VStack(spacing: DS.Space.l) {
-            hero("sun.max.fill", .orange, "How should Today feel?", "You can change this any time from Customize Today.")
-            ForEach([("minimal", "Minimal", "Just one thing, up next and who needs you."),
-                     ("balanced", "Balanced", "Plus your plan, meds, check-in and what Keel prepared."),
-                     ("everything", "Everything", "Every card: packages, trips, promises, people and more.")], id: \.0) { option in
-                Button { todayStyle = option.0; Haptics.tap() } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.1).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
-                            Text(option.2).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
-                        }
-                        Spacer()
-                        Image(systemName: todayStyle == option.0 ? "checkmark.circle.fill" : "circle").foregroundStyle(DS.Palette.accent)
-                    }
-                    .padding(DS.Space.m)
-                    .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.chip))
-                }
-                .buttonStyle(.plain)
-            }
+            hero("calendar", .red, "Pick your calendars", "Turn off any that aren't yours, like ones others share with you.")
+            CalendarChoices(compact: true)
         }
     }
 
+    private let todayStyles: [(id: String, title: String, what: String)] = [
+        ("minimal", "Minimal", "Just your next step and who needs you."),
+        ("balanced", "Balanced", "Plus your plan, meds and check-in."),
+        ("everything", "Everything", "Every card Keel has."),
+    ]
+
     private var you: some View {
         VStack(spacing: DS.Space.l) {
-            hero("brain.fill", .pink, "Teach Keel about you", "Optional. It makes plans, drafts and answers feel like yours. Stays on this iPhone.")
-            VStack(spacing: DS.Space.s) {
-                TextField("What should Keel call you?", text: $name).textFieldStyle(.roundedBorder)
+            hero("person.crop.circle.fill", .pink, "Make it yours", "All optional. Stays on this device.")
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
+                Text("Today shows").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
+                Picker("Today shows", selection: $todayStyle) {
+                    ForEach(todayStyles, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.segmented)
+                Text(todayStyles.first { $0.id == todayStyle }?.what ?? "").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                Text("I focus best in the").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
                 Picker("I focus best in the", selection: $focusTime) {
                     Text("Not sure").tag(""); Text("Morning").tag("morning"); Text("Afternoon").tag("afternoon"); Text("Evening").tag("evening")
                 }
                 .pickerStyle(.segmented)
-                TextField("Anything else? (e.g. I work from home, my kids are Leo and Mia)", text: $aboutMe, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
+                TextField("Anything else Keel should know?", text: $aboutMe, axis: .vertical)
+                    .textFieldStyle(.roundedBorder).padding(.top, 6)
             }
             HStack {
                 Button { showMeds = true } label: { Label("Add medications", systemImage: "pills") }.buttonStyle(.bordered)
@@ -369,20 +402,16 @@ struct OnboardingFlow: View {
             }
             .font(DS.Font.caption)
         }
+        .onAppear(perform: fillName)
     }
 
     private var ownClaude: some View {
         VStack(spacing: DS.Space.l) {
-            hero("sparkles", .orange, "Connect your Claude", "Keel's Claude help (the Captain, smarter plans, drafts and meeting notes) runs on your own Claude key. Without one, Keel uses the free Apple Intelligence on this device.")
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                bullet("iphone", "Free without a key", "Apple Intelligence runs on your device. Nothing to set up, nothing to pay.")
-                bullet("key.fill", "Your key, your bill", "With a Claude API key, requests go straight from your device to Anthropic, which bills you per use. Most people spend a few dollars a month.")
-                bullet("exclamationmark.circle", "Not the same as Claude Pro", "A Claude Pro or Max chat subscription can't be connected to other apps. You need an API key from the Anthropic Console, with a payment method added there.")
-            }
+            hero("sparkles", .orange, "Add Claude", "Optional. Keel works free with Apple Intelligence; Claude makes it smarter.")
             Button { showClaudeConnector = true } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("Already pay for Claude? Use Keel inside your Claude app", systemImage: "arrow.left.arrow.right.circle.fill").font(DS.Font.headline)
-                    Text("Add Keel as a connector in Claude (Pro, Max or free). No key, nothing extra to pay.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                    Label("Use Keel inside your Claude app", systemImage: "arrow.left.arrow.right.circle.fill").font(DS.Font.headline)
+                    Text("Nothing extra to pay.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(DS.Space.m)
@@ -412,7 +441,7 @@ struct OnboardingFlow: View {
                     if let keyResult {
                         Text(keyResult).font(DS.Font.caption).foregroundStyle(.red).multilineTextAlignment(.center)
                     }
-                    Text("The key is stored only in this device's Keychain. Change or remove it any time in Settings → AI & Privacy.")
+                    Text("Or use an API key (not a Claude Pro plan). Billed by Anthropic per use; stored only on this device.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
                 }
             }
@@ -437,19 +466,24 @@ struct OnboardingFlow: View {
 
     private var finished: some View {
         VStack(spacing: DS.Space.l) {
-            hero("checkmark.seal.fill", DS.Palette.calm, "You're all set", "A few things to try first:")
+            hero("checkmark.seal.fill", DS.Palette.calm, "You're all set", "Try these first:")
             VStack(alignment: .leading, spacing: DS.Space.m) {
-                bullet("lifepreserver", "Feeling overwhelmed?", "Tap the lifebuoy on Today for a one-minute reset.")
-                bullet("brain.head.profile", "Brain dump", "Get everything out of your head; Keel sorts it into tasks, events and notes.")
-                bullet("square.grid.2x2", "Everything", "Every feature lives behind ⊞ on Today. How Keel works explains them all.")
+                bullet("lifepreserver", "Too much?", "Tap the lifebuoy on Today.")
+                bullet("brain.head.profile", "Brain dump", "Say it all; Keel sorts it.")
+                bullet("square.grid.2x2", "Everything else", "Behind ⊞ on Today.")
             }
         }
     }
 
     private func next() {
-        if step == 3 { applyTodayStyle() }
-        if step == 4 { saveAboutMe() }
-        if step < steps - 1 { withAnimation(DS.spring) { step += 1 } } else { finish() }
+        if step == 4 { applyTodayStyle(); saveAboutMe() }
+        guard step < steps - 1 else { finish(); return }
+        var to = step + 1
+        // No calendar access: nothing to pick, so that step is skipped for you.
+        if to == 3 && !CalendarService.shared.hasCalendarAccess && !CalendarService.shared.hasReminderAccess { to += 1 }
+        // Claude already working: nothing to do there either.
+        if to == 5 && (keyOK || KeelServer.serverClaude) { to += 1 }
+        withAnimation(DS.spring) { step = to }
     }
 
     private func applyTodayStyle() {
@@ -471,6 +505,7 @@ struct OnboardingFlow: View {
     }
 
     private func finish() {
+        applyTodayStyle()
         done = true
         UserDefaults.standard.set(Discover.version, forKey: Discover.seenKey)   // they just saw it in the tour
         Haptics.success()

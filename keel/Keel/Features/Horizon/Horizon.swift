@@ -165,7 +165,7 @@ struct DriftingWave: View {
 
 /// The line between what needs you now and what can wait.
 struct Waterline: View {
-    var label = "Below the waterline · can wait"
+    var label = "Can wait"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing: 4) {

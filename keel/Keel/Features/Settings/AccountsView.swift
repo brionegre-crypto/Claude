@@ -281,6 +281,8 @@ struct MailAccountDetail: View {
 struct CalendarSettings: View {
     @AppStorage("calendar.hidden") private var hiddenRaw = ""
     @AppStorage("calendar.showTasks") private var showTasks = true
+    @AppStorage(CalendarService.hiddenListsKey) private var hiddenListsRaw = ""
+    private var hiddenLists: Set<String> { Set(hiddenListsRaw.split(separator: ",").map(String.init)) }
     @AppStorage("calendar.mode") private var mode = CalendarMode.week.rawValue
     @AppStorage("leaveBy.on") private var leaveBy = true
     @AppStorage("prep.on") private var prepOn = true
@@ -341,6 +343,22 @@ struct CalendarSettings: View {
                             HStack { Circle().fill(Color(cgColor: c.cgColor)).frame(width: 12, height: 12); Text(c.title) }
                         }
                     }
+                }
+            }
+            if CalendarService.shared.hasReminderAccess {
+                Section {
+                    ForEach(CalendarService.shared.reminderLists, id: \.calendarIdentifier) { c in
+                        Toggle(isOn: Binding(
+                            get: { !hiddenLists.contains(c.calendarIdentifier) },
+                            set: { on in
+                                CalendarService.setOn(on, id: c.calendarIdentifier, key: CalendarService.hiddenListsKey)
+                                hiddenListsRaw = UserDefaults.standard.string(forKey: CalendarService.hiddenListsKey) ?? ""
+                            })) {
+                            HStack { Circle().fill(Color(cgColor: c.cgColor)).frame(width: 12, height: 12); Text(c.title) }
+                        }
+                    }
+                } header: { Text("Reminder lists") } footer: {
+                    Text("Turn off lists that aren't yours, like ones others share with you. They stay in Reminders; Keel stops showing them.")
                 }
             }
             Section {

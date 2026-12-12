@@ -137,7 +137,7 @@ struct TodayView: View {
                         NextMeetingPeopleCard()                     // who you're meeting next, with Running late and Prep
                     }
                     if showWaterline {
-                        Waterline(label: "Below the waterline · the rest of your day")
+                        Waterline(label: "The rest of your day")
                     }
                     ForEach((calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }) { card($0) }
                     if calm {

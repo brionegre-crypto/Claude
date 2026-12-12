@@ -640,10 +640,19 @@ final class KeelTourUITests: XCTestCase {
         app.terminate()
         app.launchArguments += ["-KeelDemoOnboarding", "YES"]
         app.launch()
-        let cont = app.buttons["Continue"]
-        XCTAssertTrue(cont.waitForExistence(timeout: 30), "the welcome tour didn't show")
+        let next = app.buttons["tour.next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 30), "the welcome tour didn't show")
         checkpoint("w1-welcome")
-        tap(cont)
+        tap(next); tap(next)
+        XCTAssertTrue(app.buttons["tour.try.capture"].waitForExistence(timeout: 5), "swiping the tour didn't reach Notes")
+        checkpoint("w3-tour-notes")
+        for _ in 0..<6 { tap(next) }
+        XCTAssertTrue(app.buttons["tour.try.sos"].waitForExistence(timeout: 5), "the tour didn't reach the last part")
+        tap(app.buttons["Set up Keel"])
+        XCTAssertTrue(app.staticTexts["Setup takes about 3 minutes"].waitForExistence(timeout: 8), "setup doesn't say how long it takes")
+        checkpoint("w4-setup-plan")
+        tap(app.buttons["Start"])
+        let cont = app.buttons["Continue"]
         XCTAssertTrue(app.staticTexts["Connect your apps"].waitForExistence(timeout: 8), "no connect step")
         XCTAssertTrue(app.staticTexts["onboarding.connectedCount"].exists, "no connected count")
         XCTAssertTrue(app.buttons["connect.mail"].exists, "no email connector")
@@ -653,17 +662,9 @@ final class KeelTourUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 8), "email setup didn't open")
         tap(done)
         tap(cont)
-        XCTAssertTrue(app.staticTexts["A quick tour"].waitForExistence(timeout: 8), "no tour step")
-        checkpoint("w3-tour-today")
-        let next = app.buttons["tour.next"]
-        tap(next); tap(next)
-        XCTAssertTrue(app.buttons["tour.try.capture"].waitForExistence(timeout: 5), "swiping the tour didn't reach Notes")
-        checkpoint("w4-tour-notes")
-        for _ in 0..<6 { tap(next) }
-        XCTAssertTrue(app.buttons["tour.try.sos"].waitForExistence(timeout: 5), "the tour didn't reach the last part")
-        tap(cont)   // Today style
-        tap(cont)   // about you
-        tap(cont)   // Claude
+        if app.staticTexts["Pick your calendars"].waitForExistence(timeout: 3) { checkpoint("w2b-calendars"); tap(cont) }
+        XCTAssertTrue(app.staticTexts["Make it yours"].waitForExistence(timeout: 8), "no make-it-yours step")
+        tap(cont)   // make it yours
         checkpoint("w5-claude")
         let useInClaude = app.buttons["onboarding.useInClaude"]
         XCTAssertTrue(useInClaude.waitForExistence(timeout: 5), "no Use Keel in Claude link")

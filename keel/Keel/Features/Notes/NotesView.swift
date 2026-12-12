@@ -128,7 +128,7 @@ struct NotesView: View {
                         Section { organizeBanner(unfiled) }
                             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
                     }
-                    Section { Waterline(label: "Below the waterline · your library") }
+                    Section { Waterline(label: "Your library") }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     if layout == .houses {

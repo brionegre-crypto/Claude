@@ -24,6 +24,22 @@ final class CalendarService {
 
     var allCalendars: [EKCalendar] { store.calendars(for: .event) }
 
+    /// Calendars and reminder lists you turned off (Settings → Calendars, or setup). Their events and reminders
+    /// stay out of Keel everywhere: Today, planning, free time, Tasks. Nothing is changed in the calendar itself.
+    static let hiddenKey = "calendar.hidden"
+    static let hiddenListsKey = "reminders.hidden"
+    static func ids(_ key: String) -> Set<String> {
+        Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: ",").map(String.init))
+    }
+    static func setOn(_ on: Bool, id: String, key: String) {
+        var h = ids(key)
+        if on { h.remove(id) } else { h.insert(id) }
+        UserDefaults.standard.set(h.sorted().joined(separator: ","), forKey: key)
+        shared.invalidateEvents()
+    }
+    /// Probably someone else's: subscribed, or one you can't edit (shared with you read-only).
+    static func looksShared(_ c: EKCalendar) -> Bool { c.type == .subscription || !c.allowsContentModifications }
+
     /// Calendars grouped by account (iCloud / Gmail / Exchange …) for the settings screen.
     var calendarsBySource: [(source: String, calendars: [EKCalendar])] {
         Dictionary(grouping: allCalendars, by: { $0.source.title })
@@ -36,8 +52,16 @@ final class CalendarService {
         // Screens ask for the same day many times while they redraw; reading EventKit each time made scrolling
         // and taps stutter. Cache briefly, and drop the cache whenever any calendar changes.
         // Keyed to the minute: screens asking for "from now" used a new key every redraw and never hit the cache.
-        let key = calendars == nil ? "\(Int(start.timeIntervalSince1970 / 60))|\(Int(end.timeIntervalSince1970 / 60))" : nil
+        let hiddenRaw = UserDefaults.standard.string(forKey: Self.hiddenKey) ?? ""
+        let key = calendars == nil ? "\(Int(start.timeIntervalSince1970 / 60))|\(Int(end.timeIntervalSince1970 / 60))|\(hiddenRaw)" : nil
         if let key, let hit = cache[key], Date().timeIntervalSince(hit.at) < 20 { return hit.events }
+        var calendars = calendars
+        if calendars == nil, !hiddenRaw.isEmpty {
+            let off = Self.ids(Self.hiddenKey)
+            let on = allCalendars.filter { !off.contains($0.calendarIdentifier) }
+            if on.isEmpty { return [] }
+            calendars = on
+        }
         let pred = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
         let result = Self.mergeDuplicates(store.events(matching: pred)).sorted { $0.startDate < $1.startDate }
         if let key {
@@ -170,7 +194,10 @@ final class CalendarService {
 
     func fetchReminders() async -> [EKReminder] {
         guard hasReminderAccess else { return [] }
-        let pred = store.predicateForReminders(in: nil)
+        let off = Self.ids(Self.hiddenListsKey)
+        let lists = off.isEmpty ? nil : reminderLists.filter { !off.contains($0.calendarIdentifier) }
+        if let lists, lists.isEmpty { return [] }
+        let pred = store.predicateForReminders(in: lists)
         return await withCheckedContinuation { cont in
             store.fetchReminders(matching: pred) { cont.resume(returning: $0 ?? []) }
         }
@@ -230,8 +257,14 @@ final class CalendarService {
             }
         }
         // Deleted in Reminders → delete in Keel (double-checked so a failed fetch can never wipe tasks).
+        let offLists = Self.ids(Self.hiddenListsKey)
         for t in tasks {
-            guard let id = t.ekReminderId, !seen.contains(id), store.calendarItem(withIdentifier: id) == nil else { continue }
+            guard let id = t.ekReminderId, !seen.contains(id) else { continue }
+            if let item = store.calendarItem(withIdentifier: id) {
+                // In a list you turned off: the reminder stays in Reminders, Keel just stops showing it.
+                if let cal = item.calendar, offLists.contains(cal.calendarIdentifier) { delete(t) }
+                continue
+            }
             delete(t)
         }
         // Keel-only tasks → create reminders
@@ -260,7 +293,11 @@ final class CalendarService {
         let out = await worker.applyReminders(snaps, lists: lists, defaultList: defaultList)
         if !failed.isEmpty { ReminderFailures.keepOnly(out.allIds) }
         // Deleted in Reminders → delete in Keel (double-checked so a failed fetch can never wipe tasks).
-        let gone = out.missing.filter { store.calendarItem(withIdentifier: $0.key) == nil }.map(\.value)
+        let offLists = Self.ids(Self.hiddenListsKey)
+        let gone = out.missing.filter { m in
+            guard let item = store.calendarItem(withIdentifier: m.key) else { return true }
+            return item.calendar.map { offLists.contains($0.calendarIdentifier) } ?? false      // list turned off: Keel's copy only
+        }.map(\.value)
         if !gone.isEmpty { await worker.delete(gone) }
         // Changed in Keel, or Keel-only → Reminders. Usually none or a handful.
         if !out.toPush.isEmpty {
@@ -295,15 +332,21 @@ final class CalendarService {
         }
     }
 
+    /// Lists a Keel task may be written to: not the ones you turned off (a task there would vanish from Keel).
+    private var usableLists: [EKCalendar] {
+        let off = Self.ids(Self.hiddenListsKey)
+        return off.isEmpty ? reminderLists : reminderLists.filter { !off.contains($0.calendarIdentifier) }
+    }
+
     private func pushNow(_ t: TaskItem) throws {
         let r: EKReminder
         if let id = t.ekReminderId, let existing = store.calendarItem(withIdentifier: id) as? EKReminder {
             r = existing
         } else {
             r = EKReminder(eventStore: store)
-            r.calendar = reminderLists.first { $0.title == t.listName } ?? store.defaultCalendarForNewReminders()
+            r.calendar = usableLists.first { $0.title == t.listName } ?? store.defaultCalendarForNewReminders()
         }
-        if let list = reminderLists.first(where: { $0.title == t.listName }), list != r.calendar { r.calendar = list }
+        if let list = usableLists.first(where: { $0.title == t.listName }), list != r.calendar { r.calendar = list }
         // A list Reminders won't let Keel write to (shared read-only, a work account, or deleted): use your default
         // list (or any list that accepts changes) instead of failing every time.
         if r.calendar == nil || r.calendar?.allowsContentModifications == false {

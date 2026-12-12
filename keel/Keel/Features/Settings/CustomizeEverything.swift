@@ -147,7 +147,7 @@ struct TodayCustomizeView: View {
                 Toggle("Your day as a route (the voyage)", isOn: $voyage)
                 if voyage { Toggle("Show free time (open water)", isOn: $openWater) }
                 Toggle("Who you're meeting next", isOn: $nextPeople)
-                Toggle("Waterline divider", isOn: $waterline)
+                Toggle("“Can wait” divider", isOn: $waterline)
             } header: { Text("Your day") } footer: { Text("Which calendars show here, block time or are ignored: Tasks → menu → Set up → Calendars in Tasks & Today.") }
             Section {
                 Toggle("Tomorrow at a glance", isOn: $tomorrow)
