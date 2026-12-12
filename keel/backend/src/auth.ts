@@ -1,3 +1,4 @@
+import { deleteCrew } from "./crew";
 import type { Env } from "./index";
 import { json } from "./ai";
 
@@ -105,6 +106,7 @@ export async function handleDeleteAccount(bearer: string | undefined, env: Env):
   } while (cursor);
   // A member's account: only their own space goes (never the owner's).
   const owner = env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"));
+  await deleteCrew(env, sub);
   if (sub !== owner) {
     await env.KEEL.delete(`member:${sub}`);
     const bid = await env.KEEL.get(`u:${sub}:booking:id`);

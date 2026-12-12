@@ -93,6 +93,7 @@ struct KeelApp: App {
                 // fifteen jobs on the screen's thread at once: the stutter on every return).
                 WidgetActions.applyPending(ctx: container.mainContext)   // taps on interactive widgets
                 Task { await KeelServer.refreshAccess() }        // a tester may have just been turned on for Claude (≤ every 10 min)
+                if Throttle.due("crew.sync", every: 300) { Task { await Crew.sync() } }   // invites waiting, spaces joined elsewhere
                 ShutdownManager.shared.restoreAfterRelaunch(ctx: container.mainContext)   // focus that ran while Keel was closed
                 if Throttle.due("routine.alarms", every: 3600) { RoutineAlarms.refresh() }
                 #if !targetEnvironment(macCatalyst)

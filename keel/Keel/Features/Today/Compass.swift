@@ -521,6 +521,7 @@ enum HubCatalog {
             t("tags", "Tags & searches", "number", "tags hashtags saved searches") { TagBrowserView() },
             t("supertags", "Supertags", "tag.fill", "supertags types objects person book project collection tana") { SupertagsView() },
             t("spaces", "Shared spaces", "person.3.fill", "shared space family team collaborate together pages lists") { SpacesView() },
+            t("messages", "Messages", "bubble.left.and.bubble.right.fill", "messages chat crew crewmates invite talk shared space") { MessagesView() },
             t("kindle", "Kindle highlights", "books.vertical.fill", "kindle highlights clippings import books") { KindleImportView() },
             t("readingImport", "Import Pocket or Instapaper", "tray.and.arrow.down", "pocket instapaper import reading list csv") { ReadingImportView() },
             t("extensions", "Extensions", "puzzlepiece.extension.fill", "extensions plugins gallery ai commands supertag packs templates") { ExtensionsView() },

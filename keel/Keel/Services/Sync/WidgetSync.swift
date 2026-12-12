@@ -179,6 +179,8 @@ final class AppRouter {
         case "calendar": tab = .calendar
         case "tasks": tab = .tasks
         case "notes": tab = .notes
+        case "messages":     // an invite or "joined" alert from a crewmate
+            if TabBarConfig.items.contains("tool:messages") { tab = .tool("messages") } else { openTool = ToolRoute(id: "messages") }
         case "focus": showFocus = true
         case "capture": showCapture = true
         case "captain": showCaptain = true

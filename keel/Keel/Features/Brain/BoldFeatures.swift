@@ -418,12 +418,14 @@ enum Spaces {
         guard let id = j?["id"] as? String, let url = j?["url"] as? String else { throw KeelCloud.Failure.http(500) }
         let r = SpaceRef(id: id, name: name, url: url)
         all = [r] + all.filter { $0.id != id }
+        Task { await Crew.register(r) }                 // so you can invite crewmates to it
         return r
     }
     static func join(_ link: String) -> SpaceRef? {
         guard let id = link.split(separator: "/").last.map(String.init), id.count == 32 else { return nil }
         let r = SpaceRef(id: id, name: "Shared space", url: link)
         all = [r] + all.filter { $0.id != id }
+        Task { await Crew.register(r) }
         return r
     }
     static func load(_ id: String) async throws -> SpaceData {
@@ -457,7 +459,11 @@ struct SpacesView: View {
         List {
             Section {
                 ForEach(spaces) { s in NavigationLink { LazyView(SpaceView(space: s)) } label: { Label(s.name, systemImage: "person.3.fill") } }
-                    .onDelete { spaces.remove(atOffsets: $0); Spaces.all = spaces }
+                    .onDelete { idx in
+                        let gone = idx.map { spaces[$0] }
+                        spaces.remove(atOffsets: idx); Spaces.all = spaces
+                        Task { for s in gone { await Crew.leave(s) } }
+                    }
                 HStack {
                     TextField("New space, e.g. Family", text: $name)
                     Button("Create") { Task { do { _ = try await Spaces.create(name); name = ""; spaces = Spaces.all } catch { self.error = error.localizedDescription } } }
@@ -483,6 +489,7 @@ struct SpaceView: View {
     @State private var error: String?
     @State private var sharing: Note?
     @State private var pickPage = false
+    @State private var inviting = false
 
     var body: some View {
         List {
@@ -508,7 +515,13 @@ struct SpaceView: View {
             } else if let error { Text(error).foregroundStyle(.red) } else { ProgressView() }
         }
         .navigationTitle(data?.name ?? space.name)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { if let u = URL(string: space.url) { ShareLink(item: u) { Image(systemName: "person.badge.plus") } } } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { inviting = true } label: { Image(systemName: "person.badge.plus") }
+                    .accessibilityLabel("Invite").accessibilityIdentifier("space.invite")
+            }
+        }
+        .sheet(isPresented: $inviting) { NavigationStack { InviteCrewView(space: space) } }
         .task { await refresh() }
         .refreshable { await refresh() }
         .sheet(isPresented: $pickPage) {

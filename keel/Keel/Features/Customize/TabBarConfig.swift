@@ -1,13 +1,27 @@
 import SwiftUI
 
-/// Which sections sit in the bottom tab bar, and in what order. Today is always first; up to five on iPhone.
+/// Which sections sit in the bottom tab bar, and in what order. Today is always first; up to five in the iPhone system tab bar, six elsewhere.
 /// Any tool from Today → ⊞ can be a tab (Habits, Journal, Focus room…). Sections you take out still open
 /// from links, widgets and Siri, as a sheet.
 @MainActor
 enum TabBarConfig {
     static let key = "tabbar.items", revKey = "tabbar.rev"     // rev changes on every save so the tab bar redraws
     static let core = ["today", "inbox", "calendar", "tasks", "notes"]
-    static let maxTabs = 5
+    /// Five in the system tab bar on iPhone (a sixth hides behind "More"); six in Keel's floating bar, iPad and Mac.
+    static var maxTabs: Int { UIDevice.current.userInterfaceIdiom == .phone && !Binnacle.isOn ? 5 : 6 }
+
+    /// Messages joins the tab bar by itself the first time you're in a shared space or get an invite (once:
+    /// if you take it out, it stays out). Only when there's room, so no section you chose is pushed out.
+    static func addMessagesOnce() {
+        let doneKey = "tabbar.messages.added"
+        guard !UserDefaults.standard.bool(forKey: doneKey) else { return }
+        var v = items
+        guard !v.contains("tool:messages") else { UserDefaults.standard.set(true, forKey: doneKey); return }
+        guard v.count < maxTabs else { return }          // full: try again later (e.g. after a look change)
+        v.insert("tool:messages", at: (v.firstIndex(of: "inbox") ?? 0) + 1)
+        items = v
+        UserDefaults.standard.set(true, forKey: doneKey)
+    }
 
     static var items: [String] {
         get {

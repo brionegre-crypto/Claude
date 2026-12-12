@@ -9,6 +9,7 @@ import { handlePush } from "./push";
 import { handleSupport } from "./support";
 import { handleRead } from "./read";
 import { handleMembers } from "./members";
+import { handleCrew } from "./crew";
 export { SpaceChat } from "./chat";
 export { SharedDoc } from "./doc";
 import { handleOAuth, mcpUser, mcpUnauthorized, newConnectCode } from "./oauth";
@@ -43,6 +44,7 @@ export interface Env {
  *   /r/new, /r/<id>.gif, /r/status   Read statuses for emails you choose to track (see read.ts).
  *   /team, /t/:id       Team boards: shared tasks with assignees, comments, @mentions, activity.   [link]
  *   GET  /members, POST /members/ai   Your testing group: who may use Claude on your key (see members.ts). [owner]
+ *   /crew/*             Crewmates: invite people with their own Keel account to a shared space (see crew.ts). [Apple sign-in]
  *   GET  /me            Whether this signed-in device may use Claude on the server.            [device token]
  *   POST /connect/code  One-time code to connect your own Keel in your Claude app.             [device token]
  *   POST /mcp           Remote MCP server for Claude / Claude Duet custom connectors.             [MCP token]
@@ -77,6 +79,12 @@ export default {
     }
     if (url.pathname === "/me" || url.pathname.startsWith("/members")) {
       const r = await handleMembers(req, env, url, isOwner, uid, device);
+      if (r) return r;
+    }
+    if (url.pathname.startsWith("/crew")) {
+      // Crewmates are Apple accounts. The owner's access-code devices count as the owner's Apple account.
+      const me = who?.sub ?? (ownerCode ? (env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"))) : null);
+      const r = await handleCrew(req, env, url, me);
       if (r) return r;
     }
     if (url.pathname.startsWith("/push/")) {
