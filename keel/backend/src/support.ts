@@ -10,9 +10,10 @@ import { json } from "./ai";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const html = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 
-export async function handleSupport(req: Request, env: Env, url: URL, device: boolean): Promise<Response | null> {
+export async function handleSupport(req: Request, env: Env, url: URL, owner: boolean): Promise<Response | null> {
   if (url.pathname === "/support/messages" && req.method === "GET") {
-    if (!device) return json({ error: "unauthorized" }, 401);
+    // Other people's messages and email addresses: the owner's devices only, never a member's.
+    if (!owner) return json({ error: "unauthorized" }, 401);
     return new Response((await env.KEEL.get("support:messages")) ?? "[]", { headers: { "content-type": "application/json" } });
   }
   if (url.pathname !== "/support") return null;

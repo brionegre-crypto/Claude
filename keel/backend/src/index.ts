@@ -57,6 +57,7 @@ export default {
     const ownerCode = !!env.KEEL_DEVICE_TOKEN && bearer === env.KEEL_DEVICE_TOKEN;
     const who = ownerCode ? null : await sessionUser(bearer, env);
     const device = ownerCode || !!who;
+    const isOwner = ownerCode || !!who?.owner;      // the owner's own devices, never a member's
     // Whose space this request uses: the owner's original keys, or a member's own ("u:<id>:…").
     const uid = ownerCode || who?.owner ? "owner" : (who?.sub ?? "owner");
     const mcp = !!env.KEEL_MCP_TOKEN && bearer === env.KEEL_MCP_TOKEN;
@@ -68,7 +69,7 @@ export default {
     if (url.pathname === "/auth/apple" && req.method === "POST") return handleAppleAuth(req, env);
     if (url.pathname === "/auth/account" && req.method === "DELETE") return handleDeleteAccount(bearer, env);
     if (url.pathname === "/support" || url.pathname === "/support/messages") {
-      const r = await handleSupport(req, env, url, device);
+      const r = await handleSupport(req, env, url, isOwner);
       if (r) return r;
     }
     if (url.pathname.startsWith("/push/")) {
