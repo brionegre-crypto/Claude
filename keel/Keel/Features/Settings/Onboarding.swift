@@ -291,36 +291,34 @@ struct OnboardingFlow: View {
     private struct Area { let icon: String, color: Color, title: String, what: String, tips: [String], tryID: String, tryLabel: String }
 
     private let areas: [Area] = [
-        Area(icon: "sun.max.fill", color: .orange, title: "Today", what: "Your day as a few clear jobs and one next step.",
-             tips: ["Too much? Tap “Too much today.”"], tryID: "plan", tryLabel: "Plan my day"),
-        Area(icon: "checklist", color: .blue, title: "Tasks & routines", what: "Type a task in plain words. Keel adds the date, list and time.",
-             tips: ["Repeated tasks become routines."], tryID: "routines", tryLabel: "See routines"),
-        Area(icon: "doc.text.fill", color: .teal, title: "Notes", what: "Pages, links and meeting notes, all searchable.",
-             tips: ["Ask your notes a question."], tryID: "capture", tryLabel: "Open Capture"),
-        Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "Every account in one place, with replies drafted for you.",
-             tips: ["What needs you comes first."], tryID: "quickReplies", tryLabel: "Quick replies"),
-        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything: plan your week, find a note, draft a message.",
-             tips: ["Hold the mic and just talk."], tryID: "ask", tryLabel: "Ask the Captain"),
-        Area(icon: "scope", color: .red, title: "Focus", what: "Timers and app blocking for deep work.",
-             tips: ["See your sharpest hours."], tryID: "focusRoom", tryLabel: "Focus room"),
-        Area(icon: "heart.fill", color: .pink, title: "Body", what: "Medications, water, food and sleep.",
-             tips: ["Log a meal by describing it."], tryID: "drinks", tryLabel: "Water & caffeine"),
-        Area(icon: "target", color: .green, title: "Goals", what: "Big goals turned into this week's steps.",
-             tips: ["Plan the week in two minutes."], tryID: "goals", tryLabel: "Set a goal"),
-        Area(icon: "wind", color: .mint, title: "When it's too much", what: "A one-minute reset and one tiny next step.",
-             tips: ["Tap the lifebuoy on Today."], tryID: "sos", tryLabel: "Try a reset"),
+        Area(icon: "sun.max.fill", color: .orange, title: "Today", what: "One clear next step.",
+             tips: [], tryID: "plan", tryLabel: "Plan my day"),
+        Area(icon: "checklist", color: .blue, title: "Tasks & routines", what: "Just type it. Keel sorts it.",
+             tips: [], tryID: "routines", tryLabel: "See routines"),
+        Area(icon: "doc.text.fill", color: .teal, title: "Notes", what: "Everything you know, searchable.",
+             tips: [], tryID: "capture", tryLabel: "Open Capture"),
+        Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "All your email. Replies drafted.",
+             tips: [], tryID: "quickReplies", tryLabel: "Quick replies"),
+        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything.",
+             tips: [], tryID: "ask", tryLabel: "Ask the Captain"),
+        Area(icon: "scope", color: .red, title: "Focus", what: "Timers and app blocking.",
+             tips: [], tryID: "focusRoom", tryLabel: "Focus room"),
+        Area(icon: "heart.fill", color: .pink, title: "Body", what: "Meds, water, food and sleep.",
+             tips: [], tryID: "drinks", tryLabel: "Water & caffeine"),
+        Area(icon: "target", color: .green, title: "Goals", what: "Big goals, small weekly steps.",
+             tips: [], tryID: "goals", tryLabel: "Set a goal"),
+        Area(icon: "wind", color: .mint, title: "When it's too much", what: "A one-minute reset.",
+             tips: [], tryID: "sos", tryLabel: "Try a reset"),
     ]
 
     private var explore: some View {
         VStack(spacing: DS.Space.m) {
             Text("Welcome to Keel").font(DS.Font.hero)
-            Text("Email, calendar, tasks and notes in one place. Swipe for a quick tour.")
-                .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
             TabView(selection: $page) {
                 ForEach(areas.indices, id: \.self) { i in areaCard(areas[i]).tag(i).padding(.horizontal, 2) }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 320)
+            .frame(height: 300)
             HStack(spacing: 6) {
                 ForEach(areas.indices, id: \.self) { i in
                     Circle().fill(i == page ? DS.Palette.accent : DS.Palette.inkSoft.opacity(0.3)).frame(width: 7, height: 7)
@@ -340,26 +338,21 @@ struct OnboardingFlow: View {
     }
 
     private func areaCard(_ a: Area) -> some View {
-        VStack(alignment: .leading, spacing: DS.Space.m) {
-            HStack(spacing: DS.Space.m) {
-                Image(systemName: a.icon).font(.system(size: 30, weight: .semibold)).foregroundStyle(a.color.gradient)
-                    .frame(width: 60, height: 60).background(a.color.opacity(0.14), in: .rect(cornerRadius: 16))
-                Text(a.title).font(DS.Font.title).foregroundStyle(DS.Palette.ink)
-            }
-            Text(a.what).font(DS.Font.body).foregroundStyle(DS.Palette.ink).fixedSize(horizontal: false, vertical: true)
-            ForEach(a.tips, id: \.self) { t in
-                Label { Text(t).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true) }
-                    icon: { Image(systemName: "lightbulb.fill").foregroundStyle(a.color) }
-            }
+        VStack(spacing: DS.Space.m) {
+            Spacer(minLength: 0)
+            Image(systemName: a.icon).font(.system(size: 52, weight: .semibold)).foregroundStyle(a.color.gradient)
+                .frame(width: 104, height: 104).background(a.color.opacity(0.14), in: .rect(cornerRadius: 28))
+            Text(a.title).font(DS.Font.title).foregroundStyle(DS.Palette.ink)
+            Text(a.what).font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
             Spacer(minLength: 0)
             Button { tryTool = ToolRoute(id: a.tryID) } label: {
-                Label("Try it: \(a.tryLabel)", systemImage: "play.fill").frame(maxWidth: .infinity)
+                Label("Try it", systemImage: "play.fill").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large).tint(a.color)
+            .buttonStyle(.bordered).controlSize(.large).tint(a.color)
             .accessibilityIdentifier("tour.try.\(a.tryID)")
         }
         .padding(DS.Space.l)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DS.Palette.elevated, in: .rect(cornerRadius: DS.Radius.card))
     }
 
