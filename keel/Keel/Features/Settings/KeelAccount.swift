@@ -64,11 +64,15 @@ final class KeelAccount {
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             if code == 200, let token = json?["token"] as? String, let base = KeelServer.baseURL {
                 KeelServer.save(address: base.absoluteString, accessCode: token)
-                UserDefaults.standard.set(json?["member"] as? Bool == true, forKey: KeelServer.memberKey)
+                let member = json?["member"] as? Bool == true
+                UserDefaults.standard.set(member, forKey: KeelServer.memberKey)
+                UserDefaults.standard.set(json?["ai"] as? Bool == true, forKey: KeelServer.memberAIKey)
                 serverMessage = (json?["claimed"] as? Bool == true)
                     ? "You're the owner of this Keel server. Claude now works on every device you sign in on."
-                    : (json?["member"] as? Bool == true)
-                        ? "Connected to Keel's server with your own private space. For Claude help, add your own Claude key in Settings → AI & Privacy."
+                    : member
+                        ? (json?["ai"] as? Bool == true
+                            ? "Connected with your own private space. Claude is on for you."
+                            : "Connected with your own private space. Claude turns on once you're approved, or add your own key in AI & Privacy.")
                         : "Connected to your Keel server. Claude works on this device."
             } else if code == 403 {
                 serverMessage = "Signed in. Claude on this Keel server belongs to its owner; you can add your own AI key in AI & Privacy."
@@ -213,6 +217,14 @@ struct AccountView: View {
                 Text("Keep this on for one device only (your iPhone by default). Reminders already syncs through iCloud, so linking it on every device would create copies.")
             }
 
+            if account.isSignedIn && KeelServer.isConfigured && !KeelServer.isMember {
+                Section {
+                    NavigationLink { TestingGroupView() } label: { Label("Testing group", systemImage: "person.3.fill") }
+                } footer: {
+                    Text("Choose which testers can use Claude on your key. Everyone else uses their own.")
+                }
+            }
+
             if account.isSignedIn {
                 Section {
                     Button("Reconnect to Keel server", systemImage: "server.rack") {
@@ -244,6 +256,7 @@ struct AccountView: View {
         .task {
             await account.refreshICloudStatus()
             await account.checkCredential()
+            await KeelServer.refreshAccess(force: true)
         }
     }
 }

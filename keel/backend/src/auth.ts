@@ -54,12 +54,16 @@ export async function handleAppleAuth(req: Request, env: Env): Promise<Response>
   }
   const member = who.sub !== owner;
   if (member && env.MEMBERS_CLOSED === "1") return json({ error: "not the owner" }, 403);
-  if (member) await env.KEEL.put(`member:${who.sub}`, JSON.stringify({ email: who.email ?? "", device: (body.device ?? "").slice(0, 60), since: Date.now() }));
+  // Signing in again keeps what the owner already decided (Claude on the owner's key, first seen).
+  const prev = member ? (JSON.parse((await env.KEEL.get(`member:${who.sub}`)) ?? "{}") as { email?: string; since?: number; ai?: boolean }) : {};
+  if (member) await env.KEEL.put(`member:${who.sub}`, JSON.stringify({
+    email: who.email ?? prev.email ?? "", device: (body.device ?? "").slice(0, 60), since: prev.since ?? Date.now(), ai: !!prev.ai,
+  }));
 
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const token = "ks_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   await env.KEEL.put(`session:${token}`, JSON.stringify({ sub: who.sub, device: (body.device ?? "").slice(0, 60), at: Date.now() }));
-  return json({ token, claimed, member });
+  return json({ token, claimed, member, ai: member ? !!prev.ai : true });
 }
 
 /** Who a device key belongs to: the owner, or a member (by their Apple account id). */

@@ -8,6 +8,7 @@ import { handleBooking } from "./booking";
 import { handlePush } from "./push";
 import { handleSupport } from "./support";
 import { handleRead } from "./read";
+import { handleMembers } from "./members";
 export { SpaceChat } from "./chat";
 export { SharedDoc } from "./doc";
 import { handleOAuth, mcpUser, mcpUnauthorized, newConnectCode } from "./oauth";
@@ -24,7 +25,7 @@ export interface Env {
   NOTION_CLIENT_SECRET: string;
   OWNER_APPLE_SUB?: string;      // optional: pin the owner's Apple account (otherwise the first sign-in claims it)
   MEMBERS_CLOSED?: string;       // "1": only the owner can sign in (otherwise every Keel tester can, each in their own space)
-  MEMBER_AI_LIMIT?: string;      // daily Claude requests per member on the owner's key (default 0: members use their own key)
+  MEMBER_AI_LIMIT?: string;      // daily Claude requests for each tester the owner turned on (default 40; see members.ts)
   APNS_KEY?: string;             // instant mail alerts (see push.ts)
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
@@ -41,6 +42,8 @@ export interface Env {
  *   GET  /actions       iPhone pulls actions Claude queued (add_task, start_focus), then clears. [device token]
  *   /r/new, /r/<id>.gif, /r/status   Read statuses for emails you choose to track (see read.ts).
  *   /team, /t/:id       Team boards: shared tasks with assignees, comments, @mentions, activity.   [link]
+ *   GET  /members, POST /members/ai   Your testing group: who may use Claude on your key (see members.ts). [owner]
+ *   GET  /me            Whether this signed-in device may use Claude on the server.            [device token]
  *   POST /connect/code  One-time code to connect your own Keel in your Claude app.             [device token]
  *   POST /mcp           Remote MCP server for Claude / Claude Duet custom connectors.             [MCP token]
  *   POST /push/*        Instant mail alerts: Gmail/Outlook notices → silent push to wake the app (see push.ts).
@@ -70,6 +73,10 @@ export default {
     if (url.pathname === "/auth/account" && req.method === "DELETE") return handleDeleteAccount(bearer, env);
     if (url.pathname === "/support" || url.pathname === "/support/messages") {
       const r = await handleSupport(req, env, url, isOwner);
+      if (r) return r;
+    }
+    if (url.pathname === "/me" || url.pathname.startsWith("/members")) {
+      const r = await handleMembers(req, env, url, isOwner, uid, device);
       if (r) return r;
     }
     if (url.pathname.startsWith("/push/")) {
