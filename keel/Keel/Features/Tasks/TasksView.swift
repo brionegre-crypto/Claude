@@ -72,6 +72,10 @@ struct TasksView: View {
     @State private var search = ""
     @State private var toast: String?
     @AppStorage("tasks.board") private var boardMode = false
+    /// "One thing now": Today opens on one big next task, the day split into morning, afternoon and evening,
+    /// and everything that can wait folded away. Off = the classic list.
+    @AppStorage("tasks.layout.focus") private var focusLayout = true
+    @State private var openSections: Set<String> = []
     @AppStorage("tasks.search.thisList") private var searchThisList = false
     @AppStorage(ReminderFailures.key) private var failedRaw = ""
     @State private var retryingReminders = false
@@ -246,7 +250,7 @@ struct TasksView: View {
     /// When the lists must be worked out again: a counter that goes up whenever a task is saved (reading five fields
     /// off every open task on each redraw cost about a tenth of a second with a long list).
     private var memoKey: String {
-        "\(openTasks.count)|\(doneTasks.count)|\(doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0)|\(MailRevision.shared.tasks)|\(filterKey)|\(search)|\(searchThisList)|\(smartLists.count)|\(Custom.taskSort)|\(boardMode)|\(Calendar.current.component(.day, from: Date()))|\(CalendarService.shared.reminderLists.count)"
+        "\(openTasks.count)|\(doneTasks.count)|\(doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0)|\(MailRevision.shared.tasks)|\(filterKey)|\(search)|\(searchThisList)|\(smartLists.count)|\(Custom.taskSort)|\(boardMode)|\(focusLayout)|\(Calendar.current.component(.day, from: Date()))|\(CalendarService.shared.reminderLists.count)"
     }
 
     private var screenTitle: String {
@@ -365,6 +369,9 @@ struct TasksView: View {
                         Button("Delete completed tasks…", systemImage: "trash.slash") {
                             doneCount = (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0
                             confirmClearDone = true
+                        }
+                        Button(focusLayout ? "Classic Today layout" : "“One thing now” layout", systemImage: focusLayout ? "list.bullet.below.rectangle" : "scope") {
+                            withAnimation { focusLayout.toggle() }
                         }
                         Button(boardMode ? "Show as list" : "Show as board", systemImage: boardMode ? "list.bullet" : "rectangle.split.3x1") {
                             withAnimation { boardMode.toggle() }
@@ -577,13 +584,15 @@ struct TasksView: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
-                    if filter == .today, ThemedLayout.usesNowCard, search.isEmpty, let next = filtered.first(where: { !$0.isDone }) {
-                        TasksNowCard(task: next).listRowBackground(Color.clear)     // Helm, Tide, Lighthouse, Panel open on the one next thing
+                    if filter == .today, focusLayout || ThemedLayout.usesNowCard, search.isEmpty, bearingDayIfAhead == nil, let next = nowTask {
+                        TasksNowCard(task: next).listRowBackground(Color.clear)     // the one next thing, big, with Start / Done / Later
                     }
                     if filter == .today { TaskGoalsCard(done: doneTasks).listRowBackground(Color.clear) }   // daily & weekly goals, streak
                 }
                 // Above the waterline: what's pinned, overdue, today and tonight. Below: what can wait, quieter.
-                let above: Set<String> = ["Pinned", "Overdue", "Today", "This Evening"]
+                let above: Set<String> = ["Pinned", "Overdue", "Today", "This Evening", "Morning", "Afternoon", "Evening", "Anytime today"]
+                let folds = focusLayout && filter == .today && search.isEmpty
+                let nowId = folds ? nowTask?.id : nil
                 let gs = groups
                 if let d = bearingDayIfAhead {
                     let items = tasksDue(on: d)
@@ -602,7 +611,13 @@ struct TasksView: View {
                     if !above.contains(g.title), gs.first(where: { !above.contains($0.title) })?.title == g.title, gs.contains(where: { above.contains($0.title) }) {
                         Section { Waterline() }.listRowBackground(Color.clear)
                     }
-                    Section { ForEach(g.items) { t in row(t).environment(\.waypointNumber, numbers[t.id]).opacity(above.contains(g.title) ? 1 : 0.82) } } header: { ThemedSectionHeader(title: g.title) }
+                    let foldable = folds && !above.contains(g.title)
+                    let shown = foldable && !openSections.contains(g.title) ? [] : g.items.filter { $0.id != nowId }
+                    if !(folds && above.contains(g.title) && shown.isEmpty) {
+                        Section { ForEach(shown) { t in row(t).environment(\.waypointNumber, numbers[t.id]).opacity(above.contains(g.title) ? 1 : 0.82) } } header: {
+                            if foldable { foldHeader(g.title, count: g.items.count) } else { ThemedSectionHeader(title: g.title + (folds ? " · \(shown.count)" : "")) }
+                        }
+                    }
                 }
                 }
                 let waiting = filtered.filter(\.isWaitingOn)
@@ -623,9 +638,13 @@ struct TasksView: View {
             if search.isEmpty, !selecting, bearingDayIfAhead == nil {
                 let finished = doneTodayHere
                 if !finished.isEmpty {
+                    let title = "Done today"
+                    let folded = focusLayout && filter == .today && !openSections.contains(title)
                     Section {
-                        ForEach(finished.prefix(50)) { t in row(t).opacity(0.75) }
-                    } header: { ThemedSectionHeader(title: "Done today · \(finished.count)") }
+                        if !folded { ForEach(finished.prefix(50)) { t in row(t).opacity(0.75) } }
+                    } header: {
+                        if focusLayout && filter == .today { foldHeader(title, count: finished.count) } else { ThemedSectionHeader(title: "Done today · \(finished.count)") }
+                    }
                 }
             }
 
@@ -685,6 +704,52 @@ struct TasksView: View {
 
     private var groups: [(title: String, items: [TaskItem])] { memo.get(\.groups) { computeGroups() } }
 
+    /// The one task the "Do this now" card shows: the first thing above the waterline (pinned, overdue, then today in order).
+    private var nowTask: TaskItem? {
+        let above: Set<String> = ["Pinned", "Overdue", "Today", "This Evening", "Morning", "Afternoon", "Evening", "Anytime today"]
+        return groups.filter { above.contains($0.title) }.flatMap(\.items).first { !$0.isDone && !TaskMeta.repeatDoneToday($0) }
+            ?? filtered.first { !$0.isDone && !TaskMeta.repeatDoneToday($0) }
+    }
+
+    /// A section you can fold: "Tomorrow · 3 ›". Tap to open it; Keel remembers until you leave Tasks.
+    private func foldHeader(_ title: String, count: Int) -> some View {
+        let open = openSections.contains(title)
+        return Button {
+            withAnimation(.snappy) { if open { openSections.remove(title) } else { openSections.insert(title) } }
+            Haptics.tap()
+        } label: {
+            HStack(spacing: 6) {
+                ThemedSectionHeader(title: "\(title) · \(count)")
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(open ? 90 : 0))
+                    .foregroundStyle(DS.Palette.inkSoft)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(count) tasks")
+        .accessibilityHint(open ? "Folds the section" : "Shows the tasks")
+    }
+
+    /// Today, split by time of day (the focus layout): tasks with a time go to morning, afternoon or evening;
+    /// the rest are "Anytime today". Tonight's tasks join Evening.
+    private func splitByTimeOfDay(_ out: [(title: String, items: [TaskItem])]) -> [(title: String, items: [TaskItem])] {
+        guard let i = out.firstIndex(where: { $0.title == "Today" }) else { return out }
+        let today = out[i].items + (out.first { $0.title == "This Evening" }?.items ?? [])
+        func hour(_ t: TaskItem) -> Int? { t.hasDueTime ? t.dueDate.map { cal.component(.hour, from: $0) } : nil }
+        let evening = Set(out.first { $0.title == "This Evening" }?.items.map(\.id) ?? [])
+        let parts: [(title: String, items: [TaskItem])] = [
+            ("Morning", today.filter { !evening.contains($0.id) && (hour($0) ?? 99) < 12 }),
+            ("Afternoon", today.filter { !evening.contains($0.id) && (12..<17).contains(hour($0) ?? -1) }),
+            ("Evening", today.filter { evening.contains($0.id) || (hour($0) ?? -1) >= 17 }),
+            ("Anytime today", today.filter { !evening.contains($0.id) && hour($0) == nil }),
+        ]
+        var result = out.filter { $0.title != "This Evening" }
+        result.remove(at: result.firstIndex { $0.title == "Today" }!)
+        result.insert(contentsOf: parts, at: min(i, result.count))
+        return result.filter { !$0.items.isEmpty }
+    }
+
     private func computeGroups() -> [(title: String, items: [TaskItem])] {
         let active = filtered.filter { !$0.isWaitingOn }
         if filter == .upcoming {
@@ -739,7 +804,8 @@ struct TasksView: View {
         } else {
             out.insert(("This Evening", sorted(evening)), at: min(2, out.count))
         }
-        return out.filter { !$0.items.isEmpty }
+        let kept = out.filter { !$0.items.isEmpty }
+        return focusLayout && filter == .today ? splitByTimeOfDay(kept) : kept
     }
 
     @ViewBuilder

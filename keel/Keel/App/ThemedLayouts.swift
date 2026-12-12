@@ -65,7 +65,7 @@ struct TasksNowCard: View {
         let look = PaletteCache.look
         let lead: Color = look == .helm ? Nautical.brass : look == .lighthouse ? Nautical.amber : DS.Palette.accent
         VStack(alignment: .leading, spacing: 10) {
-            Text(look == .helm ? "ON COURSE" : look == .lighthouse ? "IN THE BEAM" : look == .panel ? "NEXT READING" : "NEXT WAVE")
+            Text(look == .helm ? "ON COURSE" : look == .lighthouse ? "IN THE BEAM" : look == .panel ? "NEXT READING" : look == .tide ? "NEXT WAVE" : "DO THIS NOW")
                 .font(.caption2.weight(.bold)).tracking(1.5).foregroundStyle(lead)
             Text(task.title).font(DS.Font.title).foregroundStyle(DS.Palette.ink).lineLimit(3)
             HStack(spacing: 6) {
@@ -85,11 +85,21 @@ struct TasksNowCard: View {
                         .foregroundStyle(look == .helm || look == .lighthouse ? .black : .white)
                 }
                 Button {
+                    withAnimation(.easeOut(duration: 0.28)) { _ = TaskActions.setDone(task, true) }
+                    Haptics.success()
+                } label: {
+                    Label("Done", systemImage: "checkmark").font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .overlay(Capsule().strokeBorder(lead.opacity(0.5), lineWidth: 1))
+                        .foregroundStyle(DS.Palette.ink)
+                }
+                .accessibilityLabel("Mark \(task.title) done")
+                Button {
                     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
                     TaskActions.reschedule(task, to: tomorrow); try? ctx.save()
                     Haptics.tap()
                 } label: {
-                    Text("Later").font(.subheadline.weight(.medium))
+                    Text("Not now").font(.subheadline.weight(.medium))
                         .padding(.horizontal, 16).padding(.vertical, 9)
                         .overlay(Capsule().strokeBorder(lead.opacity(0.5), lineWidth: 1))
                         .foregroundStyle(DS.Palette.ink)
