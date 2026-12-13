@@ -355,31 +355,63 @@ enum DietChecker {
 }
 
 
-/// The extra nutrients Keel tracks beyond the basics, with typical adult daily targets (NIH reference intakes).
+/// Every vitamin and mineral Keel tracks (plus a few fats), with typical adult daily targets (NIH reference intakes).
+/// `usda`: the USDA nutrient number (`usdaFactor` converts its unit), `off`: the Open Food Facts name (values in grams),
+/// `goal` 0: no official target (shown as an amount only), `limit`: a ceiling to stay under rather than a goal.
 struct MicroNutrient {
     let id: String, name: String, unit: String, goal: Double, usda: Int
+    var off = ""
+    var usdaFactor: Double = 1
+    var limit = false
+    var group = "Vitamins"
+
+    /// Grams (how Open Food Facts stores everything) → this nutrient's unit.
+    var fromGrams: Double { unit == "mg" ? 1_000 : unit == "µg" ? 1_000_000 : 1 }
+
     static let all: [MicroNutrient] = [
-        .init(id: "vitA", name: "Vitamin A", unit: "µg", goal: 900, usda: 320),
-        .init(id: "vitC", name: "Vitamin C", unit: "mg", goal: 90, usda: 401),
-        .init(id: "vitD", name: "Vitamin D", unit: "µg", goal: 15, usda: 328),
-        .init(id: "vitE", name: "Vitamin E", unit: "mg", goal: 15, usda: 323),
-        .init(id: "vitK", name: "Vitamin K", unit: "µg", goal: 120, usda: 430),
-        .init(id: "b1", name: "Thiamin (B1)", unit: "mg", goal: 1.2, usda: 404),
-        .init(id: "b2", name: "Riboflavin (B2)", unit: "mg", goal: 1.3, usda: 405),
-        .init(id: "b3", name: "Niacin (B3)", unit: "mg", goal: 16, usda: 406),
-        .init(id: "b6", name: "Vitamin B6", unit: "mg", goal: 1.3, usda: 415),
-        .init(id: "folate", name: "Folate", unit: "µg", goal: 400, usda: 435),
-        .init(id: "b12", name: "Vitamin B12", unit: "µg", goal: 2.4, usda: 418),
-        .init(id: "choline", name: "Choline", unit: "mg", goal: 550, usda: 421),
-        .init(id: "calcium", name: "Calcium", unit: "mg", goal: 1000, usda: 301),
-        .init(id: "potassium", name: "Potassium", unit: "mg", goal: 3400, usda: 306),
-        .init(id: "phosphorus", name: "Phosphorus", unit: "mg", goal: 700, usda: 305),
-        .init(id: "selenium", name: "Selenium", unit: "µg", goal: 55, usda: 317),
-        .init(id: "copper", name: "Copper", unit: "mg", goal: 0.9, usda: 312),
-        .init(id: "manganese", name: "Manganese", unit: "mg", goal: 2.3, usda: 315),
-        .init(id: "omega3", name: "Omega-3 (EPA+DHA)", unit: "g", goal: 0.5, usda: 0),
-        .init(id: "ala", name: "Omega-3 (ALA)", unit: "g", goal: 1.6, usda: 851),
-        .init(id: "satFat", name: "Saturated fat", unit: "g", goal: 20, usda: 606),
-        .init(id: "cholesterol", name: "Cholesterol", unit: "mg", goal: 300, usda: 601),
+        // Vitamins
+        .init(id: "vitA", name: "Vitamin A", unit: "µg", goal: 900, usda: 320, off: "vitamin-a"),
+        .init(id: "betaCarotene", name: "Beta-carotene", unit: "µg", goal: 0, usda: 321, off: "beta-carotene"),
+        .init(id: "vitC", name: "Vitamin C", unit: "mg", goal: 90, usda: 401, off: "vitamin-c"),
+        .init(id: "vitD", name: "Vitamin D", unit: "µg", goal: 15, usda: 328, off: "vitamin-d"),
+        .init(id: "vitE", name: "Vitamin E", unit: "mg", goal: 15, usda: 323, off: "vitamin-e"),
+        .init(id: "vitK", name: "Vitamin K", unit: "µg", goal: 120, usda: 430, off: "vitamin-k"),
+        .init(id: "k2", name: "Vitamin K2 (MK-4)", unit: "µg", goal: 0, usda: 428),
+        .init(id: "b1", name: "Thiamin (B1)", unit: "mg", goal: 1.2, usda: 404, off: "vitamin-b1"),
+        .init(id: "b2", name: "Riboflavin (B2)", unit: "mg", goal: 1.3, usda: 405, off: "vitamin-b2"),
+        .init(id: "b3", name: "Niacin (B3)", unit: "mg", goal: 16, usda: 406, off: "vitamin-pp"),
+        .init(id: "b5", name: "Pantothenic acid (B5)", unit: "mg", goal: 5, usda: 410, off: "pantothenic-acid"),
+        .init(id: "b6", name: "Vitamin B6", unit: "mg", goal: 1.3, usda: 415, off: "vitamin-b6"),
+        .init(id: "b7", name: "Biotin (B7)", unit: "µg", goal: 30, usda: 416, off: "biotin"),
+        .init(id: "folate", name: "Folate (B9)", unit: "µg", goal: 400, usda: 435, off: "vitamin-b9"),
+        .init(id: "b12", name: "Vitamin B12", unit: "µg", goal: 2.4, usda: 418, off: "vitamin-b12"),
+        .init(id: "choline", name: "Choline", unit: "mg", goal: 550, usda: 421, off: "choline"),
+        // Minerals (magnesium, iron, zinc and sodium are part of every food's basics)
+        .init(id: "calcium", name: "Calcium", unit: "mg", goal: 1000, usda: 301, off: "calcium", group: "Minerals"),
+        .init(id: "phosphorus", name: "Phosphorus", unit: "mg", goal: 700, usda: 305, off: "phosphorus", group: "Minerals"),
+        .init(id: "potassium", name: "Potassium", unit: "mg", goal: 3400, usda: 306, off: "potassium", group: "Minerals"),
+        .init(id: "chloride", name: "Chloride", unit: "mg", goal: 2300, usda: 0, off: "chloride", group: "Minerals"),
+        .init(id: "copper", name: "Copper", unit: "mg", goal: 0.9, usda: 312, off: "copper", group: "Minerals"),
+        .init(id: "manganese", name: "Manganese", unit: "mg", goal: 2.3, usda: 315, off: "manganese", group: "Minerals"),
+        .init(id: "selenium", name: "Selenium", unit: "µg", goal: 55, usda: 317, off: "selenium", group: "Minerals"),
+        .init(id: "iodine", name: "Iodine", unit: "µg", goal: 150, usda: 314, off: "iodine", group: "Minerals"),
+        .init(id: "chromium", name: "Chromium", unit: "µg", goal: 35, usda: 310, off: "chromium", group: "Minerals"),
+        .init(id: "molybdenum", name: "Molybdenum", unit: "µg", goal: 45, usda: 316, off: "molybdenum", group: "Minerals"),
+        .init(id: "fluoride", name: "Fluoride", unit: "mg", goal: 4, usda: 313, off: "fluoride", usdaFactor: 0.001, group: "Minerals"),   // USDA gives µg
+        // Fats
+        .init(id: "omega3", name: "Omega-3 (EPA+DHA)", unit: "g", goal: 0.5, usda: 0, group: "Fats"),
+        .init(id: "ala", name: "Omega-3 (ALA)", unit: "g", goal: 1.6, usda: 851, group: "Fats"),
+        .init(id: "satFat", name: "Saturated fat", unit: "g", goal: 20, usda: 606, off: "saturated-fat", limit: true, group: "Fats"),
+        .init(id: "cholesterol", name: "Cholesterol", unit: "mg", goal: 300, usda: 601, off: "cholesterol", limit: true, group: "Fats"),
     ]
+
+    /// Vitamins and minerals from an Open Food Facts label (`get` returns grams per 100 g or per serving).
+    static func fromLabel(_ get: (String) -> Double?) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for m in all where !m.off.isEmpty {
+            if let g = get(m.off), g > 0 { out[m.id] = g * m.fromGrams }
+        }
+        if out["folate"] == nil, let g = get("folates"), g > 0 { out["folate"] = g * 1_000_000 }
+        return out
+    }
 }

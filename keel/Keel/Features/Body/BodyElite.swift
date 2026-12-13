@@ -551,44 +551,39 @@ struct MicronutrientsCard: View {
     @State private var showAll = false
 
     /// Apple Health types for the nutrients other apps may log too (Keel shows whichever is higher).
-    private static let healthTypes: [String: (HKQuantityTypeIdentifier, HKUnit)] = [
-        "vitA": (.dietaryVitaminA, .gramUnit(with: .micro)), "vitC": (.dietaryVitaminC, .gramUnit(with: .milli)),
-        "vitD": (.dietaryVitaminD, .gramUnit(with: .micro)), "vitE": (.dietaryVitaminE, .gramUnit(with: .milli)),
-        "vitK": (.dietaryVitaminK, .gramUnit(with: .micro)), "b1": (.dietaryThiamin, .gramUnit(with: .milli)),
-        "b2": (.dietaryRiboflavin, .gramUnit(with: .milli)), "b3": (.dietaryNiacin, .gramUnit(with: .milli)),
-        "b6": (.dietaryVitaminB6, .gramUnit(with: .milli)), "folate": (.dietaryFolate, .gramUnit(with: .micro)),
-        "b12": (.dietaryVitaminB12, .gramUnit(with: .micro)), "calcium": (.dietaryCalcium, .gramUnit(with: .milli)),
-        "potassium": (.dietaryPotassium, .gramUnit(with: .milli)), "phosphorus": (.dietaryPhosphorus, .gramUnit(with: .milli)),
-        "selenium": (.dietarySelenium, .gramUnit(with: .micro)), "copper": (.dietaryCopper, .gramUnit(with: .milli)),
-        "manganese": (.dietaryManganese, .gramUnit(with: .milli)), "satFat": (.dietaryFatSaturated, .gram()),
-        "cholesterol": (.dietaryCholesterol, .gramUnit(with: .milli)),
-        "magnesium": (.dietaryMagnesium, .gramUnit(with: .milli)), "zinc": (.dietaryZinc, .gramUnit(with: .milli)), "iron": (.dietaryIron, .gramUnit(with: .milli)),
-    ]
+    private static var healthTypes: [String: (HKQuantityTypeIdentifier, HKUnit)] { NutritionHealth.microTypes }
     private static let basics: [MicroNutrient] = [
-        .init(id: "magnesium", name: "Magnesium", unit: "mg", goal: 400, usda: 0), .init(id: "zinc", name: "Zinc", unit: "mg", goal: 11, usda: 0),
-        .init(id: "iron", name: "Iron", unit: "mg", goal: 8, usda: 0),
+        .init(id: "magnesium", name: "Magnesium", unit: "mg", goal: 400, usda: 0, group: "Minerals"),
+        .init(id: "zinc", name: "Zinc", unit: "mg", goal: 11, usda: 0, group: "Minerals"),
+        .init(id: "iron", name: "Iron", unit: "mg", goal: 8, usda: 0, group: "Minerals"),
+        .init(id: "sodium", name: "Sodium", unit: "mg", goal: 2300, usda: 0, limit: true, group: "Minerals"),
     ]
-    private var rows: [MicroNutrient] { Self.basics + MicroNutrient.all }
+    /// Vitamins, then minerals, then fats.
+    private static let rows: [MicroNutrient] = {
+        let all = MicroNutrient.all + basics
+        return ["Vitamins", "Minerals", "Fats"].flatMap { g in all.filter { $0.group == g } }
+    }()
+    /// The short view: the ones people most often run low on.
+    private static let headline = ["vitD", "magnesium", "potassium", "iron", "calcium", "b12", "folate", "vitC", "zinc", "iodine"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Vitamins & minerals · \(rows.count) tracked", systemImage: "leaf.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
-            ForEach(showAll ? rows : Array(rows.prefix(8)), id: \.id) { n in
-                let v = value(n)
-                let ceiling = n.id == "satFat" || n.id == "cholesterol"          // a limit, not a goal
-                HStack {
-                    Text(n.name).font(.subheadline).lineLimit(1).frame(width: 130, alignment: .leading)
-                    ProgressView(value: min(1, v / n.goal)).tint(ceiling ? (v > n.goal ? .orange : DS.Palette.calm) : (v >= n.goal ? DS.Palette.calm : .orange))
-                    Text("\(v < 10 ? String(format: "%.1f", v) : "\(Int(v))") \(n.unit)").font(.caption).monospacedDigit().frame(width: 70, alignment: .trailing)
+            Label("Vitamins & minerals · \(Self.rows.count) tracked", systemImage: "leaf.circle.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
+            if showAll {
+                ForEach(["Vitamins", "Minerals", "Fats"], id: \.self) { g in
+                    Text(g.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
+                    ForEach(Self.rows.filter { $0.group == g }, id: \.id) { row($0) }
                 }
+            } else {
+                ForEach(Self.headline.compactMap { id in Self.rows.first { $0.id == id } }, id: \.id) { row($0) }
             }
             HStack {
-                Button(showAll ? "Show fewer" : "Show all \(rows.count)") { withAnimation { showAll.toggle() } }
+                Button(showAll ? "Show fewer" : "Show all \(Self.rows.count)") { withAnimation { showAll.toggle() } }
                 Spacer()
                 NavigationLink { FullNutrientsView(facts: keel) } label: { Text("Full breakdown (\(FullNutrients.rows(keel).count))") }
             }
             .font(.caption.weight(.semibold))
-            Text("From what you log in Keel (USDA-verified foods carry the full breakdown) and food other apps save to Apple Health. Targets are typical adult amounts.")
+            Text("From what you log in Keel (USDA-verified foods and scanned labels carry the most) and food other apps save to Apple Health. Targets are typical adult amounts; a dash means there's no official target.")
                 .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
         }
         .bodyCard()
@@ -600,10 +595,29 @@ struct MicronutrientsCard: View {
         }
     }
 
+    private func row(_ n: MicroNutrient) -> some View {
+        let v = value(n)
+        let amount = "\(v < 10 ? String(format: "%.1f", v) : "\(Int(v))") \(n.unit)"
+        return HStack {
+            Text(n.name).font(.subheadline).lineLimit(1).minimumScaleFactor(0.85).frame(width: 140, alignment: .leading)
+            if n.goal > 0 {
+                ProgressView(value: min(1, v / n.goal))
+                    .tint(n.limit ? (v > n.goal ? .orange : DS.Palette.calm) : (v >= n.goal ? DS.Palette.calm : .orange))
+            } else {
+                Text("—").font(.caption).foregroundStyle(DS.Palette.inkSoft).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text(amount).font(.caption).monospacedDigit().frame(width: 74, alignment: .trailing)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(n.name), \(amount)" + (n.goal > 0 ? " of \(n.limit ? "a limit of " : "")\(n.goal < 10 ? String(format: "%.1f", n.goal) : "\(Int(n.goal))") \(n.unit)" : ""))
+    }
+
     private func value(_ n: MicroNutrient) -> Double {
         let mine: Double = switch n.id {
-        case "magnesium": keel.magnesiumMg ?? 0; case "zinc": keel.zincMg ?? 0; case "iron": keel.ironMg ?? 0
-        default: keel.micros?[n.id] ?? 0
+        case "magnesium": keel.magnesiumMg ?? 0; case "zinc": keel.zincMg ?? 0; case "iron": keel.ironMg ?? 0; case "sodium": keel.sodiumMg ?? 0
+        default:
+            // Foods logged before this nutrient was tracked still carry USDA's full breakdown ("usda:<number>").
+            keel.micros?[n.id] ?? (n.usda > 0 ? keel.micros?["usda:\(n.usda)"].map { $0 * n.usdaFactor } : nil) ?? 0
         }
         return max(mine, health[n.id] ?? 0)
     }

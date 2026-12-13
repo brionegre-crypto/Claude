@@ -325,6 +325,9 @@ enum FoodWebSearch {
         f.calories = kcal; f.protein = v("proteins"); f.carbs = v("carbohydrates"); f.fat = v("fat")
         f.fiber = v("fiber"); f.sugar = v("sugars"); f.addedSugar = v("added-sugars")
         f.sodiumMg = v("sodium").map { $0 * 1000 }; f.caffeineMg = v("caffeine").map { $0 * 1000 }
+        f.magnesiumMg = v("magnesium").map { $0 * 1000 }; f.zincMg = v("zinc").map { $0 * 1000 }; f.ironMg = v("iron").map { $0 * 1000 }
+        let label = MicroNutrient.fromLabel(v)                 // every vitamin and mineral printed on the label
+        if !label.isEmpty { f.micros = label }
         let serving = perServing ? ((p["serving_size"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving") : "100 g"
         f.servingLabel = serving
         let brand = ((p["brands"] as? String) ?? "").components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -1303,7 +1306,7 @@ enum FoodUSDA {
         facts.fiber = v(291, 1079); facts.sugar = v(269, 2000); facts.sodiumMg = v(307, 1093); facts.caffeineMg = v(262, 1057)
         facts.magnesiumMg = v(304, 1090); facts.zincMg = v(309, 1095); facts.ironMg = v(303, 1089)
         var micros: [String: Double] = [:]
-        for m in MicroNutrient.all where m.usda > 0 { if let x = n[m.usda] { micros[m.id] = x } }
+        for m in MicroNutrient.all where m.usda > 0 { if let x = n[m.usda] { micros[m.id] = x * m.usdaFactor } }
         if let epa = n[629], let dha = n[621] { micros["omega3"] = epa + dha }
         micros.merge(everything) { a, _ in a }
         if !micros.isEmpty { facts.micros = micros }

@@ -158,6 +158,8 @@ enum OpenFoodFacts {
         f.magnesiumMg = v("magnesium").map { $0 * 1000 }
         f.zincMg = v("zinc").map { $0 * 1000 }
         f.ironMg = v("iron").map { $0 * 1000 }
+        let label = MicroNutrient.fromLabel(v)                  // every vitamin and mineral printed on the label
+        if !label.isEmpty { f.micros = label }
         f.servingLabel = usesServing ? "per serving" + (serving.map { " (\($0))" } ?? "") : "per 100 g"
         return f
     }

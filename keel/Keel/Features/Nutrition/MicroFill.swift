@@ -10,7 +10,7 @@ import SwiftData
 
 @MainActor
 enum MicroFill {
-    private static let storeKey = "food.microfill.v1"
+    private static let storeKey = "food.microfill.v2"      // v2: looked up again for the added vitamins and minerals
     private struct Per100: Codable { var kcal: Double; var micros: [String: Double]; var mg: Double?; var zn: Double?; var fe: Double? }
     private static var memo: [String: Per100?] = load()
 

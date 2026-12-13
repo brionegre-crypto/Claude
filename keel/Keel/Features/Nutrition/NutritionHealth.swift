@@ -25,18 +25,38 @@ enum NutritionHealth {
     ]
     private static var types: Set<HKQuantityType> { Set(map.map { HKQuantityType($0.1) }) }
 
-    /// Vitamins and minerals other apps (MyFitnessPal, Cronometer…) save to Health, read for the Vitamins & minerals card.
-    static let vitaminReadTypes: Set<HKObjectType> = Set(([
-        .dietaryVitaminA, .dietaryVitaminC, .dietaryVitaminD, .dietaryVitaminE, .dietaryVitaminK, .dietaryThiamin, .dietaryRiboflavin,
-        .dietaryNiacin, .dietaryVitaminB6, .dietaryFolate, .dietaryVitaminB12, .dietaryCalcium, .dietaryPotassium, .dietaryPhosphorus,
-        .dietarySelenium, .dietaryCopper, .dietaryManganese, .dietaryFatSaturated, .dietaryCholesterol,
-        .dietaryMagnesium, .dietaryZinc, .dietaryIron,
-    ] as [HKQuantityTypeIdentifier]).map { HKQuantityType($0) as HKObjectType })
+    /// Every vitamin and mineral Apple Health has a type for, by Keel's id (MicroNutrient), in Keel's units.
+    static let microTypes: [String: (HKQuantityTypeIdentifier, HKUnit)] = [
+        "vitA": (.dietaryVitaminA, .gramUnit(with: .micro)), "vitC": (.dietaryVitaminC, .gramUnit(with: .milli)),
+        "vitD": (.dietaryVitaminD, .gramUnit(with: .micro)), "vitE": (.dietaryVitaminE, .gramUnit(with: .milli)),
+        "vitK": (.dietaryVitaminK, .gramUnit(with: .micro)), "b1": (.dietaryThiamin, .gramUnit(with: .milli)),
+        "b2": (.dietaryRiboflavin, .gramUnit(with: .milli)), "b3": (.dietaryNiacin, .gramUnit(with: .milli)),
+        "b5": (.dietaryPantothenicAcid, .gramUnit(with: .milli)), "b6": (.dietaryVitaminB6, .gramUnit(with: .milli)),
+        "b7": (.dietaryBiotin, .gramUnit(with: .micro)), "folate": (.dietaryFolate, .gramUnit(with: .micro)),
+        "b12": (.dietaryVitaminB12, .gramUnit(with: .micro)), "calcium": (.dietaryCalcium, .gramUnit(with: .milli)),
+        "potassium": (.dietaryPotassium, .gramUnit(with: .milli)), "phosphorus": (.dietaryPhosphorus, .gramUnit(with: .milli)),
+        "chloride": (.dietaryChloride, .gramUnit(with: .milli)), "iodine": (.dietaryIodine, .gramUnit(with: .micro)),
+        "chromium": (.dietaryChromium, .gramUnit(with: .micro)), "molybdenum": (.dietaryMolybdenum, .gramUnit(with: .micro)),
+        "selenium": (.dietarySelenium, .gramUnit(with: .micro)), "copper": (.dietaryCopper, .gramUnit(with: .milli)),
+        "manganese": (.dietaryManganese, .gramUnit(with: .milli)), "satFat": (.dietaryFatSaturated, .gram()),
+        "cholesterol": (.dietaryCholesterol, .gramUnit(with: .milli)),
+        "magnesium": (.dietaryMagnesium, .gramUnit(with: .milli)), "zinc": (.dietaryZinc, .gramUnit(with: .milli)),
+        "iron": (.dietaryIron, .gramUnit(with: .milli)), "sodium": (.dietarySodium, .gramUnit(with: .milli)),
+    ]
+    /// The ones only in `micros` (the basics are saved through `map`).
+    private static var microOnly: [String: (HKQuantityTypeIdentifier, HKUnit)] {
+        microTypes.filter { !["magnesium", "zinc", "iron", "sodium"].contains($0.key) }
+    }
 
-    /// Asks for reading vitamins only (people who connected Health before Keel read them). iOS shows nothing if already answered.
+    /// Vitamins and minerals other apps (MyFitnessPal, Cronometer…) save to Health, read for the Vitamins & minerals card.
+    static let vitaminReadTypes: Set<HKObjectType> = Set(microTypes.values.map { HKQuantityType($0.0) as HKObjectType })
+
+    /// Asks for reading vitamins (people who connected Health before Keel read them) and, when food goes to Health,
+    /// for saving them too. iOS shows nothing if already answered.
     static func askForVitamins() async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        try? await store.requestAuthorization(toShare: [], read: vitaminReadTypes)
+        let share: Set<HKSampleType> = isOn ? Set(microOnly.values.map { HKQuantityType($0.0) as HKSampleType }) : []
+        try? await store.requestAuthorization(toShare: share, read: vitaminReadTypes)
     }
 
     /// Asks once for permission to save meals and read nutrition and weight.
@@ -65,6 +85,13 @@ enum NutritionHealth {
             guard store.authorizationStatus(for: type) == .sharingAuthorized else { continue }
             samples.insert(HKQuantitySample(type: type, quantity: HKQuantity(unit: unit, doubleValue: v), start: e.date, end: e.date, metadata: meta))
         }
+        // Every vitamin and mineral the food carries, too.
+        for (key, (id, unit)) in microOnly {
+            guard let v = e.facts.micros?[key], v > 0 else { continue }
+            let type = HKQuantityType(id)
+            guard store.authorizationStatus(for: type) == .sharingAuthorized else { continue }
+            samples.insert(HKQuantitySample(type: type, quantity: HKQuantity(unit: unit, doubleValue: v), start: e.date, end: e.date, metadata: meta))
+        }
         guard !samples.isEmpty else { return }
         let meal = HKCorrelation(type: HKCorrelationType(.food), start: e.date, end: e.date, objects: samples, metadata: meta)
         do {
@@ -77,7 +104,8 @@ enum NutritionHealth {
     static func remove(_ entryId: UUID) async {
         guard isOn, HKHealthStore.isHealthDataAvailable() else { return }
         let p = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [entryId.uuidString])
-        for t in types where store.authorizationStatus(for: t) == .sharingAuthorized {
+        let micro = Set(microOnly.values.map { HKQuantityType($0.0) })
+        for t in types.union(micro) where store.authorizationStatus(for: t) == .sharingAuthorized {
             _ = try? await store.deleteObjects(of: t, predicate: p)
         }
     }
