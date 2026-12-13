@@ -564,7 +564,7 @@ struct MicronutrientsCard: View {
         return ["Vitamins", "Minerals", "Fats"].flatMap { g in all.filter { $0.group == g } }
     }()
     /// The short view: the ones people most often run low on.
-    private static let headline = ["vitD", "magnesium", "potassium", "iron", "calcium", "b12", "folate", "vitC", "zinc", "iodine"]
+    private static let headline = ["vitD", "magnesium", "potassium", "iron", "calcium", "b12", "folate", "vitC", "zinc", "iodine", "choline"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -1018,8 +1018,23 @@ struct MealScanView: View {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFill().frame(height: 240).frame(maxWidth: .infinity).clipped()
                     } else {
-                        RoundedRectangle(cornerRadius: 20).fill(Color.orange.opacity(0.12)).frame(height: 200)
-                            .overlay { Label("Take a photo of your meal", systemImage: "camera.fill").foregroundStyle(.orange) }
+                        // Two clear ways in: the camera, or a photo you already took.
+                        VStack(spacing: 10) {
+                            if CameraCapture.available {
+                                Button { showCamera = true } label: {
+                                    Label("Take a photo", systemImage: "camera.fill").font(.headline)
+                                        .frame(maxWidth: .infinity).frame(height: 92)
+                                        .background(Color.orange.opacity(0.14), in: .rect(cornerRadius: 20, style: .continuous))
+                                }
+                                .buttonStyle(.plain).foregroundStyle(.orange)
+                            }
+                            PhotosPicker(selection: $pickerItem, matching: .images) {
+                                Label("Choose from Photos", systemImage: "photo.on.rectangle").font(.headline)
+                                    .frame(maxWidth: .infinity).frame(height: CameraCapture.available ? 92 : 200)
+                                    .background(Color.orange.opacity(0.08), in: .rect(cornerRadius: 20, style: .continuous))
+                            }
+                            .buttonStyle(.plain).foregroundStyle(.orange)
+                        }
                     }
                     if busy {
                         HStack(spacing: 8) { ProgressView().tint(.white); Text(sharpened ? "Sharpening…" : "Finding the foods…").foregroundStyle(.white) }
@@ -1028,13 +1043,18 @@ struct MealScanView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                HStack {
-                    if CameraCapture.available { Button("Retake", systemImage: "camera") { showCamera = true } }
-                    Spacer()
-                    PhotosPicker(selection: $pickerItem, matching: .images) { Label("From Photos", systemImage: "photo") }
+                if image != nil {
+                    HStack {
+                        if CameraCapture.available { Button("Retake", systemImage: "camera") { showCamera = true } }
+                        Spacer()
+                        PhotosPicker(selection: $pickerItem, matching: .images) { Label("From Photos", systemImage: "photo") }
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 }
-                .buttonStyle(.bordered).controlSize(.small)
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                if image == nil, let error {
+                    Text(error).font(.caption).foregroundStyle(.red).listRowBackground(Color.clear)
+                }
             }
 
             if image != nil && !busy {
@@ -1110,19 +1130,23 @@ struct MealScanView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraCapture { img in
                 showCamera = false
-                if let img { Task { await analyze(img) } } else if image == nil { dismiss() }
+                // Cancelling the camera stays here, so "Choose from Photos" is still one tap away.
+                if let img { Task { await analyze(img) } }
             }
             .ignoresSafeArea()
         }
-        .task {
-            guard image == nil, CameraCapture.available else { return }
-            try? await Task.sleep(for: .milliseconds(350))              // let this screen finish appearing first
-            showCamera = true
-        }
         .onChange(of: pickerItem) {
-            guard let pickerItem else { return }
+            guard let item = pickerItem else { return }
             Task {
-                if let data = try? await pickerItem.loadTransferable(type: Data.self), let img = UIImage(data: data) { await analyze(img) }
+                busy = true
+                let data = try? await item.loadTransferable(type: Data.self)
+                busy = false
+                pickerItem = nil                                       // so choosing the same photo again still fires
+                if let data, let img = UIImage(data: data) {
+                    await analyze(img)
+                } else {
+                    error = "Couldn't open that photo. If it's in iCloud, wait for it to download and try again."
+                }
             }
         }
     }
