@@ -29,6 +29,7 @@ final class SettingsSync {
         // Device-only: calendar ids differ per device; these are about this device's screen, alarms or files.
         "calendar.roles", "focus.live.", "alarms.asked", "tasks.timeZone", "md.mirror.", "health.metrics.asked",
         "reminders.failed", "hub.tab.", "notes.search.recents", "routine.alarms",
+        "water.health.",            // each device asks for its own Apple Health access (a synced "asked" skipped it)
     ]
 
     /// Keel's own settings start with a lowercase letter; iOS and its frameworks use NS…, Apple…, com.apple… and so on.
@@ -140,6 +141,17 @@ final class SettingsSync {
             if onlyMissing && defaults.object(forKey: k) != nil { continue }
             if let v = kvs.object(forKey: rk) {
                 if let cur = defaults.object(forKey: k), blob(cur) == blob(v) { continue }
+                // Drinks logged on two devices: keep both sides' drinks instead of the last one to sync winning.
+                if k == Drinks.key, let remote = v as? Data, let merged = Drinks.merge(remote: remote) {
+                    defaults.set(merged, forKey: k)
+                    continue
+                }
+                if k == Drinks.removedKey {
+                    defaults.set(v, forKey: k)
+                    let gone = Set(Drinks.removed)
+                    if Drinks.all.contains(where: { gone.contains($0.id.uuidString) }) { Drinks.all = Drinks.all.filter { !gone.contains($0.id.uuidString) } }
+                    continue
+                }
                 defaults.set(v, forKey: k)
             } else if changed != nil {
                 defaults.removeObject(forKey: k)

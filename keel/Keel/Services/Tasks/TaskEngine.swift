@@ -461,9 +461,12 @@ final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
             if await MailNotify.handle(action: action, emailId: emailId, replyText: text) { return }
         }
         if info["water"] as? Bool == true {
-            await MainActor.run {
-                if action == Drinks.waterLogAction { Drinks.addWater(ml: Drinks.waterSizes.first?.ml ?? 250) }   // re-plans the rest of the day
-                else { AppRouter.shared.openTool = ToolRoute(id: "drinks") }
+            if action == Drinks.waterLogAction {
+                // Finishes (Health save, re-planned reminders) before telling iOS we're done.
+                let ml = await MainActor.run { Drinks.waterSizes.first?.ml ?? 250 }
+                await Drinks.addWaterNow(ml: ml)
+            } else {
+                await MainActor.run { AppRouter.shared.openTool = ToolRoute(id: "drinks") }
             }
             return
         }

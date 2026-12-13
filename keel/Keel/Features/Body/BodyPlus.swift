@@ -121,6 +121,32 @@ enum Drinks {
         Task { await WaterHealth.save(d); await WaterHealth.refresh() }   // the first drink asks for Health, then counts other apps
     }
 
+    /// "Log a glass" on a reminder: Keel runs only briefly in the background, so the Apple Health save and the
+    /// re-planned reminders finish before it goes back to sleep (they used to be cut off, so reminders kept coming).
+    static func addWaterNow(ml: Int) async {
+        let d = Drink(kind: "water", at: Date(), caffeine: 0, water: ml)
+        all = all + [d]
+        await WaterHealth.save(d)
+        await WaterHealth.refresh()
+        await planWaterNudges()
+        NotificationCenter.default.post(name: WaterHealth.changed, object: nil)
+    }
+
+    /// Drinks removed here (undo), so another device's copy of the log doesn't bring them back.
+    static let removedKey = "drinks.removed"
+    static var removed: [String] {
+        get { UserDefaults.standard.stringArray(forKey: removedKey) ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(200)), forKey: removedKey) }
+    }
+    /// Another device's log arrived: keep every drink from both (it used to replace this device's, losing drinks).
+    static func merge(remote: Data) -> Data? {
+        guard let theirs = try? JSONDecoder().decode([Drink].self, from: remote) else { return nil }
+        let gone = Set(removed)
+        var byId: [UUID: Drink] = [:]
+        for d in all + theirs where !gone.contains(d.id.uuidString) { byId[d.id] = d }
+        return try? JSONEncoder().encode(byId.values.filter { $0.at > Date().addingTimeInterval(-14 * 86_400) }.sorted { $0.at < $1.at })
+    }
+
     /// Caffeine lasts: stop about 8 hours before tonight's bedtime.
     static func cutoff(bedtime: Date) -> Date { bedtime.addingTimeInterval(-8 * 3600) }
 
@@ -138,6 +164,7 @@ enum Drinks {
     }
     static func undoLast() {
         guard let last = today.last else { return }
+        removed = removed + [last.id.uuidString]
         all = all.filter { $0.id != last.id }
         Task { await WaterHealth.remove(last.id) }
         scheduleWaterNudge()
@@ -156,11 +183,15 @@ enum Drinks {
     /// logged here, on your Apple Watch, or by your HidrateSpark or another app through Apple Health.
     /// (It used to plan one reminder at a time and only when Keel was open, so most never came.)
     static func scheduleWaterNudge(now: Date = Date()) {
+        Task { await planWaterNudges(now: now) }
+    }
+
+    static func planWaterNudges(now: Date = Date()) async {
         let center = UNUserNotificationCenter.current()
         let on = UserDefaults.standard.object(forKey: "drinks.nudge") as? Bool ?? true
         let water = waterToday, goalToday = goal, goalTomorrow = baseGoal
         let every = max(1, nudgeEvery), first = min(nudgeStart, 22), last = max(first, min(nudgeEnd, 23))
-        Task {
+        do {
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("drinks.water") }
             center.removePendingNotificationRequests(withIdentifiers: old)
             guard on else { return }
@@ -398,9 +429,9 @@ enum WaterHealth {
     private static func authorize() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
         let d = UserDefaults.standard
-        if store.authorizationStatus(for: water) == .notDetermined || !d.bool(forKey: "water.health.asked.v2") {
+        if store.authorizationStatus(for: water) == .notDetermined || !d.bool(forKey: "water.health.asked.v3") {
             try? await store.requestAuthorization(toShare: [water, caffeine], read: [water, caffeine])
-            d.set(true, forKey: "water.health.asked.v2")
+            d.set(true, forKey: "water.health.asked.v3")
         }
         return store.authorizationStatus(for: water) == .sharingAuthorized
     }
@@ -431,7 +462,7 @@ enum WaterHealth {
     /// `ask`: allowed to show the Health permission sheet (only from Body or when you log a drink, never at launch).
     static func refresh(ask: Bool = false) async {
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        if ask { _ = await authorize() } else if !UserDefaults.standard.bool(forKey: "water.health.asked.v2") { return }
+        if ask { _ = await authorize() } else if !UserDefaults.standard.bool(forKey: "water.health.asked.v3") { return }
         let start = Calendar.current.startOfDay(for: Date())
         let pred = HKQuery.predicateForSamples(withStart: start, end: Date().addingTimeInterval(60))
         let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
@@ -458,7 +489,7 @@ enum WaterHealth {
     /// While Keel runs, Apple Health tells it the moment new water arrives (your HidrateSpark syncing, a glass on
     /// your Apple Watch): the total updates and the day's reminders re-plan, without reopening Keel.
     static func startObserving() {
-        guard observer == nil, HKHealthStore.isHealthDataAvailable(), UserDefaults.standard.bool(forKey: "water.health.asked.v2") else { return }
+        guard observer == nil, HKHealthStore.isHealthDataAvailable(), UserDefaults.standard.bool(forKey: "water.health.asked.v3") else { return }
         let q = HKObserverQuery(sampleType: water, predicate: nil) { _, done, _ in
             Task { @MainActor in
                 await WaterHealth.refresh()

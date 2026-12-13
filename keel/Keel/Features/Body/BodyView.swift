@@ -748,7 +748,7 @@ struct BodyQuickLog: View {
     var dose: () -> Void
     @State private var tick = 0
     var body: some View {
-        let water = Drinks.today.reduce(0) { $0 + $1.water }
+        let water = Drinks.waterToday          // the same total as the water card: Keel plus your Watch and other apps
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 // Tap: a glass. Hold: another size, or undo.
@@ -768,6 +768,7 @@ struct BodyQuickLog: View {
         }
         .id(tick)
         .task { await WaterHealth.refresh(); tick += 1 }   // asks for Health only when you log a drink
+        .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
         .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")
