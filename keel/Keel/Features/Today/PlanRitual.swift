@@ -60,6 +60,7 @@ struct PlanRitualView: View {
             }
             .sheet(isPresented: $showSettings) { MorningPlanSettings() }
             .onAppear {
+                MorningPlan.markShown()                  // it really opened: don't open it again by itself today
                 // Worked out once, so the list doesn't reshuffle while you decide.
                 prune = TaskPrune.suggestions(in: open)
                 step = !prune.isEmpty ? 0 : (leftovers.isEmpty ? 2 : 1)
@@ -278,15 +279,33 @@ enum MorningPlan {
     private static var today: Double { Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 }
     static var plannedToday: Bool { UserDefaults.standard.double(forKey: "plan.lastDay") >= today }
 
-    /// Opens the planner once per morning (4 AM to 2 PM), unless you've planned already or turned it off.
-    static func openIfDue() {
+    static func markShown() { UserDefaults.standard.set(today, forKey: shownKey) }
+    private static var due: Bool {
         let h = Calendar.current.component(.hour, from: Date())
-        guard autoOpen, !plannedToday, (4..<14).contains(h),
-              UserDefaults.standard.double(forKey: shownKey) < today else { return }
-        let r = AppRouter.shared
-        guard !r.showPlan, !r.showFocus, !r.showCapture, !r.showSettings, r.pendingImport == nil else { return }
-        UserDefaults.standard.set(today, forKey: shownKey)
-        r.showPlan = true
+        return autoOpen && !plannedToday && (4..<14).contains(h) && UserDefaults.standard.double(forKey: shownKey) < today
+    }
+    private static var trying = false
+
+    /// Opens the planner once per morning (4 AM to 2 PM), unless you've planned already or turned it off.
+    /// Counts as shown only once it's really on screen: something else opening at the same moment (What's new after
+    /// an update, a shared link) used to swallow it for the whole day. So it keeps trying for a couple of minutes.
+    static func openIfDue() {
+        guard due, !trying else { return }
+        trying = true
+        Task { @MainActor in
+            defer { trying = false }
+            for _ in 0..<30 {
+                guard due, UIApplication.shared.applicationState == .active else { return }
+                let r = AppRouter.shared
+                if !r.showPlan, !r.showFocus, !r.showCapture, !r.showSettings, r.pendingImport == nil {
+                    r.showPlan = true
+                    try? await Task.sleep(for: .seconds(2))
+                    if !due { return }                   // it opened
+                    r.showPlan = false                   // something else was on screen: try again shortly
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
     }
 
     /// One reminder a day for the next week, skipping today if it's already planned or the time has passed.

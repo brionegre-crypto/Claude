@@ -248,6 +248,17 @@ private struct ChartHome: View {
             if showChart { WaypointChart(day: day).frame(height: 128).padding(.vertical, 4) }
             if showEventsLine && !day.events.isEmpty { eventsLine }
             if showPlan {
+                // Mornings, until you've planned: the 3-minute morning planner (clear out, pick, reality check).
+                if !MorningPlan.plannedToday, Calendar.current.component(.hour, from: Date()) < 14 {
+                    Button { AppRouter.shared.showPlan = true; Haptics.tap() } label: {
+                        Label("Morning planner · 3 min", systemImage: "list.bullet.clipboard")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Nautical.chartRed)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("home.morningPlanner")
+                }
                 // Drag your waypoints onto free hours (the day planner); they land on your calendar.
                 Button { planning = true; Haptics.tap() } label: {
                     Label("Plan the day: drag tasks onto open water", systemImage: "calendar.day.timeline.left")
