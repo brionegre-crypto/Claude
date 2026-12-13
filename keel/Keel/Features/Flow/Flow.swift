@@ -37,7 +37,12 @@ struct UniversalCaptureSheet: View {
     @State private var voice = false
     @State private var error: String?
     @State private var splitIntoTasks = false
+    @State private var oneWithChecklist = false       // several lines: the first is the task, the rest its checklist
+    @State private var showSteps = false
+    @State private var steps: [String] = []
+    @State private var newStep = ""
     @FocusState private var focused: Bool
+    @FocusState private var stepFocused: Bool
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var openTasks: [TaskItem]
 
     /// The separate things in what you typed: one per line, or a spoken-style list.
@@ -74,7 +79,38 @@ struct UniversalCaptureSheet: View {
                         Label("Make \(listItems.count) separate tasks", systemImage: "list.bullet.indent")
                     }
                     .font(DS.Font.caption)
-                    .onChange(of: splitIntoTasks) { _, on in if on { kind = .task; touchedKind = true } }
+                    .onChange(of: splitIntoTasks) { _, on in if on { kind = .task; touchedKind = true; oneWithChecklist = false } }
+                    if text.contains(where: \.isNewline) {          // typed lines (a spoken list has no title line)
+                        Toggle(isOn: $oneWithChecklist) {
+                            Label("One task: “\(listItems[0])” with a \(listItems.count - 1)-step checklist", systemImage: "checklist")
+                        }
+                        .font(DS.Font.caption)
+                        .onChange(of: oneWithChecklist) { _, on in if on { kind = .task; touchedKind = true; splitIntoTasks = false } }
+                    }
+                }
+                // A checklist for this task, typed step by step.
+                if showSteps && (kind == .task || kind == .reminder) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
+                            HStack {
+                                Image(systemName: "circle").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                                Text(s).font(DS.Font.body)
+                                Spacer()
+                                Button { steps.remove(at: i) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(DS.Palette.inkSoft) }
+                                    .buttonStyle(.plain).accessibilityLabel("Remove \(s)")
+                            }
+                        }
+                        HStack {
+                            Image(systemName: "plus.circle").font(.caption).foregroundStyle(DS.Palette.accent)
+                            TextField("Add a step", text: $newStep)
+                                .focused($stepFocused)
+                                .submitLabel(.next)
+                                .onSubmit { addStep(); stepFocused = true }
+                                .accessibilityIdentifier("capture.addStep")
+                        }
+                    }
+                    .padding(10)
+                    .background(DS.Palette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
                 }
                 if let dup = duplicate {
                     Label("You already have “\(dup.title)”\(dup.dueDate.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? "")", systemImage: "exclamationmark.circle")
@@ -89,6 +125,14 @@ struct UniversalCaptureSheet: View {
                     Button {
                         if let s = UIPasteboard.general.string { text = s }
                     } label: { Label("Paste", systemImage: "doc.on.clipboard") }.buttonStyle(.bordered)
+                    if kind == .task || kind == .reminder {
+                        Button {
+                            showSteps.toggle()
+                            if showSteps { stepFocused = true }
+                        } label: { Label("Checklist", systemImage: "checklist") }
+                            .buttonStyle(.bordered).tint(showSteps ? DS.Palette.accent : nil)
+                            .accessibilityIdentifier("capture.checklist")
+                    }
                     Spacer()
                 }
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
@@ -105,6 +149,13 @@ struct UniversalCaptureSheet: View {
             .keelVoiceHost()
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func addStep() {
+        let s = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return }
+        steps.append(s)
+        newStep = ""
     }
 
     private var hint: String {
@@ -141,9 +192,20 @@ struct UniversalCaptureSheet: View {
                 UndoCenter.shared.notify("Logged \(est.name) · \(Int(est.facts.calories ?? 0)) kcal")
             }
         case .task, .reminder:
-            let task = QuickAdd.create(t, in: ctx)
+            addStep()                                            // a step still in the box counts too
+            var title = t
+            var checklist = showSteps ? steps : []
+            if oneWithChecklist && listItems.count >= 2 && t.contains(where: \.isNewline) {
+                title = listItems[0]
+                checklist = Array(listItems.dropFirst()) + checklist
+            }
+            let task = QuickAdd.create(title, in: ctx)
+            if !checklist.isEmpty {
+                task.microSteps += checklist.map { MicroStep(text: $0, minutes: 5) }
+                try? CalendarService.shared.push(task)
+            }
             if kind == .reminder, task.dueDate == nil { task.dueDate = Date().addingTimeInterval(3600) }
-            UndoCenter.shared.notify("Added “\(task.title)”")
+            UndoCenter.shared.notify("Added “\(task.title)”" + (checklist.isEmpty ? "" : " with \(checklist.count) steps"))
         case .event:
             do {
                 if let p = try QuickEvent.create(t) { UndoCenter.shared.notify("Added \(p.title) on \(p.start.formatted(date: .abbreviated, time: .shortened))") }

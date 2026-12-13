@@ -637,8 +637,18 @@ enum QuickAdd {
     /// Creates the task, mirrors it to Apple Reminders and schedules its alert.
     @MainActor @discardableResult
     static func create(_ input: String, in ctx: ModelContext, defaultList: String? = nil, defaultDue: Date? = nil) -> TaskItem {
-        let r = parse(input)
+        // Several lines: the first is the task, the lines under it its checklist ("- socks", "• charger", "[ ] passport").
+        let lines = input.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let steps = lines.dropFirst().map { line -> String in
+            var l = line
+            for p in ["[ ]", "[x]", "- [ ]", "☐", "•", "-", "*"] where l.hasPrefix(p) { l = String(l.dropFirst(p.count)); break }
+            if let dot = l.firstIndex(of: "."), l[..<dot].allSatisfy(\.isNumber), !l[..<dot].isEmpty { l = String(l[l.index(after: dot)...]) }
+            return l.trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        let r = parse(lines.first ?? input)
         let t = TaskItem(title: r.title, dueDate: r.dueDate ?? defaultDue, priority: r.priority)
+        if !steps.isEmpty { t.microSteps = steps.map { MicroStep(text: $0, minutes: 5) } }
         t.recurrence = r.recurrence
         t.tags = r.tags
         if let list = r.list ?? defaultList ?? UserDefaults.standard.string(forKey: Prefs.defaultList) { t.listName = list }

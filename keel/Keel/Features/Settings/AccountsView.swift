@@ -622,6 +622,9 @@ struct FocusSettings: View {
     var body: some View {
         List {
             Section {
+                FocusBarToggle()
+            } footer: { Text("A bar above the tabs that starts focus in one tap and shows the live timer while it runs.") }
+            Section {
                 Toggle("Focus Forecast", isOn: $forecastOn)
                 NavigationLink("Set Up Medication Timing") { FocusForecastView() }
             } footer: { Text("Your best focus window each day, from your meds, sleep and focus history. A forecast, not medical advice.") }
