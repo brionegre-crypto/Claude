@@ -15,7 +15,7 @@ enum RoutineStore {
         set {
             if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: key) }
             RoutineProgress.shared.reload()                     // the Voyage shows the change at once
-            Task { @MainActor in RoutineAlarms.refresh() }      // alarms follow your routine times
+            Task { @MainActor in RoutineAlarms.refresh(); RoutinePopUps.refresh() }      // alarms and pop-ups follow your routine times
         }
     }
 
@@ -61,7 +61,7 @@ struct RoutinesView: View {
                         Image(systemName: r.icon).font(.title2).foregroundStyle(DS.Palette.accent).frame(width: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.name).font(DS.Font.headline)
-                            Text("\(r.steps.count) steps · \(r.totalMinutes) min" + (r.finishBy.map { " · done by \(Self.clock($0))" } ?? "")
+                            Text("\(r.steps.count) \(r.isChecklist ? "items" : "steps") · \(r.totalMinutes) min" + (r.finishBy.map { " · done by \(Self.clock($0))" } ?? "")
                                  + (r.sourceList.map { " · from “\($0)”" } ?? ""))
                                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                             if let n = fitCounts[r.id], n > 0 {
@@ -76,7 +76,7 @@ struct RoutinesView: View {
                         }
                         Spacer()
                         Button { playing = r } label: {
-                            Image(systemName: "play.fill").padding(10).background(DS.Palette.accent, in: Circle()).foregroundStyle(.white)
+                            Image(systemName: r.isChecklist ? "checklist" : "play.fill").padding(10).background(DS.Palette.accent, in: Circle()).foregroundStyle(.white)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Start \(r.name)")
@@ -167,9 +167,20 @@ struct RoutineEditor: View {
                     Toggle("Starts at a set time", isOn: startOn)
                     if routine.startAt != nil { DatePicker("Start", selection: startTime, displayedComponents: .hourAndMinute) }
                     if routine.startMinute != nil {
-                        Toggle("Full-screen alarm to start", isOn: Binding(get: { routine.alarm ?? false }, set: { routine.alarm = $0 }))
+                        Toggle("Pop-up with the list", isOn: Binding(get: { routine.popUp ?? false }, set: { routine.popUp = $0; if $0 { routine.alarm = false } }))
+                        Toggle("Full-screen alarm to start", isOn: Binding(get: { routine.alarm ?? false }, set: { routine.alarm = $0; if $0 { routine.popUp = false } }))
                     }
-                } footer: { Text("Every routine shows on Today's Voyage as one line you can tick off (open it for the steps left). Timed ones sit at their time and can ring like an alarm clock when it's time to begin.") }
+                } footer: { Text("Every routine shows on Today's Voyage as one line you can tick off (open it for the steps left). Timed ones sit at their time and can pop up with the list (on your iPhone and Apple Watch), or ring like an alarm clock when it's time to begin.") }
+                Section {
+                    Picker("How it runs", selection: Binding(get: { routine.isChecklist }, set: { routine.checklist = $0 ? true : nil })) {
+                        Text("Tick list").tag(true)
+                        Text("Step by step").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                } footer: {
+                    Text(routine.isChecklist ? "Everything on one screen, like your Leaving-home list: tap what's done, in any order."
+                                             : "One step at a time with its own timer, and a warning if you're running late.")
+                }
                 Section {
                     TextField("Name, e.g. Morning", text: $routine.name)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -268,6 +279,10 @@ struct RoutinePlayer: View {
     private var slack: Int? { live.slack(at: index, stepStarted: stepStarted, now: now) }
 
     var body: some View {
+        if routine.isChecklist { RoutineChecklistView(routine: routine) } else { stepPlayer }
+    }
+
+    private var stepPlayer: some View {
         NavigationStack {
             VStack(spacing: DS.Space.l) {
                 HStack(spacing: 4) {

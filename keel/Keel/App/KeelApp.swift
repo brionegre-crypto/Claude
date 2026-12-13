@@ -95,7 +95,7 @@ struct KeelApp: App {
                 Task { await KeelServer.refreshAccess() }        // a tester may have just been turned on for Claude (≤ every 10 min)
                 if Throttle.due("crew.sync", every: 300) { Task { await Crew.sync() } }   // invites waiting, spaces joined elsewhere
                 ShutdownManager.shared.restoreAfterRelaunch(ctx: container.mainContext)   // focus that ran while Keel was closed
-                if Throttle.due("routine.alarms", every: 3600) { RoutineAlarms.refresh() }
+                if Throttle.due("routine.alarms", every: 3600) { RoutineAlarms.refresh(); RoutinePopUps.refresh() }
                 #if !targetEnvironment(macCatalyst)
                 // Ask for alarm permission while Keel is on screen (iPhone won't show the prompt from the background).
                 if TaskAlarms.globalOn, !UserDefaults.standard.bool(forKey: "alarms.asked") {

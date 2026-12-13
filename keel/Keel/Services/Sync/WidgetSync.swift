@@ -192,6 +192,10 @@ final class AppRouter {
         case "review": showReview = true
         case "money": showMoney = true
         case "leaving": showLeaving = true
+        case "routine":    // com.keel.app://routine/<id>: a routine's start pop-up was tapped
+            guard let id = UUID(uuidString: url.pathComponents.dropFirst().first ?? ""),
+                  RoutineStore.all.contains(where: { $0.id == id }) else { return false }
+            RoutineLaunch.shared.start(id)
         case "arrival": return ArrivalRoutines.open(url)      // "You're home: Pray" was tapped
         case "journal": showJournal = true
         case "tool":       // com.keel.app://tool/vault (any tool in Today → ⊞)

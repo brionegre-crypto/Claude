@@ -73,7 +73,7 @@ struct AddTaskTool: Tool {
 /// "I need to clean out my shed": the steps, kept as one task for today (one stop on Today) with the steps inside.
 struct MakeChecklistTool: Tool {
     let name = "makeChecklist"
-    let description = "When the user describes a job with several parts (clean out the shed, get the kids ready, pack for a trip), write the checklist and save it as one task for today with the steps inside. Use instead of adding many separate tasks."
+    let description = "When the user describes a one-off job with several parts (clean out the shed, pack for a trip), or pastes a list for a one-off job, save it as one task for today with the steps inside (their own steps if they gave them). Use instead of adding many separate tasks. For things they repeat, use makeRoutine."
 
     @Generable
     struct Arguments {
@@ -86,6 +86,34 @@ struct MakeChecklistTool: Tool {
             let d = ChecklistDraft(title: arguments.title, items: arguments.steps)
             let t = ChecklistSave.asTask(d, due: Calendar.current.startOfDay(for: Date()), ctx: Store.ctx)
             return "Saved “\(t.title)” for today with \(arguments.steps.count) steps: " + arguments.steps.prefix(5).joined(separator: "; ") + (arguments.steps.count > 5 ? "…" : "") + ". It can be printed from the task, or made a theme day in Theme days."
+        }
+    }
+}
+
+/// "Make this my morning routine: 6:30 wake up, water, pray, shower…": a routine from the user's own steps.
+struct MakeRoutineTool: Tool {
+    let name = "makeRoutine"
+    let description = "When the user gives steps they repeat (a morning routine, bedtime, before leaving the house), or pastes text and asks for a routine or a checklist that pops up at a time, save it as a routine. Use THEIR steps; add none."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "A short name, like 'Morning routine'") var name: String
+        @Guide(description: "The user's steps in their order, short, each starting with a verb", .count(2...30)) var steps: [String]
+        @Guide(description: "Start time as HH:mm in 24-hour time, or empty if none") var start: String
+        @Guide(description: "every day, weekdays or weekends") var days: String
+        @Guide(description: "true for a quick tick-off list (like a leaving-home list), false for one step at a time with timers") var tickList: Bool
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        await MainActor.run {
+            let hm = arguments.start.split(separator: ":").compactMap { Int($0) }
+            let start = hm.count == 2 && hm[0] < 24 && hm[1] < 60 ? hm[0] * 60 + hm[1] : nil
+            let d = arguments.days.lowercased()
+            let days: [Int]? = d.contains("weekday") ? [2, 3, 4, 5, 6] : d.contains("weekend") ? [1, 7] : nil
+            let r = ChecklistSave.asRoutine(ChecklistDraft(title: arguments.name, items: arguments.steps, startMinute: start, fromYou: true),
+                                            days: days, theme: false, start: start, tickList: arguments.tickList, popUp: start != nil)
+            let when = start.map { " at \(RoutinesView.clock($0)), with a pop-up of the list on iPhone and Apple Watch" } ?? ""
+            return "Saved the routine “\(r.name)” (\(r.steps.count) \(arguments.tickList ? "items, as a tick list" : "timed steps"))\(when). They can change the time, days or style in Routines."
         }
     }
 }
@@ -356,7 +384,7 @@ final class KeelAssistant {
     private func makeSession() -> LanguageModelSession {
         let now = Date().formatted(.dateTime.weekday(.wide).month().day().year().hour().minute())
         return LanguageModelSession(
-            tools: [AgendaTool(), AddTaskTool(), MakeChecklistTool(), SetGoalTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
+            tools: [AgendaTool(), AddTaskTool(), MakeChecklistTool(), MakeRoutineTool(), SetGoalTool(), CompleteTaskTool(), CreateEventTool(), SearchMailTool(), StartFocusTool(), MedsTool(), SearchNotesTool(), LifeInfoTool(), RememberTool()],
             instructions: """
             \(Captain.persona)
             It is \(now).

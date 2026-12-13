@@ -178,6 +178,10 @@ struct Routine: Codable, Hashable, Identifiable {
     var skipTitles: [String]? = nil   // items of that list taken out of the routine (folded titles)
     var days: [Int]? = nil            // weekdays it runs (1 = Sunday … 7 = Saturday); nil = every day. A theme day ("Bathroom day") is a routine on its days
     var theme: Bool? = nil            // shown as a theme day ("Monday · Bathroom day") rather than a routine
+    var checklist: Bool? = nil        // runs as one quick tick-off list (like Leaving home) instead of timed steps
+    var popUp: Bool? = nil            // a pop-up at its start time that opens the list (iPhone and Apple Watch)
+
+    var isChecklist: Bool { checklist == true }
 
     /// Whether it runs on this day.
     func runs(on date: Date = Date()) -> Bool {

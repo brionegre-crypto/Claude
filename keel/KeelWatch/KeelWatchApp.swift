@@ -824,16 +824,49 @@ struct RoutinesPage: View {
     let routines: [Routine]
     var body: some View {
         List(routines) { r in
-            NavigationLink { RoutineWatchPlayer(routine: r) } label: {
+            NavigationLink {
+                if r.isChecklist { RoutineWatchChecklist(routine: r) } else { RoutineWatchPlayer(routine: r) }
+            } label: {
                 Label {
                     VStack(alignment: .leading) {
                         Text(r.name).font(.headline)
-                        Text("\(r.steps.count) steps · \(r.totalMinutes) min").font(.caption2).foregroundStyle(.secondary)
+                        Text(r.isChecklist ? "\(r.steps.count) items · tick list" : "\(r.steps.count) steps · \(r.totalMinutes) min").font(.caption2).foregroundStyle(.secondary)
                     }
                 } icon: { Image(systemName: r.icon).foregroundStyle(.orange) }
             }
         }
         .navigationTitle("Routines")
+    }
+}
+
+/// A tick-list routine on the wrist: every item at once, tap what's done (like Leaving home).
+struct RoutineWatchChecklist: View {
+    let routine: Routine
+    @Environment(WatchStore.self) private var store
+    @State private var done = Set<UUID>()
+    @State private var begun = Date()
+
+    var body: some View {
+        List {
+            ForEach(routine.steps) { step in
+                Button {
+                    if done.contains(step.id) { done.remove(step.id) } else {
+                        done.insert(step.id)
+                        if done.count == routine.steps.count {
+                            WKInterfaceDevice.current().play(.success)
+                            store.send(.loggedRoutine(routine.name, routine.steps.count, max(1, Int(Date().timeIntervalSince(begun) / 60)), Date()))
+                        } else { WKInterfaceDevice.current().play(.click) }
+                    }
+                } label: {
+                    Label(step.title, systemImage: done.contains(step.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(done.contains(step.id) ? .green : .primary)
+                }
+            }
+            if done.count == routine.steps.count && !routine.steps.isEmpty {
+                Label("All set. Go!", systemImage: "checkmark.seal.fill").foregroundStyle(.green).font(.headline)
+            }
+        }
+        .navigationTitle(routine.name)
     }
 }
 
