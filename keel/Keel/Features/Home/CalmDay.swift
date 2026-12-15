@@ -140,19 +140,42 @@ struct CalmDayView: View {
             switch style {
             case .tides: CalmTides(plan: plan)
             case .nextStop: CalmNextStop(plan: plan, day: day)
-            default: CalmWatches(plan: plan)
+            case .list: classicList
+            case .watches: CalmWatches(plan: plan)
             }
 
             if !plan.untimedRoutines.isEmpty {
                 Text("ANY TIME").font(DS.Font.mono).tracking(0.8).foregroundStyle(DS.Palette.inkSoft).padding(.top, 4)
                 ForEach(plan.untimedRoutines) { r in CalmRoutineCard(routine: r, current: false) }
             }
-            if !plan.loose.isEmpty { anytime(plan.loose) }
+            if !plan.loose.isEmpty && style != .list { anytime(plan.loose) }
             if plan.timed.isEmpty && plan.loose.isEmpty && plan.untimedRoutines.isEmpty && day.doneTasks.isEmpty {
                 Text("Open water: nothing charted for today.").font(.system(.body, design: .serif).italic()).foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 12)
             }
         }
         .transaction { $0.animation = nil }      // ticking regroups the day; cross-fading old and new rows looked broken
+    }
+
+    /// The classic numbered list (outside Chart Table, which draws its own).
+    private var classicList: some View {
+        let points = DayJobs.group(day.waypoints.compactMap(\.task))
+        let times = Dictionary(day.waypoints.compactMap { e in e.task.map { ($0.id, e.time) } }, uniquingKeysWith: { a, _ in a })
+        let shown = showAll ? points : Array(points.prefix(limit))
+        return VStack(spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
+                switch item {
+                case .single(let t): WaypointRow(number: i + 1, isNext: i == 0, task: t, time: times[t.id] ?? nil)
+                case .job(let name, let ts): JobWaypointRow(number: i + 1, isNext: i == 0, name: name, tasks: ts)
+                }
+            }
+            if points.count > limit {
+                Button { withAnimation(DS.spring) { showAll.toggle() } } label: {
+                    Text(showAll ? "Show fewer" : "\(points.count - limit) more waypoints").font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     /// Tasks with no time, folded into one line until you want them.
@@ -201,6 +224,60 @@ struct CalmDayView: View {
         }
         .background(DS.Palette.elevated.opacity(0.5), in: .rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(DS.Palette.ink.opacity(0.12), lineWidth: 0.7))
+    }
+}
+
+/// The day view on its own (a Harbor tile, or a Today card), with its own view setting.
+struct CalmDaySection: View {
+    let day: HomeDay
+    @AppStorage(HomeHero.styleKey) private var styleRaw = CalmStyle.watches.rawValue
+    @AppStorage(HomeHero.countKey) private var count = 7
+    var body: some View {
+        CalmDayView(day: day, styleRaw: $styleRaw, limit: count > 0 ? count : Int.max)
+    }
+}
+
+/// The Today card: works out the day itself. Hidden under Chart Table's own top part, which already shows it.
+struct CalmDayModule: View {
+    @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var open: [TaskItem]
+    @Query(TodayView.recentlyDoneQuery) private var recentlyDone: [TaskItem]
+    @AppStorage(HomeHero.showKey) private var showHero = true
+    @AppStorage(HomeStyle.key) private var homeStyle = "harbor"
+    @State private var day: HomeDay?
+    @State private var minute = Date()
+
+    private var chartShowsIt: Bool {
+        homeStyle != "harbor" && showHero && ![.helm, .tide, .logbook, .flags, .lighthouse, .panel].contains(PaletteCache.look)
+    }
+    private var key: String {
+        "\(open.count)|\(open.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(minute.timeIntervalSince1970 / 60))"
+    }
+
+    var body: some View {
+        if !chartShowsIt {
+            Group {
+                if let day { CalmDaySection(day: day) } else { Color.clear.frame(height: 1) }
+            }
+            .task(id: key) {
+                let cal = Calendar.current
+                let done = recentlyDone.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }
+                    .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+                day = HomeDay(tasks: open, doneToday: done.count, done: Array(done.prefix(5)))
+            }
+            .task {
+                while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute = Date() }
+            }
+        }
+    }
+}
+
+/// Watches / Three tides / Next stop / Classic list, for both Edit Today screens.
+struct CalmStylePicker: View {
+    @AppStorage(HomeHero.styleKey) private var styleRaw = CalmStyle.watches.rawValue
+    var body: some View {
+        Picker(selection: $styleRaw) {
+            ForEach(CalmStyle.allCases) { st in Label(st.title, systemImage: st.icon).tag(st.rawValue) }
+        } label: { Label("Day view", systemImage: "rectangle.stack") }
     }
 }
 

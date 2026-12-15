@@ -144,7 +144,7 @@ struct HomeView: View {
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
             .task(id: dayKey) { rebuild(); AutoRoutines.runIfDue(open, ctx: ctx) }
-            .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce(); HomeModules.addWeekGoalsOnce() }
+            .onAppear { HarborTile.addDayOnce(); HomeModules.addCalmDayOnce(); HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce(); HomeModules.addWeekGoalsOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
                     try? await Task.sleep(for: .seconds(60))
@@ -355,7 +355,7 @@ private struct ChartHome: View {
 
 /// One task on the passage: its waypoint number (red when it's next), tap the number to tick it off,
 /// tap the row to open it, hold for Start focus / Later / Done.
-private struct WaypointRow: View {
+struct WaypointRow: View {
     let number: Int
     let isNext: Bool
     let task: TaskItem
@@ -910,7 +910,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
          clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
          energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared,
-         captainReplan, captainNudge, captainWeekly, dayCheck, highlight, weekGoals
+         captainReplan, captainNudge, captainWeekly, dayCheck, highlight, weekGoals, calmDay
     var id: String { rawValue }
 
     /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
@@ -936,6 +936,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .captainReplan: "The Captain: re-plan when things slip"; case .captainNudge: "The Captain: next heading"; case .captainWeekly: "The Captain's weekly report"
         case .dayCheck: "Too much today? (and rest mode)"; case .highlight: "Worth remembering (a highlight a day)"
         case .weekGoals: "This week's goals"
+        case .calmDay: "Your day: timeline (routines, meetings, tasks)"
         }
     }
     var icon: String {
@@ -950,7 +951,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"
         case .captainReplan: "arrow.triangle.2.circlepath"; case .captainNudge: "steeringwheel"; case .captainWeekly: "chart.bar.doc.horizontal"
-        case .dayCheck: "scalemass"; case .highlight: "quote.opening"; case .weekGoals: "target"
+        case .dayCheck: "scalemass"; case .highlight: "quote.opening"; case .weekGoals: "target"; case .calmDay: "rectangle.stack"
         }
     }
 
@@ -986,6 +987,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .dayCheck: DayCheckCard()
         case .highlight: DailyHighlightCard()
         case .weekGoals: WeekGoalsCard()
+        case .calmDay: CalmDayModule()
         case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
             if let c = classic { TodayView(only: [c]) }
         }
@@ -1021,7 +1023,7 @@ enum HomeHero {
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.dayCheck, .captainReplan, .captainNudge, .weekGoals, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
+    static let defaults: [HomeModule] = [.dayCheck, .calmDay, .captainReplan, .captainNudge, .weekGoals, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
     }
@@ -1029,6 +1031,18 @@ enum HomeModules {
     /// Full Today is gone, and it was where your routines were ticked off: put the Voyage on Today once for anyone
     /// who had already chosen their cards (they can remove it in Edit Today).
     /// The Captain's cards arrived after you set up Today: add them once (top for the nudges, report lower down).
+    /// The day timeline: on Today once for anyone who had already chosen their cards (Chart Table shows it in its
+    /// own top part, so the card hides itself there). Remove it in Edit Today.
+    static func addCalmDayOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.calmday.added") else { return }
+        d.set(true, forKey: "home.calmday.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("calmDay") else { return }
+        var list = raw.split(separator: ",").map(String.init)
+        list.insert("calmDay", at: list.firstIndex(of: "dayCheck").map { $0 + 1 } ?? 0)
+        d.set(list.joined(separator: ","), forKey: key)
+    }
+
     static func addCaptainOnce() {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "home.captain.added") else { return }
@@ -1127,6 +1141,9 @@ struct HomeModulesEditor: View {
                         .onDelete { chosen.remove(atOffsets: $0); save() }
                 } header: { Text("Cards") } footer: { Text("Drag to reorder; swipe to remove.") }
                 Section {
+                    CalmStylePicker()
+                } header: { Text("Your day") } footer: { Text(CalmStyle.from(dayStyle).blurb + " Also on the button beside the day's heading.") }
+                Section {
                     Toggle(isOn: $showHero) { Label("Show the top part", systemImage: "rectangle.topthird.inset.filled") }
                     if showHero {
                         Picker(selection: $cardsFirst) {
@@ -1142,9 +1159,6 @@ struct HomeModulesEditor: View {
                             Toggle(isOn: $showChart) { Label("Wave chart", systemImage: "chart.xyaxis.line") }
                             Toggle(isOn: $showEvents) { Label("Events line", systemImage: "calendar") }
                             Toggle(isOn: $showPlan) { Label("Plan the day button", systemImage: "calendar.day.timeline.left") }
-                            Picker(selection: $dayStyle) {
-                                ForEach(CalmStyle.allCases) { st in Label(st.title, systemImage: st.icon).tag(st.rawValue) }
-                            } label: { Label("Day view", systemImage: "rectangle.stack") }
                             Picker(selection: $count) {
                                 ForEach([3, 5, 7, 10], id: \.self) { Text("\($0)").tag($0) }
                                 Text("All").tag(0)
@@ -1153,7 +1167,7 @@ struct HomeModulesEditor: View {
                         }
                     }
                 } header: { Text("Top of Today") } footer: {
-                    Text(isChart ? CalmStyle.from(dayStyle).blurb + " The passage at the top of Home. Clear the heading to get “\(HomeHero.defaultTitle)” back." : "Your look's own layout at the top of Home. Switch to Chart Table (Settings → Appearance) for more options here.")
+                    Text(isChart ? "The passage at the top of Home. Clear the heading to get “\(HomeHero.defaultTitle)” back." : "Your look's own layout at the top of Home. Switch to Chart Table (Settings → Appearance) for more options here.")
                 }
                 Section {
                     Toggle(isOn: $focusBar) { Label("Focus bar above the tabs", systemImage: "moon.zzz") }

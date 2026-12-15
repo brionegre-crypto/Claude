@@ -13,26 +13,37 @@ enum HomeStyle {
 }
 
 enum HarborTile: String, CaseIterable, Identifiable {
-    case next, top3, event, waiting, body, space, actions, cards
+    case next, day, top3, event, waiting, body, space, actions, cards
     var id: String { rawValue }
     static let key = "home.harbor.tiles"
-    static let defaults: [HarborTile] = [.next, .top3, .event, .waiting, .body, .space, .actions]
+    static let defaults: [HarborTile] = [.next, .day, .top3, .event, .waiting, .body, .space, .actions]
 
     var title: String {
         switch self {
-        case .next: "Next step"; case .top3: "Top 3"; case .event: "Next event"; case .waiting: "Waiting on you"
+        case .next: "Next step"; case .day: "Your day: timeline (routines, meetings, tasks)"; case .top3: "Top 3"; case .event: "Next event"; case .waiting: "Waiting on you"
         case .body: "Body: water and meds"; case .space: "Shared space messages"; case .actions: "Quick actions"
         case .cards: "My Today cards (from the classic Today)"
         }
     }
     var icon: String {
         switch self {
-        case .next: "play.circle.fill"; case .top3: "3.circle.fill"; case .event: "calendar"; case .waiting: "person.crop.circle.badge.exclamationmark"
+        case .next: "play.circle.fill"; case .day: "rectangle.stack"; case .top3: "3.circle.fill"; case .event: "calendar"; case .waiting: "person.crop.circle.badge.exclamationmark"
         case .body: "drop.fill"; case .space: "bubble.left.and.bubble.right.fill"; case .actions: "square.grid.2x2.fill"; case .cards: "rectangle.stack.fill"
         }
     }
     /// Half-width tiles pair up side by side.
     var half: Bool { [.top3, .event, .waiting, .body].contains(self) }
+
+    /// The day timeline arrived after you'd chosen your tiles: put it under Next step once (remove it in Edit Today).
+    static func addDayOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.harbor.day.added") else { return }
+        d.set(true, forKey: "home.harbor.day.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("day") else { return }
+        var list = raw.split(separator: ",").map(String.init)
+        list.insert("day", at: list.firstIndex(of: "next").map { $0 + 1 } ?? 0)
+        d.set(list.joined(separator: ","), forKey: key)
+    }
 
     static func current(_ raw: String) -> [HarborTile] {
         guard !raw.isEmpty else { return defaults }
@@ -106,6 +117,7 @@ struct HarborHome: View {
     @ViewBuilder private func tile(_ t: HarborTile) -> some View {
         switch t {
         case .next: HarborNextTile(day: day, startFocus: startFocus, brainDump: brainDump)
+        case .day: CalmDaySection(day: day)
         case .top3: HarborTop3Tile()
         case .event: HarborEventTile(day: day)
         case .waiting: HarborWaitingTile()
@@ -450,6 +462,7 @@ struct HarborTilesEditor: View {
     @AppStorage(HarborTile.key) private var raw = ""
     @AppStorage(HomeStyle.key) private var style = "harbor"
     @State private var chosen: [HarborTile] = []
+    @AppStorage(HomeHero.styleKey) private var dayStyle = CalmStyle.watches.rawValue
 
     var body: some View {
         NavigationStack {
@@ -467,6 +480,9 @@ struct HarborTilesEditor: View {
                         }
                     }
                 }
+                Section {
+                    CalmStylePicker()
+                } header: { Text("Your day") } footer: { Text(CalmStyle.from(dayStyle).blurb) }
                 Section {
                     Toggle("Use the classic Today", isOn: Binding(get: { style == "classic" }, set: { style = $0 ? "classic" : "harbor" }))
                 } footer: { Text("The classic Today shows your theme's chart and the cards you chose before.") }
