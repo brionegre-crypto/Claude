@@ -234,6 +234,10 @@ enum BookingLink {
             if !weekends && (wd == 1 || wd == 7) { continue }
             guard let open = cal.date(bySettingHour: startH, minute: 0, second: 0, of: day) else { continue }
             let from = max(open, now.addingTimeInterval(2 * 3600))
+            // Late at night, "two hours from now" is already tomorrow: that day's hours begin at its own opening time
+            // (the next loop day), never at 1 a.m.
+            guard let close = cal.date(bySettingHour: endH, minute: 0, second: 0, of: day), from < close,
+                  cal.isDate(from, inSameDayAs: day) else { continue }
             for gap in CalendarService.shared.freeSlots(minMinutes: minutes, from: from, until: endH) {
                 // Start on the next quarter hour, leave a little breathing room after meetings.
                 var t = gap.start.addingTimeInterval(gap.start == from ? 0 : buffer)
