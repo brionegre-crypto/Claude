@@ -50,6 +50,7 @@ struct RoutinesView: View {
     @State private var fitting: Routine?             // the "Add to …" sheet
     @State private var justSaved: Routine?           // offer fitting tasks once the editor closes
     @State private var justLinked: UUID?             // a list just turned into a routine counts as new
+    @AppStorage(AutoRoutines.key) private var autoFold = true
 
     var body: some View {
         List {
@@ -93,6 +94,11 @@ struct RoutinesView: View {
                 Button { editing = Routine(name: "", icon: "list.bullet", steps: [.init(title: "", minutes: 5)]) } label: {
                     Label("New Routine", systemImage: "plus")
                 }
+            }
+            Section {
+                Toggle(isOn: $autoFold) { Label("Fold routines for me", systemImage: "wand.and.stars") }
+            } footer: {
+                Text("When 3 or more repeating tasks sit back to back (each within about 20 minutes of the last), Keel folds them into one routine so Today shows a single card. You get Undo each time. One-off tasks and deadlines never fold.")
             }
         }
         .navigationTitle("Routines")

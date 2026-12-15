@@ -143,7 +143,7 @@ struct HomeView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar { homeToolbar }
             .refreshable { await SyncEngine.shared.syncAll() }
-            .task(id: dayKey) { rebuild() }
+            .task(id: dayKey) { rebuild(); AutoRoutines.runIfDue(open, ctx: ctx) }
             .onAppear { HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce(); HomeModules.addWeekGoalsOnce() }
             .task {
                 while !Task.isCancelled {          // the passage moves with the clock, once a minute
@@ -227,6 +227,7 @@ private struct ChartHome: View {
     @AppStorage(HomeHero.doneKey) private var showDone = true
     @AppStorage(HomeHero.countKey) private var count = 7
     @AppStorage(HomeHero.titleKey) private var title = ""
+    @AppStorage(HomeHero.styleKey) private var styleRaw = CalmStyle.watches.rawValue
     @State private var showEvents = false
     @State private var showAll = false
     @State private var planning = false
@@ -268,6 +269,11 @@ private struct ChartHome: View {
                 .buttonStyle(.plain)
                 .padding(.top, 2)
             }
+            if CalmStyle.from(styleRaw) != .list {
+                // The calm day: routines as one card, meetings as bands, loose tasks folded (Watches, Three tides, Next stop).
+                CalmDayView(day: day, styleRaw: $styleRaw, limit: limit)
+                VStack(spacing: 0) { doneRows }
+            } else {
             HStack {
                 ThemedSectionHeader(title: "Waypoints · \(points.count) left · \(day.doneToday) done")
                 Spacer()
@@ -294,18 +300,7 @@ private struct ChartHome: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(showDone ? Array(day.doneTasks.prefix(3)) : []) { t in
-                    HStack(spacing: 12) {
-                        Button { _ = TaskActions.setDone(t, false); try? ctx.save(); Haptics.tap() } label: {
-                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(DS.Palette.canvas)
-                                .frame(width: 24, height: 24).background(DS.Palette.ink.opacity(0.55), in: Circle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) not done")
-                        Text(t.title).strikethrough().foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
-                        Spacer()
-                    }
-                    .padding(.vertical, 10)
-                }
+                doneRows
                 if points.isEmpty && (day.doneTasks.isEmpty || !showDone) {
                     Text("Open water: no tasks charted for today.").font(.system(.body, design: .serif).italic()).foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 12)
                 }
@@ -313,10 +308,27 @@ private struct ChartHome: View {
             // The list changes without animation: ticking a step can regroup the day (a job splits, numbers move), and
             // animating that cross-faded old and new rows on top of each other.
             .transaction { $0.animation = nil }
+            }
         }
         .padding(.top, 2)
         .sheet(isPresented: $showEvents) { HomeEventsSheet(events: day.events) }
         .sheet(isPresented: $planning) { DayPlannerView() }
+    }
+
+    /// Ticked off today, last three: tap the check to put one back.
+    private var doneRows: some View {
+        ForEach(showDone ? Array(day.doneTasks.prefix(3)) : []) { t in
+            HStack(spacing: 12) {
+                Button { _ = TaskActions.setDone(t, false); try? ctx.save(); Haptics.tap() } label: {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(DS.Palette.canvas)
+                        .frame(width: 24, height: 24).background(DS.Palette.ink.opacity(0.55), in: Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) not done")
+                Text(t.title).strikethrough().foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
+                Spacer()
+            }
+            .padding(.vertical, 10)
+        }
     }
 
     /// Meetings stay out of the way: one quiet line, tap for the list.
@@ -1001,8 +1013,9 @@ enum HomeHero {
     static let showKey = "home.hero.show", cardsFirstKey = "home.hero.cardsFirst"
     static let dateKey = "home.chart.date", chartKey = "home.chart.wave", eventsKey = "home.chart.events"
     static let planKey = "home.chart.plan", doneKey = "home.chart.done", countKey = "home.chart.count", titleKey = "home.chart.title"
+    static let styleKey = "home.chart.style"            // the day view: watches (default), tides, nextStop, list
     static let defaultTitle = "Today's passage"
-    static let all = [showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey]
+    static let all = [showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey, styleKey]
 }
 
 enum HomeModules {
@@ -1099,6 +1112,7 @@ struct HomeModulesEditor: View {
     @AppStorage(HomeHero.doneKey) private var showDone = true
     @AppStorage(HomeHero.countKey) private var count = 7
     @AppStorage(HomeHero.titleKey) private var title = ""
+    @AppStorage(HomeHero.styleKey) private var dayStyle = CalmStyle.watches.rawValue
     private var isChart: Bool { ![.helm, .tide, .logbook, .flags, .lighthouse, .panel].contains(PaletteCache.look) }
 
     var body: some View {
@@ -1128,6 +1142,9 @@ struct HomeModulesEditor: View {
                             Toggle(isOn: $showChart) { Label("Wave chart", systemImage: "chart.xyaxis.line") }
                             Toggle(isOn: $showEvents) { Label("Events line", systemImage: "calendar") }
                             Toggle(isOn: $showPlan) { Label("Plan the day button", systemImage: "calendar.day.timeline.left") }
+                            Picker(selection: $dayStyle) {
+                                ForEach(CalmStyle.allCases) { st in Label(st.title, systemImage: st.icon).tag(st.rawValue) }
+                            } label: { Label("Day view", systemImage: "rectangle.stack") }
                             Picker(selection: $count) {
                                 ForEach([3, 5, 7, 10], id: \.self) { Text("\($0)").tag($0) }
                                 Text("All").tag(0)
@@ -1136,7 +1153,7 @@ struct HomeModulesEditor: View {
                         }
                     }
                 } header: { Text("Top of Today") } footer: {
-                    Text(isChart ? "The passage at the top of Home. Clear the heading to get “\(HomeHero.defaultTitle)” back." : "Your look's own layout at the top of Home. Switch to Chart Table (Settings → Appearance) for more options here.")
+                    Text(isChart ? CalmStyle.from(dayStyle).blurb + " The passage at the top of Home. Clear the heading to get “\(HomeHero.defaultTitle)” back." : "Your look's own layout at the top of Home. Switch to Chart Table (Settings → Appearance) for more options here.")
                 }
                 Section {
                     Toggle(isOn: $focusBar) { Label("Focus bar above the tabs", systemImage: "moon.zzz") }

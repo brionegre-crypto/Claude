@@ -119,7 +119,7 @@ enum RoutineFit {
     /// in time order, starting at the first one's time, each step as long as the gap to the next (or its estimate).
     /// It runs as a tick list and pops up at its time; the loose tasks are cleared. Undo puts them all back.
     @discardableResult
-    static func newRoutine(from picked: [TaskItem], ctx: ModelContext) -> Routine? {
+    static func newRoutine(from picked: [TaskItem], ctx: ModelContext, auto: Bool = false) -> Routine? {
         let tasks = picked.filter { !$0.isDone }.sorted { a, b in
             switch (a.dueDate, b.dueDate) {
             case let (x?, y?): return minuteOfDay(x, a.hasDueTime) < minuteOfDay(y, b.hasDueTime)
@@ -135,11 +135,17 @@ enum RoutineFit {
             return Routine.Step(title: t.title, minutes: max(1, min(120, m)))
         }
         let start = times.compactMap { $0 }.first
-        let (name, icon): (String, String) = switch start {
+        let (baseName, icon): (String, String) = switch start {
         case let s? where s < 11 * 60: ("Morning routine", "sunrise.fill")
         case let s? where s >= 17 * 60: ("Evening routine", "moon.stars.fill")
         case .some: ("Afternoon routine", "sun.max.fill")
         case nil: ("My routine", "list.bullet")
+        }
+        // Already have a "Morning routine": the new one says when it starts ("Morning routine · 7:30").
+        var name = baseName
+        if RoutineStore.all.contains(where: { $0.name == name }), let s = start,
+           let d = Calendar.current.date(bySettingHour: s / 60, minute: s % 60, second: 0, of: Date()) {
+            name += " · " + d.formatted(date: .omitted, time: .shortened)
         }
         var r = Routine(name: name, icon: icon, steps: steps)
         r.startAt = start
@@ -157,7 +163,8 @@ enum RoutineFit {
         for t in tasks { _ = TaskTrash.keep(t); TaskAlerts.cancel(t); CalendarService.shared.removeReminder(for: t); ctx.delete(t) }
         try? ctx.save()
         let id = r.id
-        UndoCenter.shared.offer("Made “\(name)” from \(tasks.count) task\(tasks.count == 1 ? "" : "s")", seconds: 8) {
+        let message = auto ? "Folded \(tasks.count) back-to-back tasks into “\(name)”" : "Made “\(name)” from \(tasks.count) task\(tasks.count == 1 ? "" : "s")"
+        UndoCenter.shared.offer(message, seconds: auto ? 12 : 8) {
             RoutineStore.all = RoutineStore.all.filter { $0.id != id }
             for x in saved {
                 let t = TaskItem(title: x.title, dueDate: x.due, priority: x.priority)
