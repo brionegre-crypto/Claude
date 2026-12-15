@@ -43,6 +43,7 @@ struct AskLibraryBar: View {
 struct ChartDrawer: View {
     let notes: [Note]
     var open: (Note) -> Void
+    var menu: (Note) -> AnyView = { _ in AnyView(EmptyView()) }      // long press: the page's options
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 8) {
@@ -59,6 +60,8 @@ struct ChartDrawer: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DS.Palette.ink.opacity(0.22), lineWidth: 0.7))
                     }
                     .buttonStyle(.plain)
+                    .contentShape(.contextMenuPreview, .rect(cornerRadius: 10))
+                    .contextMenu { menu(n) }
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 2)
@@ -70,10 +73,13 @@ struct ChartDrawer: View {
 struct LibraryShelf: View {
     let notes: [Note]
     var open: (Note) -> Void
+    var menu: (Note) -> AnyView = { _ in AnyView(EmptyView()) }      // long press: the page's options
     var body: some View {
         FlexGrid(columns: 2, spacing: 10, alignment: .leading) {
             ForEach(notes) { n in
                 Button { open(n) } label: { ShelfCard(note: n) }.buttonStyle(.plain)
+                    .contentShape(.contextMenuPreview, .rect(cornerRadius: 12))
+                    .contextMenu { menu(n) }
             }
         }
         .padding(.horizontal, 16)

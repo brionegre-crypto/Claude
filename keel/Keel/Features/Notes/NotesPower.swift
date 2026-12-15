@@ -261,12 +261,18 @@ struct NoteHistoryView: View {
         NavigationStack {
             List {
                 if versions.isEmpty {
-                    ContentUnavailableView("No earlier versions yet", systemImage: "clock.arrow.circlepath", description: Text("Keel saves a version each time you open this page."))
+                    ContentUnavailableView("No earlier versions yet", systemImage: "clock.arrow.circlepath", description: Text("Keel saves a version each time you open and leave this page, and before any AI change."))
                 }
                 ForEach(versions) { v in
                     Button { preview = v } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Date(timeIntervalSince1970: v.at).formatted(date: .abbreviated, time: .shortened)).foregroundStyle(DS.Palette.ink)
+                            HStack {
+                                Text(Date(timeIntervalSince1970: v.at).formatted(date: .abbreviated, time: .shortened)).foregroundStyle(DS.Palette.ink)
+                                if v.title == note.title && v.blocks == note.blocks {
+                                    Text("Same as now").font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.calm)
+                                        .padding(.horizontal, 6).padding(.vertical, 1).background(DS.Palette.calm.opacity(0.12), in: Capsule())
+                                }
+                            }
                             Text(v.blocks.map { RichText.plain($0.text) }.filter { !$0.isEmpty }.prefix(2).joined(separator: " · "))
                                 .font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
                         }

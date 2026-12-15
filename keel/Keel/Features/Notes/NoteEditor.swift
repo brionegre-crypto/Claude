@@ -211,28 +211,32 @@ struct NoteEditor: View {
             })
     }
 
-    @ViewBuilder private var editorBody: some View {
-        if note.isLocked && !unlocked {
-            ContentUnavailableView {
-                Label("This note is locked", systemImage: "lock.fill")
-            } description: {
-                Text(note.title)
-            } actions: {
-                Button("Unlock with \(AppLock.biometryName)") { Task { await unlockNote() } }
-                    .buttonStyle(.borderedProminent).tint(DS.Palette.accent)
+    private var editorBody: some View {
+        Group {
+            if note.isLocked && !unlocked {
+                ContentUnavailableView {
+                    Label("This note is locked", systemImage: "lock.fill")
+                } description: {
+                    Text(note.title)
+                } actions: {
+                    Button("Unlock with \(AppLock.biometryName)") { Task { await unlockNote() } }
+                        .buttonStyle(.borderedProminent).tint(DS.Palette.accent)
+                }
+                .task { await unlockNote() }
+            } else {
+                page
             }
-            .task { await unlockNote() }
-            .onAppear { NoteHistory.snapshot(note) }       // the page as it was before this visit, for Version history
-            .sheet(isPresented: $showHistory) { NoteHistoryView(note: note) }
-            .sheet(item: Binding(get: { publishedURL.map { PublishedLink(url: $0) } }, set: { if $0 == nil { publishedURL = nil } })) { link in
-                PublishedSheet(url: link.url)
-            }
-            .alert("Couldn't publish", isPresented: Binding(get: { publishError != nil }, set: { if !$0 { publishError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(publishError ?? "") }
-        } else {
-            page
         }
+        // On the page itself, not only on the locked screen (where they were, so Version history never opened).
+        .onAppear { NoteHistory.snapshot(note) }           // the page as it was before this visit
+        .onDisappear { NoteHistory.snapshot(note) }        // and as you left it, so the latest edits are a version too
+        .sheet(isPresented: $showHistory) { NoteHistoryView(note: note) }
+        .sheet(item: Binding(get: { publishedURL.map { PublishedLink(url: $0) } }, set: { if $0 == nil { publishedURL = nil } })) { link in
+            PublishedSheet(url: link.url)
+        }
+        .alert("Couldn't publish", isPresented: Binding(get: { publishError != nil }, set: { if !$0 { publishError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(publishError ?? "") }
     }
 
     // MARK: Page

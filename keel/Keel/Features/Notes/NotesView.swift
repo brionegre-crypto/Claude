@@ -83,14 +83,14 @@ struct NotesView: View {
                     let pinnedPages = memo.get("pinned") { notes.filter(\.isPinned) }
                     if library && !pinnedPages.isEmpty {
                         Section {
-                            ChartDrawer(notes: Array(pinnedPages.prefix(12))) { opened = $0 }
+                            ChartDrawer(notes: Array(pinnedPages.prefix(12)), open: { opened = $0 }, menu: { AnyView(pageMenu($0)) })
                                 .listRowInsets(EdgeInsets())
                                 .listRowBackground(Color.clear)
                         } header: { sectionHeader("Chart drawer", nil) }
                     }
                     if library && !recent.isEmpty {
                         Section {
-                            LibraryShelf(notes: Array(recent.prefix(6))) { opened = $0 }
+                            LibraryShelf(notes: Array(recent.prefix(6)), open: { opened = $0 }, menu: { AnyView(pageMenu($0)) })
                                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                                 .listRowBackground(Color.clear)
                         } header: { sectionHeader("The shelf · recent", editedToday > 0 ? "\(editedToday) edited today" : nil) }
