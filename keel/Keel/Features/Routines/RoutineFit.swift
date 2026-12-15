@@ -113,6 +113,70 @@ enum RoutineFit {
         UserDefaults.standard.set(Array(Set(old + ids.map(\.uuidString))), forKey: dismissKey(r))
     }
 
+    // MARK: A new routine from picked tasks
+
+    /// Tasks you picked in Tasks (say, the ones back to back every morning) become one routine in one tap:
+    /// in time order, starting at the first one's time, each step as long as the gap to the next (or its estimate).
+    /// It runs as a tick list and pops up at its time; the loose tasks are cleared. Undo puts them all back.
+    @discardableResult
+    static func newRoutine(from picked: [TaskItem], ctx: ModelContext) -> Routine? {
+        let tasks = picked.filter { !$0.isDone }.sorted { a, b in
+            switch (a.dueDate, b.dueDate) {
+            case let (x?, y?): return minuteOfDay(x, a.hasDueTime) < minuteOfDay(y, b.hasDueTime)
+            case (_?, nil): return true
+            default: return false
+            }
+        }
+        guard !tasks.isEmpty else { return nil }
+        let times = tasks.map { $0.hasDueTime ? $0.dueDate.map { minuteOfDay($0, true) } : nil }
+        let steps = tasks.enumerated().map { i, t -> Routine.Step in
+            var m = t.estimatedMinutes ?? ADHDCoach.minutes(t)
+            if let now = times[i], i + 1 < times.count, let next = times[i + 1], next > now, next - now <= 90 { m = next - now }
+            return Routine.Step(title: t.title, minutes: max(1, min(120, m)))
+        }
+        let start = times.compactMap { $0 }.first
+        let (name, icon): (String, String) = switch start {
+        case let s? where s < 11 * 60: ("Morning routine", "sunrise.fill")
+        case let s? where s >= 17 * 60: ("Evening routine", "moon.stars.fill")
+        case .some: ("Afternoon routine", "sun.max.fill")
+        case nil: ("My routine", "list.bullet")
+        }
+        var r = Routine(name: name, icon: icon, steps: steps)
+        r.startAt = start
+        r.checklist = true
+        r.popUp = start != nil ? true : nil
+        // Every task repeating on the same weekdays: the routine runs on those days.
+        let weekly = tasks.compactMap { $0.recurrence?.frequency == .weekly ? Set($0.recurrence?.weekdays ?? []) : nil }
+        if weekly.count == tasks.count, let first = weekly.first, !first.isEmpty, weekly.allSatisfy({ $0 == first }) { r.days = first.sorted() }
+
+        var all = RoutineStore.all
+        all.append(r)
+        RoutineStore.all = all
+        let saved = tasks.map { (title: $0.title, notes: $0.notes, due: $0.dueDate, priority: $0.priority, list: $0.listName,
+                                 recurrence: $0.recurrence, energy: $0.energy, minutes: $0.estimatedMinutes) }
+        for t in tasks { _ = TaskTrash.keep(t); TaskAlerts.cancel(t); CalendarService.shared.removeReminder(for: t); ctx.delete(t) }
+        try? ctx.save()
+        let id = r.id
+        UndoCenter.shared.offer("Made “\(name)” from \(tasks.count) task\(tasks.count == 1 ? "" : "s")", seconds: 8) {
+            RoutineStore.all = RoutineStore.all.filter { $0.id != id }
+            for x in saved {
+                let t = TaskItem(title: x.title, dueDate: x.due, priority: x.priority)
+                t.notes = x.notes; t.listName = x.list; t.recurrence = x.recurrence; t.energy = x.energy; t.estimatedMinutes = x.minutes
+                ctx.insert(t)
+                try? CalendarService.shared.push(t)
+            }
+            try? ctx.save()
+        }
+        Haptics.success()
+        return r
+    }
+
+    private static func minuteOfDay(_ d: Date, _ timed: Bool) -> Int {
+        guard timed else { return 24 * 60 }              // untimed ones go after the timed ones
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
     // MARK: Adding
 
     /// Puts the tasks into the routine. Returns a short confirmation. Undo (on screen) puts everything back.

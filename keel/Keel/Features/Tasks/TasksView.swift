@@ -62,6 +62,7 @@ struct TasksView: View {
     @State private var planning = false
     @State private var planningWeek = false
     @State private var selectedTasks = Set<UUID>()
+    @State private var madeRoutine: Routine?          // just made from picked tasks: open it to tweak
     @State private var confirmForever = false
     @State private var confirmClearDone = false
     @State private var deletingList: String?
@@ -227,6 +228,31 @@ struct TasksView: View {
                 Haptics.success()
             } label: { Label("Combine", systemImage: "rectangle.stack") }
             .disabled(selectedTasks.count < 2)
+            Menu {
+                // Back-to-back tasks (your morning) become one routine in one tap, in time order.
+                Button("Make a routine from these", systemImage: "wand.and.stars") {
+                    let picked = chosen
+                    withAnimation(.easeOut(duration: 0.28)) {
+                        madeRoutine = RoutineFit.newRoutine(from: picked, ctx: ctx)
+                        selectedTasks = []
+                        selecting = false
+                    }
+                }
+                let routines = RoutineStore.all.filter { $0.sourceList == nil }
+                if !routines.isEmpty {
+                    Section("Add to a routine") {
+                        ForEach(routines) { r in
+                            Button(r.name, systemImage: r.icon) {
+                                let picked = chosen
+                                let msg = RoutineFit.add(picked, to: r, ctx: ctx)
+                                selectedTasks = []
+                                withAnimation { selecting = false }
+                                if msg.isEmpty { UndoCenter.shared.notify("Those are already in \(r.name)") }
+                            }
+                        }
+                    }
+                }
+            } label: { Label("Routine", systemImage: "arrow.triangle.2.circlepath") }
             Menu {
                 Button("Move to Recently deleted", systemImage: "trash") { chosen.forEach { TaskActions.delete($0, ctx: ctx) }; finishBulk("Deleted") }
                 Button("Delete permanently…", systemImage: "trash.slash", role: .destructive) { confirmForever = true }
@@ -438,6 +464,13 @@ struct TasksView: View {
                 }
             }
             .refreshable { await SyncEngine.shared.syncAll() }
+            .sheet(item: $madeRoutine) { r in
+                RoutineEditor(routine: r) { saved in
+                    var all = RoutineStore.all
+                    if let i = all.firstIndex(where: { $0.id == saved.id }) { all[i] = saved } else { all.append(saved) }
+                    RoutineStore.all = all
+                }
+            }
             .confirmationDialog("Delete \(selectedTasks.count) task\(selectedTasks.count == 1 ? "" : "s") permanently?", isPresented: $confirmForever, titleVisibility: .visible) {
                 Button("Delete permanently", role: .destructive) {
                     let picked = chosen
