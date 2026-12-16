@@ -62,7 +62,8 @@ final class SyncEngine {
         // Keel until the next one). Pick it up once the quiet window ends instead. A sync with nothing new writes
         // nothing, so this can't loop.
         let since = Date().timeIntervalSince(lastReminderSync)
-        let wait = since > 10 ? 3.0 : max(3.0, 11 - since)
+        // A change in Reminders (or on another device through it) shows in about a second, the way Apple's apps feel.
+        let wait = since > 10 ? 0.8 : max(0.8, 11 - since)
         pendingReminderSync?.cancel()
         pendingReminderSync = Task {
             try? await Task.sleep(for: .seconds(wait))
@@ -104,6 +105,17 @@ final class SyncEngine {
 
     /// Everything: mail plus all the housekeeping. Pull to refresh, launch and background wake-ups use this.
     func syncAll() async { await run(mailOnly: false) }
+
+    /// Pull to refresh on Today and Tasks: your tasks (Reminders, and iCloud from your other devices) come in now and
+    /// the spinner stops; mail and the rest carry on behind. Before, the spinner waited for every mail account.
+    func refreshNow() async {
+        guard let container else { return }
+        let ctx = container.mainContext
+        try? ctx.save()                                   // anything just changed here goes up to iCloud first
+        await runReminderSync(ctx)
+        try? ctx.save()
+        Task { @MainActor in await self.run(mailOnly: false) }
+    }
 
     /// Just new mail: what a "new mail" push needs. Runs while you're using Keel, so it stays small;
     /// the heavy housekeeping waits for a full sync (at most every 10 minutes).
@@ -169,12 +181,15 @@ final class SyncEngine {
 
         WidgetActions.applyPending(ctx: ctx)
         await SendLater.sendDue(ctx: ctx)
+        if full {
+            // Tasks first: they're what you're looking at. Mail used to go first, so a pull waited on every account.
+            await breathe("Reminders")
+            await runReminderSync(ctx)
+        }
         if heavy { await housekeepingBeforeMail(ctx) }
         await mailPass(ctx, container: container, heavy: heavy, active: active)
         if !heavy && full {
-            // You pulled to refresh: Reminders and alerts now (matching runs in the background), the rest on leave.
-            await breathe("Reminders")
-            await runReminderSync(ctx)
+            // You pulled to refresh: alerts now, the rest on leave.
             await breathe("Task alerts")
             TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
             UserDefaults.standard.set(0, forKey: "throttle.sync.leave")      // so leaving Keel next does the upkeep
@@ -311,8 +326,10 @@ final class SyncEngine {
                                                   taskTitle: wantsTask ? r.taskTitle : nil,
                                                   dueDate: wantsTask ? r.dueDateISO.flatMap { ISO8601DateFormatter.dateOnly.date(from: $0) } : nil))
             // Write category back as a label so Gmail/Outlook (and Claude Duet's connectors) see Keel's sorting.
+            // In the background: waiting on Gmail/Outlook for each label made every sort take a network round trip.
             if let account = accounts.first(where: { $0.id == email.accountId }) {
-                try? await MailProviderFactory.make(for: account).applyLabel(email.providerMessageId, label: r.category.rawValue)
+                let provider = MailProviderFactory.make(for: account), messageId = email.providerMessageId, label = r.category.rawValue
+                Task { try? await provider.applyLabel(messageId, label: label) }
             }
             // Big first sync: save in chunks so sorting shows up as it goes.
             if updates.count >= (active ? 200 : 40) { await worker.applyTriage(updates); updates.removeAll() }   // fewer screen refreshes while you're using Keel

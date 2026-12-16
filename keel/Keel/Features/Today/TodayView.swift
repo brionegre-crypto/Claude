@@ -155,7 +155,7 @@ struct TodayView: View {
             }
             .premiumBackground(DS.Palette.accent)
             .scrollEdgeEffectStyle(.hard, for: .top)          // content no longer smears under the top buttons
-            .refreshable { await SyncEngine.shared.syncAll() }
+            .refreshable { await SyncEngine.shared.refreshNow() }
             .onAppear { PinnedMailStore.shared.load(ctx) }       // pinned emails, read once per visit
             .task {
                 // Short night → suggest a gentler day, unless you've already picked your energy today.

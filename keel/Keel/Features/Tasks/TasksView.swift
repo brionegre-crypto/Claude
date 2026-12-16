@@ -463,7 +463,7 @@ struct TasksView: View {
                     .accessibilityLabel("Schedule")
                 }
             }
-            .refreshable { await SyncEngine.shared.syncAll() }
+            .refreshable { await SyncEngine.shared.refreshNow() }
             .sheet(item: $madeRoutine) { r in
                 RoutineEditor(routine: r) { saved in
                     var all = RoutineStore.all

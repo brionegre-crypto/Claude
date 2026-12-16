@@ -142,7 +142,7 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar { homeToolbar }
-            .refreshable { await SyncEngine.shared.syncAll() }
+            .refreshable { await SyncEngine.shared.refreshNow() }
             .task(id: dayKey) { rebuild(); AutoRoutines.runIfDue(open, ctx: ctx) }
             .onAppear { HarborTile.addDayOnce(); HomeModules.addCalmDayOnce(); HomeModules.addVoyageOnce(); HomeModules.addCaptainOnce(); HomeModules.addDayCareOnce(); HomeModules.addWeekGoalsOnce() }
             .task {
