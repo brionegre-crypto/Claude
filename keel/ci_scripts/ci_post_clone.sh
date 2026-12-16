@@ -87,6 +87,11 @@ fi
 
 xcodegen generate
 
+# Swift packages (WhisperKit): Xcode Cloud only builds with a committed Package.resolved, so put the pinned
+# versions where Xcode looks for them (xcodegen may have just rewritten the project folder).
+mkdir -p Keel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+cp ci_scripts/Package.resolved Keel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
 # Diagnostics: show what this build will ask Apple to sign, so export failures are easy to pin down.
 echo "---- Keel signing diagnostics ----"
 echo "KEEL_FAMILY_CONTROLS=${KEEL_FAMILY_CONTROLS:-unset} KEEL_WEATHERKIT=${KEEL_WEATHERKIT:-unset} KEEL_HEALTHKIT=${KEEL_HEALTHKIT:-unset} KEEL_MAIL_CLIENT=${KEEL_MAIL_CLIENT:-unset}"

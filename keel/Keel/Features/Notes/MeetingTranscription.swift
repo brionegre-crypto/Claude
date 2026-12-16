@@ -9,7 +9,7 @@ import SwiftUI
 /// again with the engine picked here, which is where the accuracy comes from: the full audio, with context
 /// (who's in the meeting, what it's about), in one pass.
 enum MeetingEngine: String, CaseIterable, Identifiable {
-    case auto, apple, speakers, whisper, gpt4o
+    case auto, apple, whisperLocal, speakers, whisper, gpt4o
     var id: String { rawValue }
     static let key = "meeting.engine"
 
@@ -17,6 +17,7 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
         switch self {
         case .auto: "Best available"
         case .apple: "On this iPhone (Apple)"
+        case .whisperLocal: "Whisper on this iPhone"
         case .speakers: "With speaker labels (OpenAI)"
         case .whisper: "Whisper (OpenAI)"
         case .gpt4o: "GPT-4o Transcribe (OpenAI)"
@@ -26,11 +27,12 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
     static var chosen: MeetingEngine { MeetingEngine(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .auto }
 
     /// What actually runs: the cloud engines need your own OpenAI key (Settings → AI); without one, Apple's.
-    static var effective: MeetingEngine {
+    @MainActor static var effective: MeetingEngine {
         let hasKey = DirectAI.key(for: .openai) != nil
         switch chosen {
-        case .auto: return hasKey ? .speakers : .apple
+        case .auto: return hasKey ? .speakers : (WhisperLocal.shared.isReady ? .whisperLocal : .apple)
         case .speakers, .whisper, .gpt4o: return hasKey ? chosen : .apple
+        case .whisperLocal: return .whisperLocal
         case .apple: return .apple
         }
     }
@@ -160,7 +162,17 @@ enum MeetingTranscribe {
     @MainActor
     static func fullPass(parts: [URL], vocabulary: [String], topic: String?) async -> String? {
         let engine = MeetingEngine.effective
-        if engine == .speakers, let key = DirectAI.key(for: .openai) {
+        if engine == .whisperLocal {
+            // Whisper on this iPhone. Not downloaded yet: fetch it now for next time, and use Apple's engine today.
+            let local = WhisperLocal.shared
+            if local.isReady {
+                let pieces = try? await local.transcribe(parts: parts)
+                local.unload()
+                if let pieces, !pieces.isEmpty { return layout(pieces) }
+            } else {
+                Task { await local.download() }
+            }
+        } else if engine == .speakers, let key = DirectAI.key(for: .openai) {
             // Who said what: one pass over the whole meeting (pauses joined into one file, so a person keeps
             // the same label all the way through). If that can't run, plain Whisper, then this iPhone.
             if let pieces = try? await speakers(parts: parts, key: key), !pieces.isEmpty { return layout(pieces) }
@@ -442,6 +454,9 @@ struct MeetingTranscriptionSettings: View {
             Picker("Transcription", selection: $engineRaw) {
                 ForEach(MeetingEngine.allCases) { Text($0.title).tag($0.rawValue) }
             }
+            if engineRaw == MeetingEngine.whisperLocal.rawValue || engineRaw == MeetingEngine.auto.rawValue {
+                WhisperLocalRows()
+            }
             Toggle("Room Mic Boost", isOn: $boost)
         } header: { Text("Meeting Transcription") } footer: {
             Text(footer)
@@ -456,6 +471,7 @@ struct MeetingTranscriptionSettings: View {
         } else {
             s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper and speaker labels; until then Keel uses Apple's on-device engine."
         }
+        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device."
         s += " Room Mic Boost points the mic every way and lifts quiet, distant voices so the whole table is heard."
         return s
     }

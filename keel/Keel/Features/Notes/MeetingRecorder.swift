@@ -862,7 +862,7 @@ struct MeetingRecorderView: View {
                 if pane == 0 {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            Text(recorder.transcript.isEmpty ? (MeetingEngine.effective == .apple ? "The transcript appears here as people talk. Everything stays on this iPhone." : "The transcript appears here as people talk. When you stop, \(MeetingEngine.effective.title) polishes it with your own key.") : recorder.transcript)
+                            Text(recorder.transcript.isEmpty ? ([.apple, .whisperLocal].contains(MeetingEngine.effective) ? "The transcript appears here as people talk. Everything stays on this iPhone." : "The transcript appears here as people talk. When you stop, \(MeetingEngine.effective.title) polishes it with your own key.") : recorder.transcript)
                                 .font(DS.Font.body)
                                 .foregroundStyle(recorder.transcript.isEmpty ? DS.Palette.inkSoft : DS.Palette.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding().id("end")
