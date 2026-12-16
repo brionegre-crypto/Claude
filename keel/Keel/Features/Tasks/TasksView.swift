@@ -76,6 +76,11 @@ struct TasksView: View {
     /// "One thing now": Today opens on one big next task, the day split into morning, afternoon and evening,
     /// and everything that can wait folded away. Off = the classic list.
     @AppStorage("tasks.layout.focus") private var focusLayout = true
+    @AppStorage(TasksPage.key) private var pageRaw = TasksPage.todayFirst.rawValue
+    @State private var listsHome = true            // Smart lists / the Lists tab: the tiles, not a list
+    @State private var onListsTab = false          // Today first: the Lists tab is chosen
+    @State private var showOverdue = false
+    @State private var routineProgress = RoutineProgress.shared
     @State private var openSections: Set<String> = []
     @AppStorage("tasks.search.thisList") private var searchThisList = false
     @AppStorage(ReminderFailures.key) private var failedRaw = ""
@@ -345,17 +350,22 @@ struct TasksView: View {
                 // matrix, under the large title and search field, they were drawn invisible: a blank strip that
                 // still took taps, so you could get into Matrix and not see the way back.
                 if filter == .matrix {
-                    MatrixView(tasks: filtered.filter { !$0.isWaitingOn }, onRolled: showRolled, header: AnyView(filterBar))
+                    MatrixView(tasks: filtered.filter { !$0.isWaitingOn }, onRolled: showRolled, header: AnyView(topBar))
                 } else if boardMode && filter != .completed {
                     ScrollView {
-                        filterBar
+                        topBar
                         BoardView(tasks: boardTasks, listName: { if case .list(let l) = filter { return l }; return nil }()).containerRelativeFrame(.vertical)   // columns keep their own scrolling
                     }
+                } else if showsListsHome {
+                    listsHomeView
                 } else {
                     list
                 }
             }
-            .navigationTitle(screenTitle)
+            .onAppear { settleTabs() }
+            .onChange(of: pageRaw) { _, _ in listsHome = true; onListsTab = false; settleTabs() }
+            .onChange(of: filterKey) { _, _ in followFilter() }      // chosen from elsewhere (Mac sidebar, a widget, Siri)
+            .navigationTitle(showsListsHome ? (page == .todayFirst ? "Lists" : "Tasks") : screenTitle)
             .keelVoiceHost()                       // Keel Voice's listening bar
             .chartInlineTitle()
             .keelSettingsButton(help: .tasks)
@@ -381,6 +391,10 @@ struct TasksView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         // Promises, Projects and Sort used to be three more buttons, which squeezed the title to "Tod…".
+                        Picker(selection: $pageRaw) {
+                            ForEach(TasksPage.allCases) { p in Label(p.title, systemImage: p.icon).tag(p.rawValue) }
+                        } label: { Label("Page layout: \(page.title)", systemImage: "rectangle.3.group") }
+                        .pickerStyle(.menu)
                         Section("Go to") {
                             NavigationLink { LazyView(ProjectsView()) } label: { Label("Projects", systemImage: "folder") }
                             NavigationLink { LazyView(PromisesView()) } label: { Label("Promises", systemImage: "hand.raised.fingers.spread") }
@@ -569,7 +583,7 @@ struct TasksView: View {
 
     private var list: some View {
         List(selection: $selectedTasks) {
-            filterBar
+            topBar
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -585,7 +599,7 @@ struct TasksView: View {
                 .listRowSeparator(.hidden)
                 .selectionDisabled()
             }
-            if filter != .completed && !selecting {
+            if filter != .completed && !selecting && !usesBottomAdd {
                 Section {
                     HStack {
                         Image(systemName: "plus.circle.fill").foregroundStyle(DS.Palette.accent)
@@ -605,13 +619,17 @@ struct TasksView: View {
 
             if filter == .completed {
                 ForEach(filtered) { t in row(t) }
+            } else if usesTodayFirst {
+                todayFirstSections
+            } else if usesAgendaToday {
+                agendaSections
             } else {
                 if !selecting {
                     HorizonHeader(title: PaletteCache.look == .chart && filter == .today ? ChartNames.title("tasks", fallback: screenTitle) : screenTitle,
                                   detail: PaletteCache.look == .chart && filter == .today ? "Route · \(screenTitle) · " + tasksHorizonDetail : tasksHorizonDetail, compact: true)
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
-                    if PaletteCache.look == .chart && filter == .today && search.isEmpty {
+                    if (PaletteCache.look == .chart || page == .agenda) && filter == .today && search.isEmpty {
                         // The Bearing strip: drag across the week to see what's due each day.
                         BearingStrip(day: $bearingDay) { d in dueCount(on: d) }
                             .listRowBackground(Color.clear)
@@ -698,7 +716,9 @@ struct TasksView: View {
         .environment(\.taskSearchTerms, search.isEmpty ? [] : TaskSearch.terms(search))
         .premiumBackground(DS.Palette.warmth)
         .environment(\.editMode, .constant(selecting ? .active : .inactive))
-        .safeAreaInset(edge: .bottom) { if selecting { taskBulkBar } }
+        .safeAreaInset(edge: .bottom) {
+            if selecting { taskBulkBar } else if usesBottomAdd { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: add) }
+        }
         // Like Apple Mail: while selecting, the tab bar steps aside so these actions are where your thumb is.
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
         .onChange(of: selecting) { _, on in AppRouter.shared.selectionMode = on }
@@ -1572,5 +1592,351 @@ enum RoutineConsolidate {
         }
         if count > 0 { RoutineStore.all = all; Haptics.success() }
         return count
+    }
+}
+
+// MARK: - Page layouts (Today first, Smart lists, Agenda; Classic is the list above)
+
+extension TasksView {
+    fileprivate var page: TasksPage { TasksPage.from(pageRaw) }
+
+    /// Today first: Today in Now / Next / Later, with the add bar at the bottom.
+    fileprivate var usesTodayFirst: Bool {
+        page == .todayFirst && filter == .today && search.isEmpty && !selecting && bearingDayIfAhead == nil
+    }
+    fileprivate var usesAgendaToday: Bool {
+        page == .agenda && filter == .today && search.isEmpty && !selecting && bearingDayIfAhead == nil
+    }
+    fileprivate var usesBottomAdd: Bool { page == .todayFirst && filter != .completed }
+    fileprivate var showsListsHome: Bool {
+        (page == .smartLists && listsHome) || (page == .todayFirst && onListsTab && listsHome)
+    }
+
+    /// Opening on a list you left open last time: Today first shows it under the Lists tab.
+    fileprivate func settleTabs() {
+        guard page == .todayFirst else { return }
+        if filter != .today && filter != .upcoming { onListsTab = true; listsHome = false }
+    }
+
+    fileprivate func followFilter() {
+        switch page {
+        case .todayFirst:
+            if filter == .today || filter == .upcoming { onListsTab = false }
+            else { onListsTab = true; listsHome = false }
+        case .smartLists: listsHome = false
+        default: break
+        }
+    }
+
+    fileprivate func openFilter(_ f: TaskFilter) {
+        withAnimation(DS.spring) { filterKey = key(f); listsHome = false }
+        Haptics.tap()
+    }
+
+    // MARK: Top of the page
+
+    @ViewBuilder fileprivate var topBar: some View {
+        switch page {
+        case .classic:
+            filterBar
+        case .todayFirst:
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Show", selection: Binding(
+                    get: { onListsTab ? 2 : filter == .upcoming ? 1 : 0 },
+                    set: { v in
+                        withAnimation(DS.spring) {
+                            switch v {
+                            case 1: onListsTab = false; filterKey = "upcoming"
+                            case 2: onListsTab = true; listsHome = true
+                            default: onListsTab = false; filterKey = "today"
+                            }
+                        }
+                        Haptics.tap()
+                    })) {
+                    Text("Today").tag(0)
+                    Text("Upcoming").tag(1)
+                    Text("Lists").tag(2)
+                }
+                .pickerStyle(.segmented)
+                if onListsTab && !listsHome { backRow("Lists") { listsHome = true } }
+            }
+            .padding(.horizontal).padding(.vertical, 6)
+        case .smartLists:
+            if !listsHome { backRow("Lists") { listsHome = true }.padding(.horizontal).padding(.vertical, 6) } else { Color.clear.frame(height: 1) }
+        case .agenda:
+            if filter != .today { backRow("Agenda") { filterKey = "today" }.padding(.horizontal).padding(.vertical, 6) } else { Color.clear.frame(height: 1) }
+        }
+    }
+
+    fileprivate func backRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(DS.spring) { action() }; Haptics.tap() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+            }
+            .foregroundStyle(DS.Palette.accent)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Back to \(title)")
+    }
+
+    // MARK: Today first
+
+    /// Today split for Today first: overdue (in the banner), now, next, later.
+    fileprivate var todayParts: (overdue: [TaskItem], now: [TaskItem], next: [TaskItem], later: [TaskItem]) {
+        let start = cal.startOfDay(for: Date())
+        let end = start.addingTimeInterval(86_400)
+        let now = Date()
+        let live = filtered.filter { !$0.isDone && !$0.isWaitingOn && !TaskMeta.repeatDoneToday($0) }
+        let overdue = live.filter { ($0.dueDate ?? .distantFuture) < start }
+        let overdueIds = Set(overdue.map(\.id))
+        let today = live.filter { !overdueIds.contains($0.id) }
+        let timed = today.filter { $0.hasDueTime && ($0.dueDate ?? .distantFuture) < end }.sorted { ($0.dueDate ?? now) < ($1.dueDate ?? now) }
+        let timedIds = Set(timed.map(\.id))
+        let untimed = today.filter { !timedIds.contains($0.id) }
+            .sorted { ($0.isPinned ? 1 : 0, $0.priority.rawValue) > ($1.isPinned ? 1 : 0, $1.priority.rawValue) }
+        // Now: what's due in the next hour and a half (or already past its time today), else the most important one.
+        var nowItems = timed.filter { ($0.dueDate ?? .distantFuture) <= now.addingTimeInterval(90 * 60) }
+        if nowItems.isEmpty, let first = untimed.first { nowItems = [first] }
+        let used = Set(nowItems.map(\.id))
+        let rest = timed.filter { !used.contains($0.id) } + untimed.filter { !used.contains($0.id) }
+        return (overdue, nowItems, Array(rest.prefix(3)), Array(rest.dropFirst(3)))
+    }
+
+    /// Today's routines: the one you're in goes in Now, ones still to come in Next, the rest in Later.
+    fileprivate var routineParts: (now: [Routine], next: [Routine], later: [Routine]) {
+        let p = routineProgress
+        let c = cal.dateComponents([.hour, .minute], from: Date())
+        let m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        var now: [Routine] = [], next: [Routine] = [], later: [Routine] = []
+        for r in p.todays where !p.activeSteps(r).isEmpty {
+            if p.isComplete(r) { later.append(r); continue }
+            guard let s = r.startMinute else { later.append(r); continue }
+            if m >= s - 15 && m <= s + max(r.totalMinutes, 15) + 45 { now.append(r) }
+            else if s > m { next.append(r) } else { later.append(r) }
+        }
+        return (now, next.sorted { ($0.startMinute ?? 0) < ($1.startMinute ?? 0) }, later)
+    }
+
+    @ViewBuilder fileprivate var todayFirstSections: some View {
+        let p = todayParts
+        let r = routineParts
+        if !p.overdue.isEmpty { overdueSection(p.overdue) }
+        if !p.now.isEmpty || !r.now.isEmpty {
+            Section {
+                ForEach(r.now) { TaskRoutineRow(routine: $0).selectionDisabled() }
+                ForEach(p.now) { row($0) }
+            } header: { ThemedSectionHeader(title: "Now") }
+        }
+        if !p.next.isEmpty || !r.next.isEmpty {
+            Section {
+                ForEach(r.next) { TaskRoutineRow(routine: $0).selectionDisabled() }
+                ForEach(p.next) { row($0) }
+            } header: { ThemedSectionHeader(title: "Next") }
+        }
+        let laterCount = p.later.count + r.later.count
+        if laterCount > 0 {
+            Section {
+                if openSections.contains("Later today") {
+                    ForEach(p.later) { row($0).opacity(0.85) }
+                    ForEach(r.later) { TaskRoutineRow(routine: $0).selectionDisabled() }
+                }
+            } header: { foldHeader("Later today", count: laterCount) }
+        }
+        TaskGoalsCard(done: doneTasks).listRowBackground(Color.clear)     // daily & weekly goals, streak
+        waitingSection
+    }
+
+    /// "3 overdue from earlier · Move to today" (Undo puts them back), tap the count to see them.
+    fileprivate func overdueSection(_ overdue: [TaskItem]) -> some View {
+        Section {
+            HStack(spacing: 10) {
+                Button { withAnimation(.snappy) { showOverdue.toggle() }; Haptics.tap() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                        Text("\(overdue.count) overdue from earlier")
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(showOverdue ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(showOverdue ? "Hides them" : "Shows them")
+                Spacer(minLength: 4)
+                Button("Move to today") {
+                    let before = overdue.map { (task: $0, due: $0.dueDate) }
+                    let today = cal.startOfDay(for: Date())
+                    withAnimation(DS.spring) { for t in overdue { TaskActions.reschedule(t, to: today) } }
+                    try? ctx.save()
+                    Haptics.success()
+                    UndoCenter.shared.offer("Moved \(overdue.count) to today") {
+                        for b in before where b.task.modelContext != nil {
+                            b.task.dueDate = b.due; b.task.updatedAt = Date(); try? CalendarService.shared.push(b.task)
+                        }
+                        try? ctx.save()
+                    }
+                }
+                .buttonStyle(.borderless)
+                .fontWeight(.semibold)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.red)
+            .listRowBackground(Color.red.opacity(0.08))
+            .selectionDisabled()
+            if showOverdue { ForEach(overdue) { row($0) } }
+        }
+    }
+
+    @ViewBuilder fileprivate var waitingSection: some View {
+        let waiting = filtered.filter(\.isWaitingOn)
+        if !waiting.isEmpty {
+            Section { ForEach(waiting) { row($0) } } header: { Text("Waiting on others") }
+        }
+    }
+
+    // MARK: Agenda
+
+    @ViewBuilder fileprivate var agendaSections: some View {
+        BearingStrip(day: $bearingDay) { d in dueCount(on: d) }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+        let p = todayParts
+        if !p.overdue.isEmpty { overdueSection(p.overdue) }
+        let start = cal.startOfDay(for: Date())
+        let dayTasks = p.now + p.next + p.later
+        let timed = dayTasks.filter { $0.hasDueTime && ($0.dueDate ?? .distantPast) >= start }
+        let timedIds = Set(timed.map(\.id))
+        let untimed = dayTasks.filter { !timedIds.contains($0.id) }
+        let routines = routineProgress.todays.filter { !routineProgress.activeSteps($0).isEmpty }
+        // One list by the clock: routines at their start, tasks at their time.
+        let items = agendaItems(routines: routines, timed: timed)
+        Section {
+            if items.isEmpty {
+                Text("Nothing at a set time today.").font(.subheadline.italic()).foregroundStyle(DS.Palette.inkSoft)
+            }
+            ForEach(items, id: \.id) { it in
+                if let r = it.routine { TaskRoutineRow(routine: r).selectionDisabled() } else if let t = it.task { row(t) }
+            }
+        } header: { ThemedSectionHeader(title: "By the clock") }
+        let loose = untimed.count + routines.filter { $0.startMinute == nil }.count
+        if loose > 0 {
+            Section {
+                if openSections.contains("No time") {
+                    ForEach(routines.filter { $0.startMinute == nil }) { TaskRoutineRow(routine: $0).selectionDisabled() }
+                    ForEach(untimed) { row($0) }
+                }
+            } header: { foldHeader("No time", count: loose) }
+        }
+        Section {
+            filterBar
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
+        } header: { ThemedSectionHeader(title: "Lists") }
+        TaskGoalsCard(done: doneTasks).listRowBackground(Color.clear)
+        waitingSection
+    }
+
+    fileprivate typealias AgendaItem = (id: String, minute: Int, routine: Routine?, task: TaskItem?)
+
+    fileprivate func agendaItems(routines: [Routine], timed: [TaskItem]) -> [AgendaItem] {
+        var out: [AgendaItem] = []
+        for r in routines { if let m = r.startMinute { out.append((id: "r" + r.id.uuidString, minute: m, routine: r, task: nil)) } }
+        for t in timed {
+            let c = cal.dateComponents([.hour, .minute], from: t.dueDate ?? Date())
+            out.append((id: "t" + t.id.uuidString, minute: (c.hour ?? 0) * 60 + (c.minute ?? 0), routine: nil, task: t))
+        }
+        return out.sorted { $0.minute < $1.minute }
+    }
+
+    // MARK: Smart lists (also Today first's Lists tab)
+
+    fileprivate var listsHomeView: some View {
+        let start = cal.startOfDay(for: Date())
+        let end = start.addingTimeInterval(86_400)
+        let live = open
+        let doneToday = tasks.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }.count
+        return List {
+            if page == .todayFirst {
+                topBar
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            Section {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    TasksTile(title: "Today", icon: "sun.max.fill", color: DS.Palette.meeting,
+                              count: live.filter { ($0.dueDate ?? .distantFuture) < end }.count) { openFilter(.today) }
+                    TasksTile(title: "Upcoming", icon: "calendar", color: .red,
+                              count: live.filter { ($0.dueDate ?? .distantPast) >= end }.count) { openFilter(.upcoming) }
+                    TasksTile(title: "Inbox", icon: "tray.fill", color: DS.Palette.ink,
+                              count: live.filter { $0.listName == "Inbox" }.count) { openFilter(.inbox) }
+                    TasksTile(title: "All", icon: "list.bullet", color: .gray, count: live.count) { openFilter(.all) }
+                    TasksTile(title: "Done today", icon: "checkmark", color: DS.Palette.calm, count: doneToday) { openFilter(.completed) }
+                    TasksTile(title: "Someday", icon: "moon.zzz.fill", color: DS.Palette.warmth,
+                              count: tasks.filter { !$0.isDone && $0.isSomeday }.count) { openFilter(.someday) }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowBackground(Color.clear)
+            Section {
+                homeRow("Next 7 Days", icon: "calendar.day.timeline.right", count: nil) { openFilter(.next7) }
+                homeRow("Matrix", icon: "square.grid.2x2", count: nil) { openFilter(.matrix) }
+            }
+            Section {
+                ForEach(lists, id: \.self) { l in
+                    homeRow(l, icon: "list.bullet.circle.fill", count: live.filter { $0.listName == l }.count) { openFilter(.list(l)) }
+                        .contextMenu {
+                            if l != "Inbox" { Button("Delete “\(l)”…", systemImage: "trash", role: .destructive) { deletingList = l } }
+                        }
+                }
+            } header: { Text("My lists") }
+            if !tags.isEmpty {
+                Section("Tags") {
+                    ForEach(tags, id: \.self) { t in homeRow("#" + t, icon: "number", count: live.filter { $0.tags.contains(t) }.count) { openFilter(.tag(t)) } }
+                }
+            }
+            Section("Smart lists") {
+                ForEach(smartLists) { sl in
+                    homeRow(sl.name, icon: sl.icon, count: nil) { openFilter(.smart(sl.id)) }
+                        .contextMenu {
+                            Button("Edit", systemImage: "pencil") { editingSmart = sl }
+                            Button("Delete", systemImage: "trash", role: .destructive) { ctx.delete(sl) }
+                        }
+                }
+                Button { newSmart = true } label: { Label("New smart list", systemImage: "plus") }
+            }
+            Section("Routines") {
+                ForEach(routineProgress.todays.filter { !routineProgress.activeSteps($0).isEmpty }) { TaskRoutineRow(routine: $0) }
+                NavigationLink { LazyView(RoutinesView()) } label: { Label("All routines", systemImage: "list.bullet.rectangle") }
+            }
+        }
+        .themedListStyle()
+        .premiumBackground(DS.Palette.warmth)
+        .safeAreaInset(edge: .bottom) { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: addFromHome) }
+    }
+
+    fileprivate func homeRow(_ title: String, icon: String, count: Int?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(DS.Palette.accent).frame(width: 24)
+                Text(title).foregroundStyle(DS.Palette.ink)
+                Spacer()
+                if let count { Text("\(count)").foregroundStyle(DS.Palette.inkSoft).monospacedDigit() }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft.opacity(0.6))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Added from the Lists home: no list or date assumed beyond what you typed.
+    fileprivate func addFromHome() {
+        guard !newTitle.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        QuickAdd.create(newTitle, in: ctx)
+        newTitle = ""
+        Haptics.tap()
     }
 }
