@@ -303,7 +303,7 @@ struct TodayView: View {
                 TodayProgressRing()                                 // "3 of 7 done" today
             }
             if !yearTheme.isEmpty {
-                Label(yearTheme, systemImage: "sparkle").font(DS.Font.caption).foregroundStyle(DS.Palette.accent)
+                Label(yearTheme, systemImage: "star").font(DS.Font.caption).foregroundStyle(DS.Palette.accent)
             }
         }
     }

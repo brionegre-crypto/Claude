@@ -14,6 +14,17 @@ private final class AudioFeed: @unchecked Sendable {
     private let lock = NSLock()
     private var _request: SFSpeechAudioBufferRecognitionRequest?
     private var _file: AVAudioFile?
+    private var _feeder: MeetingFeeder?
+    private var _boost: MicBoost?
+    var feeder: MeetingFeeder? {
+        get { lock.withLock { _feeder } }
+        set { lock.withLock { _feeder = newValue } }
+    }
+    /// Lifts distant voices before they're heard or saved (Room Mic Boost).
+    var boost: MicBoost? {
+        get { lock.withLock { _boost } }
+        set { lock.withLock { _boost = newValue } }
+    }
     var request: SFSpeechAudioBufferRecognitionRequest? {
         get { lock.withLock { _request } }
         set { lock.withLock { _request = newValue } }
@@ -23,8 +34,10 @@ private final class AudioFeed: @unchecked Sendable {
         set { lock.withLock { _file = newValue } }
     }
     func append(_ buffer: AVAudioPCMBuffer) {
-        let (req, f) = lock.withLock { (_request, _file) }
+        let (req, f, fd, b) = lock.withLock { (_request, _file, _feeder, _boost) }
+        b?.process(buffer)
         req?.append(buffer)
+        fd?.feed(buffer)
         try? f?.write(from: buffer)
     }
 }
@@ -53,6 +66,18 @@ final class MeetingRecorder {
     private var interruptionObserver: NSObjectProtocol?
     private let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private(set) var audioParts: [URL] = []      // one file per stretch of recording (pause → resume starts a new one)
+    /// Names and words for this meeting (its people, its title): help both the live and the final transcript.
+    var vocabulary: [String] = []
+    var topic: String?
+    private(set) var engineName = ""             // "SpeechAnalyzer" or "Speech": what's writing the live words
+    // SpeechAnalyzer (iOS 26): Apple's long-form, on-device transcriber, built for conversations at a distance.
+    private var analyzer: SpeechAnalyzer?
+    private var analyzerResults: Task<Void, Never>?
+    private var finishing: Task<Void, Never>?
+    private var volatileText = ""
+    private var pendingStamp: String?
+    private var paraStarted: Date?
+    private var lastFinal = Date.distantPast
 
     static var recordingsFolder: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeetingAudio", isDirectory: true)
@@ -70,20 +95,22 @@ final class MeetingRecorder {
 
     func start(resume: Bool = false) async {
         error = nil
-        let speechOK = await withCheckedContinuation { c in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
-        }
+        await finishing?.value                     // the last stretch's words are still settling
         let micOK = await AVAudioApplication.requestRecordPermission()
-        guard speechOK, micOK else {
-            error = "Keel needs Microphone and Speech Recognition access. Turn them on in Settings → Keel."
+        guard micOK else {
+            error = "Keel needs Microphone access. Turn it on in Settings → Keel."
             return
         }
-        guard let recognizer, recognizer.isAvailable else { error = "Speech recognition isn't available right now."; return }
         if !resume { reset() }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+            // Default mode keeps iOS's automatic gain on (measurement mode turned it off, which is why voices
+            // across the table were too quiet to transcribe); the room mic and Keel's own boost do the rest.
+            try session.setCategory(.record, mode: .default, options: [.duckOthers])
+            try? session.setPreferredSampleRate(48_000)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+            RoomMic.prefer(session)
+            feed.boost = RoomMic.boostOn ? MicBoost() : nil
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             // Keep a compressed copy of the audio, appended across pauses.
@@ -115,7 +142,93 @@ final class MeetingRecorder {
         MeetingAutopilot.recordingChanged(true, since: startedAt, title: liveTitle)
         UIApplication.shared.isIdleTimerDisabled = true       // the screen stays on while you record
         observeInterruptions()
-        beginRecognition()
+        paraStarted = nil; pendingStamp = nil; volatileText = ""
+        if await startAnalyzer() {
+            engineName = "SpeechAnalyzer"
+        } else {
+            let speechOK = await withCheckedContinuation { c in
+                SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+            }
+            guard speechOK, let recognizer, recognizer.isAvailable else {
+                // Still recording to the file: the words are read from it when you stop.
+                error = "Live transcript needs Speech Recognition (Settings → Keel). Still recording; Keel reads it when you stop."
+                return
+            }
+            engineName = "Speech"
+            beginRecognition()
+        }
+    }
+
+    // MARK: Live words with SpeechAnalyzer
+
+    private func startAnalyzer() async -> Bool {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) else { return false }
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        do {
+            if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await install.downloadAndInstall() }
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            if !vocabulary.isEmpty {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = Array(vocabulary.prefix(100))
+                try? await analyzer.setContext(context)
+            }
+            guard isRecording, let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return false }
+            let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+            try await analyzer.start(inputSequence: stream)
+            let lines = AsyncThrowingStream<(String, Bool), Error> { c in
+                Task { do { for try await r in transcriber.results { c.yield((String(r.text.characters), r.isFinal)) }; c.finish() } catch { c.finish(throwing: error) } }
+            }
+            analyzerResults = Task { @MainActor [weak self] in
+                do {
+                    for try await (raw, isFinal) in lines {
+                        guard let self else { return }
+                        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if isFinal { self.takeFinal(text) } else { self.takeVolatile(text) }
+                    }
+                } catch {}
+            }
+            feed.feeder = MeetingFeeder(output: format, continuation: continuation)
+            self.analyzer = analyzer
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func takeVolatile(_ t: String) {
+        guard !t.isEmpty else { return }
+        if pendingStamp == nil { pendingStamp = stamp() }
+        volatileText = t
+        renderLive()
+    }
+
+    /// Settled words: added to the current paragraph, or a new "[mm:ss]" paragraph after a pause or half a minute.
+    private func takeFinal(_ t: String) {
+        defer { volatileText = ""; renderLive() }
+        guard !t.isEmpty else { return }
+        let now = Date()
+        let newPara = paraStarted.map { now.timeIntervalSince($0) > 30 } ?? true
+        if newPara || now.timeIntervalSince(lastFinal) > 4 {
+            if !finalized.isEmpty && !finalized.hasSuffix("\n") { finalized += "\n" }
+            finalized += pendingStamp ?? stamp()
+            paraStarted = now
+        } else {
+            finalized += " "
+        }
+        finalized += t
+        pendingStamp = nil
+        lastFinal = now
+    }
+
+    private func renderLive() {
+        let base = finalized.trimmingCharacters(in: .newlines)
+        if volatileText.isEmpty { transcript = base }
+        else {
+            let joiner = base.isEmpty ? (pendingStamp ?? "") : (finalized.hasSuffix("\n") || paraStarted == nil ? "\n" + (pendingStamp ?? "") : " ")
+            transcript = base + joiner + volatileText
+        }
+        persistLive()
     }
 
     private func beginRecognition() {
@@ -209,7 +322,25 @@ final class MeetingRecorder {
         feed.request = nil
         feed.file = nil                                    // closes the audio file
         task?.finish()
-        commitSegment()
+        if let analyzer {
+            // Let SpeechAnalyzer settle its last words before anything reads the transcript.
+            feed.feeder?.finish(); feed.feeder = nil
+            self.analyzer = nil
+            let results = analyzerResults
+            analyzerResults = nil
+            finishing = Task { @MainActor [weak self] in
+                try? await analyzer.finalizeAndFinishThroughEndOfInput()
+                await results?.value
+                guard let self else { return }
+                if !self.volatileText.isEmpty { self.takeFinal(self.volatileText) }
+                self.transcript = self.finalized.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !self.transcript.isEmpty { self.finalized = self.transcript + "\n" }
+                self.persistLive(force: true)
+                self.finishing = nil
+            }
+        } else {
+            commitSegment()
+        }
         if let s = startedAt { recordedSeconds = Date().timeIntervalSince(s) }
         UIApplication.shared.isIdleTimerDisabled = false
         if let o = interruptionObserver { NotificationCenter.default.removeObserver(o); interruptionObserver = nil }
@@ -237,19 +368,39 @@ final class MeetingRecorder {
                 guard rec.isRecording, raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
                 try? AVAudioSession.sharedInstance().setActive(true)
                 if !rec.engine.isRunning { try? rec.engine.start() }
-                rec.commitSegment()
-                rec.beginRecognition()
+                if rec.analyzer == nil {                     // SpeechAnalyzer just carries on with the new audio
+                    rec.commitSegment()
+                    rec.beginRecognition()
+                }
             }
         }
     }
 
-    /// If the live transcript is much shorter than the meeting (people talk ~2 words a second),
-    /// transcribe the saved audio file again from the start and keep whichever is longer.
+    /// The final transcript, like a meeting-notes app: when you stop, the whole recording is read again in one
+    /// pass (Whisper with your OpenAI key, or Apple's SpeechAnalyzer on this iPhone), knowing who's in the meeting.
+    /// That beats the live words, so it replaces them unless it came back much shorter (a failed read).
+    /// Where neither can run, the old recognizer re-reads the audio only if the live transcript is clearly short.
     func repairIfShort() async {
+        await finishing?.value
         let parts = audioParts.filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !parts.isEmpty, let recognizer else { return }
+        guard !parts.isEmpty, !isRecording else { return }
         let words = transcript.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
         let seconds = recordedSeconds
+        if seconds > 5 {
+            repairing = true
+            let full = await MeetingTranscribe.fullPass(parts: parts, vocabulary: vocabulary, topic: topic)
+            repairing = false
+            if let full, !isRecording {
+                let got = full.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
+                if got > 0 && Double(got) >= Double(words) * 0.7 {
+                    transcript = full
+                    finalized = full + "\n"
+                    persistLive(force: true)
+                    return
+                }
+            }
+        }
+        guard let recognizer else { return }
         guard seconds > 30, Double(words) < seconds * 0.6 else { return }
         repairing = true
         defer { repairing = false }
@@ -620,6 +771,8 @@ struct MeetingRecorderView: View {
     @State private var compose: ComposeDraft?
     @State private var openNote: Note?
     @AppStorage(MeetingTemplate.key) private var templateRaw = MeetingTemplate.general.rawValue
+    @AppStorage(MeetingEngine.key) private var engineRaw = MeetingEngine.auto.rawValue
+    @AppStorage(RoomMic.boostKey) private var roomBoost = true
     @State private var question = ""
     @State private var answers: [(q: String, a: String)] = []
     @State private var asking = false
@@ -667,6 +820,11 @@ struct MeetingRecorderView: View {
                         Picker("Meeting type", selection: $templateRaw) {
                             ForEach(MeetingTemplate.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
                         }
+                        Picker("Transcription", selection: $engineRaw) {
+                            ForEach(MeetingEngine.allCases) { Text($0.title).tag($0.rawValue) }
+                        }
+                        .pickerStyle(.menu)
+                        Toggle("Room Mic Boost", systemImage: "mic.badge.plus", isOn: $roomBoost)
                     } label: {
                         Label(template.title, systemImage: template.icon).font(DS.Font.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -689,7 +847,7 @@ struct MeetingRecorderView: View {
                 if pane == 0 {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            Text(recorder.transcript.isEmpty ? "The transcript appears here as people talk. Everything stays on this iPhone." : recorder.transcript)
+                            Text(recorder.transcript.isEmpty ? (MeetingEngine.effective == .apple ? "The transcript appears here as people talk. Everything stays on this iPhone." : "The transcript appears here as people talk. When you stop, \(MeetingEngine.effective.title) polishes it with your own key.") : recorder.transcript)
                                 .font(DS.Font.body)
                                 .foregroundStyle(recorder.transcript.isEmpty ? DS.Palette.inkSoft : DS.Palette.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding().id("end")
@@ -711,7 +869,7 @@ struct MeetingRecorderView: View {
                 if !recorder.isRecording && !recorder.transcript.isEmpty {
                     Toggle("Turn my action items into tasks", isOn: $makeTasks).font(DS.Font.body)
                     Button { Task { await writeUp() } } label: {
-                        Label(recorder.repairing ? "Recovering the full transcript…" : writing ? "Writing up with context…" : "Write up meeting notes",
+                        Label(recorder.repairing ? "Polishing the transcript…" : writing ? "Writing up with context…" : "Write up meeting notes",
                               systemImage: recorder.repairing ? "waveform" : "sparkles")
                             .font(DS.Font.headline).frame(maxWidth: .infinity).padding(.vertical, DS.Space.m)
                             .background(DS.Palette.accent, in: Capsule()).foregroundStyle(.white)
@@ -736,6 +894,8 @@ struct MeetingRecorderView: View {
                 event = MeetingEventMatcher.best(at: at)
             }
             candidates = MeetingEventMatcher.candidates(around: at)
+            recorder.vocabulary = MeetingTranscribe.vocabulary(event: event)
+            recorder.topic = event?.title ?? target?.title
             recorder.liveTitle = nil          // named from the transcript once it's written up, not from the calendar
             // A finished meeting from hours ago shouldn't leak into this one.
             if !recorder.isRecording, let s = recorder.startedAt, Date().timeIntervalSince(s) > 4 * 3600 { recorder.reset() }
@@ -746,6 +906,10 @@ struct MeetingRecorderView: View {
             // A quick look at the web (company sites, invite links) so you can see what Keel will use.
             let web = await WebContext.gather(event: event, title: title, transcript: "", deep: false)
             sources += web.sources
+        }
+        .onChange(of: event?.calendarItemIdentifier) {
+            recorder.vocabulary = MeetingTranscribe.vocabulary(event: event)
+            recorder.topic = event?.title ?? target?.title
         }
         .onDisappear { if !recorder.isRecording { MeetingAutopilot.setRecording(false) } }   // keeps recording if you switch screens
     }
@@ -790,7 +954,7 @@ struct MeetingRecorderView: View {
             if let start = recorder.startedAt, recorder.isRecording {
                 Text(start, style: .timer).font(DS.Font.headline.monospacedDigit()).foregroundStyle(.red)
             } else if !recorder.transcript.isEmpty {
-                Text(recorder.repairing ? "Recovering the full transcript from the recording…" : writing ? "Writing your notes…" : "Paused. Tap play to keep going, or End to write the notes.")
+                Text(recorder.repairing ? "Polishing the transcript from the full recording…" : writing ? "Writing your notes…" : "Paused. Tap play to keep going, or End to write the notes.")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
             if let err = recorder.error { Text(err).font(DS.Font.caption).foregroundStyle(.red).multilineTextAlignment(.center) }
@@ -1031,7 +1195,10 @@ enum MeetingRecovery {
             if lines.count > 2 { text = lines[2] }
         }
         // The audio holds the whole meeting; use it when it gives more than the saved transcript.
-        if let recognizer = SFSpeechRecognizer(locale: Locale.current), !audio.isEmpty {
+        if !audio.isEmpty, let full = await MeetingTranscribe.fullPass(parts: audio, vocabulary: [], topic: title.isEmpty ? nil : title),
+           full.split(separator: " ").count > text.split(separator: " ").count {
+            text = full
+        } else if let recognizer = SFSpeechRecognizer(locale: Locale.current), !audio.isEmpty {
             var pieces: [String] = []
             for url in audio { pieces.append(await MeetingRecorder.transcribeFile(url, recognizer: recognizer)) }
             let heard = pieces.filter { !$0.isEmpty }.joined(separator: " ")

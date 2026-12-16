@@ -243,7 +243,7 @@ struct WhatsNewSheet: View {
             ScrollView {
                 VStack(spacing: DS.Space.l) {
                     VStack(spacing: DS.Space.s) {
-                        Image(systemName: "sparkles").font(.system(size: 44, weight: .semibold)).foregroundStyle(DS.Palette.accent.gradient)
+                        Image(systemName: "gift").font(.system(size: 44, weight: .semibold)).foregroundStyle(DS.Palette.accent.gradient)
                         Text("New in Keel").font(DS.Font.hero)
                         Text("Tap anything to try it. You can find all of it later in Today → ⊞ and Settings → Help.")
                             .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)

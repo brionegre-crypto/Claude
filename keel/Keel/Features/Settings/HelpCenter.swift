@@ -23,7 +23,7 @@ enum HelpArea: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .start: "sparkles"; case .today: "sun.max.fill"; case .inbox: "tray.fill"; case .calendar: "calendar"
+        case .start: "flag.checkered"; case .today: "sun.max.fill"; case .inbox: "tray.fill"; case .calendar: "calendar"
         case .tasks: "checklist"; case .notes: "note.text"; case .meetings: "waveform.badge.mic"; case .focus: "moon.zzz.fill"
         case .health: "fork.knife"; case .ai: "brain.head.profile"; case .settings: "gearshape.fill"
         }

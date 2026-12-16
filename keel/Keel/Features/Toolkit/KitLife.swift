@@ -504,7 +504,7 @@ struct KitTidyView: View {
 
     var body: some View {
         List {
-            Section { KitIntro(icon: "sparkles", color: .cyan, text: "Tidy sprint. Pick one room and set 15 minutes. Do only what's on the list, in any order, and stop when the timer ends, even if you're not finished. Short sprints beat the overwhelm of \"clean the whole house\".") }
+            Section { KitIntro(icon: "house.fill", color: .cyan, text: "Tidy sprint. Pick one room and set 15 minutes. Do only what's on the list, in any order, and stop when the timer ends, even if you're not finished. Short sprints beat the overwhelm of \"clean the whole house\".") }
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {
                 Picker("Room", selection: $room) { ForEach(KitTidy.rooms.keys.sorted(), id: \.self) { Text($0) } }
@@ -549,7 +549,7 @@ struct KitPetsView: View {
     @State private var newPet = ""
     private struct Kind: Hashable { let name: String; let icon: String }
     private let kinds = [Kind(name: "Fed", icon: "fork.knife"), Kind(name: "Walked", icon: "figure.walk"), Kind(name: "Medicine", icon: "pills.fill"),
-                         Kind(name: "Litter / clean", icon: "sparkles"), Kind(name: "Vet", icon: "cross.case.fill")]
+                         Kind(name: "Litter / clean", icon: "trash.fill"), Kind(name: "Vet", icon: "cross.case.fill")]
 
     var body: some View {
         let pets = namesRaw.split(separator: "\u{1F}").map(String.init)

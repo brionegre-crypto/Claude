@@ -296,7 +296,7 @@ struct FocusForecastView: View {
                 .frame(height: 170)
                 .accessibilityLabel("Focus forecast chart. " + (f.best.map { "Best window \($0.label)." } ?? ""))
                 if let best = f.best {
-                    Label("Best focus: \(best.label)", systemImage: "sparkles").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
+                    Label("Best focus: \(best.label)", systemImage: "star.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.calm)
                 }
                 if let dip = f.dips.first(where: { $0.end > Date() }) {
                     Label("Low point: \(dip.label). Good for email and admin.", systemImage: "tray").font(DS.Font.caption)

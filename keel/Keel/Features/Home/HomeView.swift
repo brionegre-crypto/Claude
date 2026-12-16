@@ -942,7 +942,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .body: "water.waves"; case .nextThing: "scope"; case .needsYou: "envelope.badge"; case .voyage: "sailboat"; case .meds: "pills.fill"
-        case .checkIn: "face.smiling"; case .intention: "sparkle"; case .forecast: "waveform.path.ecg"; case .pinnedTasks: "pin.fill"; case .pinnedEmails: "pin.circle"
+        case .checkIn: "face.smiling"; case .intention: "target"; case .forecast: "waveform.path.ecg"; case .pinnedTasks: "pin.fill"; case .pinnedEmails: "pin.circle"
         case .autopilot: "sparkles"; case .clashes: "exclamationmark.2"; case .routine: "list.bullet.rectangle"; case .tomorrow: "moon.haze"
         case .trips: "airplane"; case .deliveries: "shippingbox.fill"; case .avoided: "tortoise.fill"; case .affirmation: "quote.opening"
         case .favoritePages: "star.fill"; case .progress: "checkmark.circle"; case .didYouKnow: "lightbulb"; case .planRitual: "list.bullet.clipboard"

@@ -14,7 +14,7 @@ enum KeelTips {
 struct AskAITip: Tip {
     var title: Text { Text("Write with AI in any page") }
     var message: Text? { Text("Press space on an empty line, or type /ai. Select text and tap ✨ above the keyboard to rewrite it. Pick Apple Intelligence, Claude, ChatGPT or Gemini each time.") }
-    var image: Image? { Image(systemName: "sparkles") }
+    var image: Image? { Image(systemName: "lightbulb") }
 }
 
 struct CaptureTip: Tip {

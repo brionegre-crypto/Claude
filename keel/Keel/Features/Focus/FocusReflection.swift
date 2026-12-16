@@ -85,7 +85,7 @@ struct FocusReflectionsSection: View {
         if !list.isEmpty {
             Section {
                 if let best = FocusReflections.bestTime() {
-                    Label("Your best sessions are in the \(best).", systemImage: "sparkles").font(DS.Font.headline).foregroundStyle(DS.Palette.focus)
+                    Label("Your best sessions are in the \(best).", systemImage: "star.fill").font(DS.Font.headline).foregroundStyle(DS.Palette.focus)
                 }
                 let avg = Double(list.map(\.rating).reduce(0, +)) / Double(list.count)
                 Text("Lately: \(avg >= 2.5 ? "mostly locked in 🔥" : avg >= 1.7 ? "mostly okay 🙂" : "often scattered 🌀. Shorter sessions or a body double may help.")")

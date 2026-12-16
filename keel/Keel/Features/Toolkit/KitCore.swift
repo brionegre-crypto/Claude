@@ -165,7 +165,7 @@ struct KitTextListView: View {
                     Button {
                         withAnimation(.spring(duration: 0.4)) { picked = items.filter { !$0.done }.randomElement() ?? items.randomElement() }
                         Haptics.tap()
-                    } label: { Label(randomTitle, systemImage: "sparkles").frame(maxWidth: .infinity) }
+                    } label: { Label(randomTitle, systemImage: "dice").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(color)
                     if let picked {
                         Text(picked.text).font(.title3.weight(.semibold)).multilineTextAlignment(.center)

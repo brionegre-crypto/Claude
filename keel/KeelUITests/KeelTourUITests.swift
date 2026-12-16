@@ -93,7 +93,7 @@ final class KeelTourUITests: XCTestCase {
         app.terminate(); app.launchArguments += ["-home.chart.style", "voyage"]; app.launch()   // these steps live on the Voyage route view
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         tap(tab("tasks"))
-        tap(app.buttons["Schedule"])                       // Tasks → wand menu → Routines
+        tap(app.buttons["Schedule"])                       // Tasks → More menu → Routines
         tap(find("Routines"))
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 8))
         XCTAssertTrue(find("Use “Bedtime” as a routine").waitForExistence(timeout: 5), "Bedtime list not suggested")

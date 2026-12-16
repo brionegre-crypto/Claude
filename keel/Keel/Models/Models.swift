@@ -1022,7 +1022,7 @@ struct StoredAttachment: Codable {
         case "promise": "hand.raised.fill"; case "bill": "creditcard.fill"; case "prep": "doc.text.magnifyingglass"
         case "followup": "bubble.left.and.exclamationmark.bubble.right.fill"; case "appointment": "calendar.badge.plus"
         case "unsubscribe": "hand.raised.slash.fill"; case "reschedule": "calendar.badge.clock"; case "addtask": "plus.circle.fill"
-        case "habit": "repeat.circle.fill"; default: "sparkles"
+        case "habit": "repeat.circle.fill"; default: "lightbulb.fill"
         }
     }
 }

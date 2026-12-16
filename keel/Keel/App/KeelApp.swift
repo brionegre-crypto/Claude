@@ -685,7 +685,7 @@ struct SettingsButton: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("How do I… (\(help.title))", systemImage: "questionmark.circle") { showHelp = true }
-                        Button("Take the tour", systemImage: "sparkles.rectangle.stack") { showTour = true }
+                        Button("Take the tour", systemImage: "map") { showTour = true }
                     } label: { Image(systemName: "questionmark.circle") }
                     primaryAction: { showHelp = true }
                     .accessibilityLabel("Help with \(help.title)")

@@ -17,8 +17,8 @@ enum ThemeDays {
                                        ("car", "car.fill"), ("shed", "hammer.fill"), ("garage", "hammer.fill"), ("errand", "cart.fill"),
                                        ("grocer", "cart.fill"), ("school", "backpack.fill"), ("kids", "figure.and.child.holdinghands"),
                                        ("work", "briefcase.fill"), ("office", "briefcase.fill"), ("money", "dollarsign.circle.fill"),
-                                       ("bill", "dollarsign.circle.fill"), ("clean", "sparkles"), ("morning", "sunrise.fill"), ("evening", "moon.stars.fill")]
-        return map.first { s.contains($0.0) }?.1 ?? "sparkles"
+                                       ("bill", "dollarsign.circle.fill"), ("clean", "house.fill"), ("morning", "sunrise.fill"), ("evening", "moon.stars.fill")]
+        return map.first { s.contains($0.0) }?.1 ?? "calendar"
     }
 
     /// "Clean The Bathroom" → "Bathroom day".

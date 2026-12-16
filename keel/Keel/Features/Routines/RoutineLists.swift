@@ -161,7 +161,7 @@ struct RoutineSuggestionsSection: View {
             }
             if repeatGroups > 0 {
                 NavigationLink { LazyView(RoutineBuilderView()) } label: {
-                    Label("Keel found \(repeatGroups) routine\(repeatGroups == 1 ? "" : "s") in your repeating tasks", systemImage: "wand.and.stars")
+                    Label("Keel found \(repeatGroups) routine\(repeatGroups == 1 ? "" : "s") in your repeating tasks", systemImage: "repeat")
                 }
             }
             Button { onPickList() } label: { Label("Use a Reminders list as a routine…", systemImage: "checklist") }

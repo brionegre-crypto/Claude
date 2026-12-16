@@ -43,7 +43,7 @@ struct FocusHistoryView: View {
                 .chartXAxis { AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
                 .frame(height: 160)
                 if let bestHour {
-                    Label("You focus best around \(bestHour).", systemImage: "sparkles")
+                    Label("You focus best around \(bestHour).", systemImage: "star.fill")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
             }

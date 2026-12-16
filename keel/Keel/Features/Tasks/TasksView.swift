@@ -235,7 +235,7 @@ struct TasksView: View {
             .disabled(selectedTasks.count < 2)
             Menu {
                 // Back-to-back tasks (your morning) become one routine in one tap, in time order.
-                Button("Make a routine from these", systemImage: "wand.and.stars") {
+                Button("Make a routine from these", systemImage: "list.bullet.rectangle") {
                     let picked = chosen
                     withAnimation(.easeOut(duration: 0.28)) {
                         madeRoutine = RoutineFit.newRoutine(from: picked, ctx: ctx)
@@ -418,7 +418,7 @@ struct TasksView: View {
                         }
                         Section("Schedule") {
                             Button("Plan my day (drag onto hours)", systemImage: "calendar.day.timeline.left") { planning = true }
-                            Button("Auto-schedule today", systemImage: "wand.and.stars") {
+                            Button("Auto-schedule today", systemImage: "calendar.badge.clock") {
                                 let r = AutoScheduler.scheduleToday(tasks: tasks)
                                 withAnimation { toast = r.scheduled == 0 ? "Nothing fit today" : "Scheduled \(r.scheduled) on your calendar" }
                                 Task { try? await Task.sleep(for: .seconds(2.5)); withAnimation { toast = nil } }
@@ -471,7 +471,7 @@ struct TasksView: View {
                             NavigationLink { LazyView(ScreenshotTasksView()) } label: { Label("Tasks from screenshots", systemImage: "camera.viewfinder") }
                             NavigationLink { LazyView(TaskCSVImportView()) } label: { Label("Import a spreadsheet", systemImage: "tablecells") }
                         }
-                    } label: { Image(systemName: "wand.and.stars") }
+                    } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("tasks.more")
                     .accessibilityLabel("Schedule")

@@ -177,7 +177,7 @@ enum BodyMetric: String, CaseIterable, Identifiable, Hashable {
         case .sleep: "bed.double.fill"
         case .efficiency: "gauge.with.dots.needle.67percent"
         case .deep: "moon.haze.fill"
-        case .rem: "sparkles"
+        case .rem: "moon.stars.fill"
         case .resp: "lungs.fill"
         case .spo2: "drop.fill"
         case .temp: "thermometer.medium"

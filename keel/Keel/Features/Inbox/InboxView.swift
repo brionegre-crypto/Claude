@@ -597,7 +597,7 @@ struct InboxView: View {
                 Section {
                     ForEach(fresh) { e in row(e) }
                 } header: {
-                    Label("Just arrived in Updates", systemImage: "sparkle").textCase(nil)
+                    Label("Just arrived in Updates", systemImage: "bell.badge").textCase(nil)
                 }
             }
             ForEach(["Today", "Yesterday", "This week", "Older"], id: \.self) { name in

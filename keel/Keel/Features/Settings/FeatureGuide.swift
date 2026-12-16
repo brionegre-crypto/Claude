@@ -377,7 +377,7 @@ enum Guide {
                      tips: ["Life as planned, Plan B, and a Wild card where money and opinions don't matter.",
                             "Rate each for resources, how much you like it, confidence and fit.",
                             "Compare them side by side, then try one small experiment."]),
-        GuideSection(icon: "wand.and.stars", color: .orange, title: "Auto-schedule & focus rounds",
+        GuideSection(icon: "calendar.badge.clock", color: .orange, title: "Auto-schedule & focus rounds",
                      summary: "Let Keel find time for your tasks, then work in rounds.",
                      tips: ["Tap Auto-schedule (Today or Tasks) to fit today's tasks into the gaps in your calendar.",
                             "Turn on Focus rounds for short breaks between rounds and a longer one every fourth.",

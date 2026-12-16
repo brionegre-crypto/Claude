@@ -44,7 +44,7 @@ struct PromisesView: View {
                             Button("No") { c.likelyKept = false }.buttonStyle(.bordered)
                         }
                     }
-                } header: { Label("Did you keep these?", systemImage: "sparkles") }
+                } header: { Label("Did you keep these?", systemImage: "checkmark.seal") }
             }
 
             ForEach(groups, id: \.title) { group in

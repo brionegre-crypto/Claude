@@ -73,7 +73,7 @@ struct DayPlannerView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { try? ctx.save(); dismiss() } }
                 if cal.isDateInToday(day) {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Fill my day", systemImage: "wand.and.stars") {
+                        Button("Fill my day", systemImage: "calendar.badge.clock") {
                             let r = AutoScheduler.scheduleToday(tasks: Array(open))
                             UndoCenter.shared.notify(r.scheduled == 0 ? "Nothing more fits today" : "Planned \(r.scheduled) task\(r.scheduled == 1 ? "" : "s")")
                             load()

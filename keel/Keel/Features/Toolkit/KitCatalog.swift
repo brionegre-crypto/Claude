@@ -62,7 +62,7 @@ enum KitCatalog {
             t("tipSplit", "Tip & split", "person.2.fill", "tip split bill restaurant calculator") { KitTipSplitView() },
             t("deal", "Better deal", "scalemass.fill", "unit price compare cheaper shopping") { KitDealView() },
             t("chores", "Chore rotation", "arrow.3.trianglepath", "chores rota household family rotate") { KitChoresView() },
-            t("tidy", "Tidy sprint", "sparkles", "tidy clean room 15 minutes house") { KitTidyView() },
+            t("tidy", "Tidy sprint", "house.fill", "tidy clean room 15 minutes house") { KitTidyView() },
             t("pets", "Pet care", "pawprint.fill", "pet dog cat fed walked vet") { KitPetsView() },
             t("counters", "Counters", "plus.forwardslash.minus", "count tally counter clicker") { KitCountersView() },
         ],

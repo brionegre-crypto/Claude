@@ -67,7 +67,7 @@ struct RoutinesView: View {
                                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                             if let n = fitCounts[r.id], n > 0 {
                                 Button { fitting = r } label: {
-                                    Label("\(n) task\(n == 1 ? "" : "s") fit\(n == 1 ? "s" : "")", systemImage: "sparkles")
+                                    Label("\(n) task\(n == 1 ? "" : "s") fit\(n == 1 ? "s" : "")", systemImage: "checklist")
                                         .font(DS.Font.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
                                         .background(DS.Palette.accent.opacity(0.12), in: Capsule())
                                 }
@@ -96,7 +96,7 @@ struct RoutinesView: View {
                 }
             }
             Section {
-                Toggle(isOn: $autoFold) { Label("Fold routines for me", systemImage: "wand.and.stars") }
+                Toggle(isOn: $autoFold) { Label("Fold routines for me", systemImage: "rectangle.stack") }
             } footer: {
                 Text("When 3 or more repeating tasks sit back to back (each within about 20 minutes of the last), Keel folds them into one routine so Today shows a single card. You get Undo each time. One-off tasks and deadlines never fold.")
             }

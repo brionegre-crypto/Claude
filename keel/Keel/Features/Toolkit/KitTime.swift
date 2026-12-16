@@ -768,7 +768,7 @@ struct KitDecideView: View {
                 }
             }
             Section {
-                Button("Decide", systemImage: "sparkles") { decide() }.disabled(options.count < 2)
+                Button("Decide", systemImage: "dice") { decide() }.disabled(options.count < 2)
                 Button("Just flip a coin", systemImage: "circle.lefthalf.filled") {
                     verdict = Bool.random() ? "Heads" : "Tails"; Haptics.tap()
                 }

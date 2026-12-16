@@ -56,7 +56,7 @@ enum ToolHubs {
               intro: "Map, health check, setup, tags and supertags for your notes.", members: [("brainMap", "Map"), ("brainHealth", "Health"), ("tags", "Tags"), ("supertags", "Supertags"), ("setup", "Setup")]),
         .init(id: "habitsHub", title: "Habits", icon: "repeat", keywords: "habits stacks library counters chains practice", group: "ahead",
               intro: "Habit stacks, ideas from the library, counters, chains and practice logs.", members: [("habits", "Stacks"), ("habitLibrary", "Library"), ("chains", "Chains"), ("counters", "Counters"), ("practice", "Practice")]),
-        .init(id: "lifeVision", title: "Life vision", icon: "sparkles.rectangle.stack", keywords: "vision board odyssey bucket list life in weeks", group: "ahead",
+        .init(id: "lifeVision", title: "Life vision", icon: "eye", keywords: "vision board odyssey bucket list life in weeks", group: "ahead",
               intro: "The big picture: vision board, odyssey plans, bucket list and your life in weeks.", members: [("vision", "Vision board"), ("odyssey", "Odyssey"), ("bucket", "Bucket list"), ("lifeWeeks", "Life in weeks")]),
         .init(id: "calendarTools", title: "Plan the week", icon: "calendar.badge.clock", keywords: "plan week ideal week protect mornings change calendar routines countdowns shared calendars world clock places", group: "ahead",
               intro: "Plan your week, shape an ideal week, protect focus mornings, change your calendar by asking, and more.", members: [("weekPlan", "Plan week"), ("idealWeek", "Ideal week"), ("protectMornings", "Mornings"), ("calendarAI", "Change calendar"), ("routineBuilder", "Routines"), ("countdowns", "Countdowns"), ("shared", "Shared"), ("clock", "World clock"), ("places", "Places")]),
