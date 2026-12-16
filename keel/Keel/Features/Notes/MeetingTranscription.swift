@@ -9,7 +9,7 @@ import SwiftUI
 /// again with the engine picked here, which is where the accuracy comes from: the full audio, with context
 /// (who's in the meeting, what it's about), in one pass.
 enum MeetingEngine: String, CaseIterable, Identifiable {
-    case auto, apple, whisper, gpt4o
+    case auto, apple, speakers, whisper, gpt4o
     var id: String { rawValue }
     static let key = "meeting.engine"
 
@@ -17,6 +17,7 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
         switch self {
         case .auto: "Best available"
         case .apple: "On this iPhone (Apple)"
+        case .speakers: "With speaker labels (OpenAI)"
         case .whisper: "Whisper (OpenAI)"
         case .gpt4o: "GPT-4o Transcribe (OpenAI)"
         }
@@ -28,8 +29,8 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
     static var effective: MeetingEngine {
         let hasKey = DirectAI.key(for: .openai) != nil
         switch chosen {
-        case .auto: return hasKey ? .whisper : .apple
-        case .whisper, .gpt4o: return hasKey ? chosen : .apple
+        case .auto: return hasKey ? .speakers : .apple
+        case .speakers, .whisper, .gpt4o: return hasKey ? chosen : .apple
         case .apple: return .apple
         }
     }
@@ -132,7 +133,7 @@ final class MeetingFeeder: @unchecked Sendable {
 
 enum MeetingTranscribe {
     /// One stretch of speech: when it started (seconds from the start of the meeting) and what was said.
-    struct Piece { var start: Double; var text: String }
+    struct Piece { var start: Double; var text: String; var speaker: String? = nil }
 
     /// Names and words that help the transcriber spell things right: the people in the meeting, its title,
     /// and the vocabulary you taught Keel Voice.
@@ -159,7 +160,14 @@ enum MeetingTranscribe {
     @MainActor
     static func fullPass(parts: [URL], vocabulary: [String], topic: String?) async -> String? {
         let engine = MeetingEngine.effective
-        if engine != .apple, let key = DirectAI.key(for: .openai) {
+        if engine == .speakers, let key = DirectAI.key(for: .openai) {
+            // Who said what: one pass over the whole meeting (pauses joined into one file, so a person keeps
+            // the same label all the way through). If that can't run, plain Whisper, then this iPhone.
+            if let pieces = try? await speakers(parts: parts, key: key), !pieces.isEmpty { return layout(pieces) }
+            if let pieces = try? await openAI(parts: parts, key: key, model: "whisper-1", vocabulary: vocabulary, topic: topic), !pieces.isEmpty {
+                return layout(pieces)
+            }
+        } else if engine != .apple, let key = DirectAI.key(for: .openai) {
             if let pieces = try? await openAI(parts: parts, key: key, model: engine == .gpt4o ? "gpt-4o-transcribe" : "whisper-1",
                                               vocabulary: vocabulary, topic: topic), !pieces.isEmpty {
                 return layout(pieces)
@@ -170,24 +178,60 @@ enum MeetingTranscribe {
     }
 
     /// "[mm:ss] words…" paragraphs, a new one at each pause or every half minute, like a meeting app's transcript.
+    /// With speaker labels: "[mm:ss] Speaker 1: words…", a new paragraph each time someone else talks.
     static func layout(_ pieces: [Piece]) -> String {
         var out: [String] = []
         var para = ""
         var paraStart = 0.0
+        var paraSpeaker: String?
         var lastStart = -100.0
+        func flush() {
+            guard !para.isEmpty else { return }
+            out.append(stamp(paraStart) + (paraSpeaker.map { "\($0): " } ?? "") + para)
+        }
         for p in pieces {
             let t = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { continue }
-            if para.isEmpty || p.start - paraStart > 30 || p.start - lastStart > 12 {
-                if !para.isEmpty { out.append(stamp(paraStart) + para) }
-                para = t; paraStart = p.start
+            let turn = p.speaker != paraSpeaker
+            let long = p.speaker == nil ? p.start - paraStart > 30 : p.start - paraStart > 90
+            if para.isEmpty || turn || long || p.start - lastStart > 12 {
+                flush()
+                para = t; paraStart = p.start; paraSpeaker = p.speaker
             } else {
                 para += " " + t
             }
             lastStart = p.start
         }
-        if !para.isEmpty { out.append(stamp(paraStart) + para) }
+        flush()
         return out.joined(separator: "\n")
+    }
+
+    /// The labels in a transcript, in the order they first speak ("Speaker 1", "Speaker 2", or names you gave them).
+    static func speakerLabels(in transcript: String) -> [String] {
+        var seen: [String] = []
+        for line in transcript.split(separator: "\n") {
+            guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { continue }
+            let rest = line[line.index(after: close)...].drop(while: { $0 == " " })
+            guard let colon = rest.firstIndex(of: ":") else { continue }
+            let name = String(rest[..<colon])
+            guard !name.isEmpty, name.count <= 40, !name.contains("."), name.split(separator: " ").count <= 3,
+                  name.first?.isUppercase == true else { continue }
+            if !seen.contains(name) { seen.append(name) }
+        }
+        // Only a labelled transcript counts (a line that happens to have a colon early isn't a speaker).
+        return seen.contains(where: { $0.hasPrefix("Speaker ") }) || seen.count >= 2 && transcript.contains(": ") ? seen : []
+    }
+
+    /// "Speaker 2" becomes "Priya" everywhere in the transcript.
+    static func rename(_ from: String, to: String, in transcript: String) -> String {
+        transcript.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { return String(line) }
+            let head = line[...close]
+            let rest = line[line.index(after: close)...].drop(while: { $0 == " " })
+            guard rest.hasPrefix(from + ":") else { return String(line) }
+            let said = String(rest.dropFirst(from.count + 1))
+            return String(head) + " " + to + ":" + said
+        }.joined(separator: "\n")
     }
 
     static func stamp(_ seconds: Double) -> String {
@@ -229,6 +273,87 @@ enum MeetingTranscribe {
     }
 
     // MARK: OpenAI Whisper / GPT-4o Transcribe (your own key; audio goes straight from this iPhone to OpenAI)
+
+    // MARK: Speaker labels (OpenAI GPT-4o Transcribe with diarization)
+
+    static func speakers(parts: [URL], key: String) async throws -> [Piece] {
+        // One file for the whole meeting where possible, so labels stay the same across pauses.
+        let files: [URL]
+        var merged: URL?
+        if parts.count > 1, let one = merge(parts) { files = [one]; merged = one } else { files = parts }
+        defer { if let merged { try? FileManager.default.removeItem(at: merged) } }
+        var pieces: [Piece] = []
+        var offset = 0.0
+        var names: [String: String] = [:]        // "A" (per file) → "Speaker 1" (whole meeting)
+        for (i, url) in files.enumerated() {
+            let data = try Data(contentsOf: url)
+            guard data.count < 24_500_000 else { throw TooBig() }
+            let got = try await uploadDiarized(data, name: url.lastPathComponent, key: key)
+            for g in got {
+                // Separate files can't be matched up, so later files get new numbers (rename merges them).
+                let raw = "\(i)|\(g.speaker ?? "?")"
+                if names[raw] == nil { names[raw] = "Speaker \(names.count + 1)" }
+                pieces.append(Piece(start: offset + g.start, text: g.text, speaker: names[raw]))
+            }
+            offset += duration(of: url)
+        }
+        return pieces
+    }
+
+    /// Joins the pause-separated recordings into one file (same format only). Nil if they can't be joined.
+    static func merge(_ parts: [URL]) -> URL? {
+        guard let first = try? AVAudioFile(forReading: parts[0]) else { return nil }
+        let format = first.processingFormat
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-merged-\(UUID().uuidString).m4a")
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
+                                       AVNumberOfChannelsKey: format.channelCount, AVEncoderBitRateKey: 48_000]
+        do {
+            let out = try AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+            for part in parts {
+                let f = try AVAudioFile(forReading: part)
+                guard f.processingFormat == format else { try? FileManager.default.removeItem(at: url); return nil }
+                guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32_768) else { return nil }
+                while f.framePosition < f.length {
+                    try f.read(into: buf)
+                    if buf.frameLength == 0 { break }
+                    try out.write(from: buf)
+                }
+            }
+            return url
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+    }
+
+    private static func uploadDiarized(_ audio: Data, name: String, key: String) async throws -> [Piece] {
+        let boundary = "keel-\(UUID().uuidString)"
+        var req = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/transcriptions")!)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 900
+        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = Data()
+        func add(_ s: String) { body.append(Data(s.utf8)) }
+        for (k, v) in [("model", "gpt-4o-transcribe-diarize"), ("response_format", "diarized_json"), ("chunking_strategy", "auto")] {
+            add("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n")
+        }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\nContent-Type: audio/mp4\r\n\r\n")
+        body.append(audio)
+        add("\r\n--\(boundary)--\r\n")
+        req.httpBody = body
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw DirectAI.Failure.http(code, String(data: data, encoding: .utf8) ?? "") }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let segs = obj["segments"] as? [[String: Any]] else { return [] }
+        return segs.compactMap { s in
+            guard let text = s["text"] as? String else { return nil }
+            let start = (s["start"] as? NSNumber)?.doubleValue ?? 0
+            return Piece(start: start, text: text, speaker: (s["speaker"] as? String) ?? "?")
+        }
+    }
 
     struct TooBig: LocalizedError { var errorDescription: String? { "This recording is too long to send in one piece." } }
 
@@ -327,9 +452,9 @@ struct MeetingTranscriptionSettings: View {
         let hasKey = DirectAI.key(for: .openai) != nil
         var s = "Live words come from this iPhone as people talk. When you stop, Keel reads the whole recording again for the final transcript, using the names of the people in the meeting."
         if hasKey {
-            s += " Whisper and GPT-4o Transcribe send the audio straight from this iPhone to OpenAI with your own key."
+            s += " With speaker labels, the transcript shows who said what (Speaker 1, Speaker 2…); tap a speaker above the transcript to name them. OpenAI engines send the audio straight from this iPhone to OpenAI with your own key."
         } else {
-            s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper; until then Keel uses Apple's on-device engine."
+            s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper and speaker labels; until then Keel uses Apple's on-device engine."
         }
         s += " Room Mic Boost points the mic every way and lifts quiet, distant voices so the whole table is heard."
         return s

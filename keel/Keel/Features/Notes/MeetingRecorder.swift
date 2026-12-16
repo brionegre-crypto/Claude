@@ -348,6 +348,15 @@ final class MeetingRecorder {
         if repair { Task { await repairIfShort() } }
     }
 
+    /// Names a speaker everywhere in the transcript ("Speaker 2" → "Priya").
+    func renameSpeaker(_ from: String, to name: String) {
+        let to = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ":", with: "")
+        guard !to.isEmpty, to != from, !isRecording else { return }
+        transcript = MeetingTranscribe.rename(from, to: to, in: transcript)
+        finalized = transcript + "\n"
+        persistLive(force: true)
+    }
+
     /// The meeting is saved as a note: delete the temporary audio and start clean next time.
     func finishMeeting() {
         guard !isRecording else { return }
@@ -667,7 +676,8 @@ enum MeetingAI {
         let instructions = """
         You write meeting notes like an excellent chief of staff. Use the context to understand names, projects and acronyms, \
         and to notice follow-ups from last time, but only report what was said in this transcript. Be specific: keep numbers, \
-        names, dates and reasons. Never invent. Meeting type: \(template.title). \(template.focus) \
+        names, dates and reasons. Never invent. Lines may start with who spoke ("Speaker 2:" or a name; "Me:" is the \
+person taking these notes): use that to say who owns each action item. Meeting type: \(template.title). \(template.focus) \
         Who said what: when it's clear from the words themselves (someone named, "thanks Sam", "as the CFO I…") and the \
         attendee list, put the person's name on decisions, opinions and action items ("Priya: will send the budget by Friday"). \
         When it isn't clear, don't guess a name.
@@ -776,6 +786,8 @@ struct MeetingRecorderView: View {
     @State private var question = ""
     @State private var answers: [(q: String, a: String)] = []
     @State private var asking = false
+    @State private var renaming: String?
+    @State private var renameText = ""
 
     private var template: MeetingTemplate { MeetingTemplate(rawValue: templateRaw) ?? .general }
     /// Until the transcript is read, the screen just says "Meeting notes"; the real title comes from what was said.
@@ -844,6 +856,9 @@ struct MeetingRecorderView: View {
                 resultView(r)
             } else {
                 Picker("", selection: $pane) { Text("Transcript").tag(0); Text("My notes").tag(1) }.pickerStyle(.segmented)
+                if pane == 0 && !recorder.isRecording && !recorder.repairing {
+                    speakerChips
+                }
                 if pane == 0 {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -912,6 +927,51 @@ struct MeetingRecorderView: View {
             recorder.topic = event?.title ?? target?.title
         }
         .onDisappear { if !recorder.isRecording { MeetingAutopilot.setRecording(false) } }   // keeps recording if you switch screens
+    }
+
+    /// Who's who: tap a speaker to give them a name (an attendee, you, or anyone).
+    @ViewBuilder private var speakerChips: some View {
+        let labels = MeetingTranscribe.speakerLabels(in: recorder.transcript)
+        if !labels.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2.wave.2").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                    ForEach(labels, id: \.self) { label in
+                        Menu {
+                            Section("Who is \(label)?") {
+                                ForEach(attendeeNames.filter { !labels.contains($0) }, id: \.self) { n in
+                                    Button(n) { recorder.renameSpeaker(label, to: n) }
+                                }
+                                if !labels.contains("Me") { Button("Me", systemImage: "person.fill") { recorder.renameSpeaker(label, to: "Me") } }
+                                Button("Type a name…", systemImage: "pencil") { renaming = label; renameText = "" }
+                            }
+                            if labels.count > 1 {
+                                Section("Same person as") {
+                                    ForEach(labels.filter { $0 != label }, id: \.self) { other in
+                                        Button(other) { recorder.renameSpeaker(label, to: other) }
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(label, systemImage: label.hasPrefix("Speaker ") ? "person.crop.circle.badge.questionmark" : "person.crop.circle.fill")
+                                .font(DS.Font.caption.weight(.semibold))
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(DS.Palette.accent.opacity(label.hasPrefix("Speaker ") ? 0.08 : 0.16), in: Capsule())
+                        }
+                        .accessibilityLabel("\(label). Tap to name this speaker")
+                    }
+                }
+            }
+            .alert("Name \(renaming ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $renameText)
+                Button("Cancel", role: .cancel) { renaming = nil }
+                Button("Save") { if let r = renaming { recorder.renameSpeaker(r, to: renameText) }; renaming = nil }
+            }
+        }
+    }
+
+    private var attendeeNames: [String] {
+        (event?.attendees ?? []).filter { !$0.isCurrentUser }.compactMap(\.name)
     }
 
     private var controls: some View {
