@@ -960,7 +960,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .body: BodyTodayCard()
         case .nextThing: NextThingModule()
         case .needsYou: NeedsYouCard()
-        case .voyage: VoyageView()
+        case .voyage: CalmDayModule(asVoyage: true)      // the day timeline (Voyage route is one of its views)
         case .meds: MedsTodayCard()
         case .checkIn: CheckInCard()
         case .intention: IntentionCard()

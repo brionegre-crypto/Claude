@@ -144,7 +144,8 @@ struct TodayCustomizeView: View {
                 Toggle("Today's progress ring", isOn: $progress)
             }
             Section {
-                Toggle("Your day as a route (the voyage)", isOn: $voyage)
+                Toggle("Your day: timeline (routines, meetings, tasks)", isOn: $voyage)
+                if voyage { CalmStylePicker() }
                 if voyage { Toggle("Show free time (open water)", isOn: $openWater) }
                 Toggle("Who you're meeting next", isOn: $nextPeople)
                 Toggle("“Can wait” divider", isOn: $waterline)

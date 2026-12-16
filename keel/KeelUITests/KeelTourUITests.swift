@@ -90,6 +90,7 @@ final class KeelTourUITests: XCTestCase {
 
     /// Routines from lists: a suggested Reminders list, picking any list, then the linked routine on the Voyage.
     func testRoutinesFromLists() {
+        app.terminate(); app.launchArguments += ["-home.chart.style", "voyage"]; app.launch()   // these steps live on the Voyage route view
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         tap(tab("tasks"))
         tap(app.buttons["Schedule"])                       // Tasks → wand menu → Routines
@@ -434,6 +435,7 @@ final class KeelTourUITests: XCTestCase {
 
     /// Routines on the Voyage (on Today): tick steps, skip one today, take one out, tick a whole routine, edit.
     func testRoutinesOnVoyage() {
+        app.terminate(); app.launchArguments += ["-home.chart.style", "voyage"]; app.launch()   // these steps live on the Voyage route view
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         let morning = find("Morning routine")
         app.swipeUp(velocity: .slow)                         // a little room below it for the steps

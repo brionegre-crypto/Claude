@@ -9,16 +9,16 @@ import SwiftData
 // (one big card for now, the rest as a route). The classic numbered list is still there as the fourth.
 
 enum CalmStyle: String, CaseIterable, Identifiable {
-    case watches, tides, nextStop, list
+    case watches, tides, nextStop, voyage, list
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .watches: "Watches"; case .tides: "Three tides"; case .nextStop: "Next stop"; case .list: "Classic list"
+        case .watches: "Watches"; case .tides: "Three tides"; case .nextStop: "Next stop"; case .voyage: "Voyage route"; case .list: "Classic list"
         }
     }
     var icon: String {
         switch self {
-        case .watches: "rectangle.stack"; case .tides: "water.waves"; case .nextStop: "scope"; case .list: "list.number"
+        case .watches: "rectangle.stack"; case .tides: "water.waves"; case .nextStop: "scope"; case .voyage: "sailboat"; case .list: "list.number"
         }
     }
     var blurb: String {
@@ -26,6 +26,7 @@ enum CalmStyle: String, CaseIterable, Identifiable {
         case .watches: "A timeline: routines as single cards, meetings as quiet bands, loose tasks folded away."
         case .tides: "Morning, midday and evening. The part of the day you're in is open; the rest stay short."
         case .nextStop: "One big card for what's now, then the rest of today as a route."
+        case .voyage: "The day as a voyage: now, ports, open water, anchor (the view from before)."
         case .list: "Every waypoint numbered, one per line."
         }
     }
@@ -141,14 +142,15 @@ struct CalmDayView: View {
             case .tides: CalmTides(plan: plan)
             case .nextStop: CalmNextStop(plan: plan, day: day)
             case .list: classicList
+            case .voyage: VoyageView()
             case .watches: CalmWatches(plan: plan)
             }
 
-            if !plan.untimedRoutines.isEmpty {
+            if !plan.untimedRoutines.isEmpty && style != .voyage {
                 Text("ANY TIME").font(DS.Font.mono).tracking(0.8).foregroundStyle(DS.Palette.inkSoft).padding(.top, 4)
                 ForEach(plan.untimedRoutines) { r in CalmRoutineCard(routine: r, current: false) }
             }
-            if !plan.loose.isEmpty && style != .list { anytime(plan.loose) }
+            if !plan.loose.isEmpty && style != .list && style != .voyage { anytime(plan.loose) }
             if plan.timed.isEmpty && plan.loose.isEmpty && plan.untimedRoutines.isEmpty && day.doneTasks.isEmpty {
                 Text("Open water: nothing charted for today.").font(.system(.body, design: .serif).italic()).foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 12)
             }
@@ -239,6 +241,10 @@ struct CalmDaySection: View {
 
 /// The Today card: works out the day itself. Hidden under Chart Table's own top part, which already shows it.
 struct CalmDayModule: View {
+    /// Standing in for the Voyage card: stays out of the way when "Your day" is also among the cards.
+    var asVoyage = false
+    @Environment(\.modelContext) private var ctx
+    @AppStorage(HomeModules.key) private var modulesRaw = ""
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var open: [TaskItem]
     @Query(TodayView.recentlyDoneQuery) private var recentlyDone: [TaskItem]
     @AppStorage(HomeHero.showKey) private var showHero = true
@@ -246,15 +252,18 @@ struct CalmDayModule: View {
     @State private var day: HomeDay?
     @State private var minute = Date()
 
-    private var chartShowsIt: Bool {
-        homeStyle != "harbor" && showHero && ![.helm, .tide, .logbook, .flags, .lighthouse, .panel].contains(PaletteCache.look)
+    /// Chart Table's own top part already shows the day (only on the nautical Home, in its classic layout).
+    private var hidden: Bool {
+        guard PaletteCache.look.isNautical else { return false }
+        if homeStyle != "harbor" && showHero && ![.helm, .tide, .logbook, .flags, .lighthouse, .panel].contains(PaletteCache.look) { return true }
+        return asVoyage && HomeModules.current(modulesRaw).contains(.calmDay)
     }
     private var key: String {
         "\(open.count)|\(open.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(minute.timeIntervalSince1970 / 60))"
     }
 
     var body: some View {
-        if !chartShowsIt {
+        if !hidden {
             Group {
                 if let day { CalmDaySection(day: day) } else { Color.clear.frame(height: 1) }
             }
@@ -263,6 +272,7 @@ struct CalmDayModule: View {
                 let done = recentlyDone.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }
                     .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
                 day = HomeDay(tasks: open, doneToday: done.count, done: Array(done.prefix(5)))
+                AutoRoutines.runIfDue(open, ctx: ctx)      // back-to-back repeating tasks fold into a routine (with Undo)
             }
             .task {
                 while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); minute = Date() }

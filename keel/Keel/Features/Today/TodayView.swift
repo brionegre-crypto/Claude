@@ -131,7 +131,9 @@ struct TodayView: View {
                     ClashesCard()                                   // overlapping events this week, with a fix
                     PinnedEmailsCard()                              // emails you pinned in Inbox
                     if showVoyage {
-                        VoyageView()                                // your day as a route: now, ports, open water, anchor
+                        // Your day: routines as one card, meetings as bands, loose tasks folded. Watches, Three tides,
+                        // Next stop, the Voyage route or the classic list (the button beside its heading).
+                        CalmDayModule()
                     }
                     if showNextPeople {
                         NextMeetingPeopleCard()                     // who you're meeting next, with Running late and Prep

@@ -75,6 +75,9 @@ struct CustomizeTodayView: View {
                 }))
             } footer: { Text(orderRaw.isEmpty ? "Keel reorders Today through the day: planning in the morning, doing in the day, winding down at night. Turn this off to set your own order." : "Drag to reorder. Switch cards off to hide them; they're still reachable from ⊞.") }
             Section {
+                CalmStylePicker()
+            } header: { Text("Your day") } footer: { Text("How the timeline at the top of Today is laid out. Also on the button beside its heading.") }
+            Section {
                 NavigationLink { LazyView(TodayCustomizeView()) } label: { Label("Weather, affirmation, shared items, Tomorrow…", systemImage: "slider.horizontal.3") }
             }
             Section("Cards") {
