@@ -469,9 +469,9 @@ struct MeetingTranscriptionSettings: View {
         if hasKey {
             s += " With speaker labels, the transcript shows who said what (Speaker 1, Speaker 2…); tap a speaker above the transcript to name them. OpenAI engines send the audio straight from this iPhone to OpenAI with your own key."
         } else {
-            s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper and speaker labels; until then Keel uses Apple's on-device engine."
+            s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper in the cloud; until then Keel uses this iPhone's own engines."
         }
-        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device."
+        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device. With Who's Speaking on, it also labels who said what (Speaker 1, Speaker 2…), on this iPhone too."
         s += " Room Mic Boost points the mic every way and lifts quiet, distant voices so the whole table is heard."
         return s
     }

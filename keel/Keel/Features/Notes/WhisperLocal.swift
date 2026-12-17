@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import WhisperKit
+import SpeakerKit
 
 /// OpenAI's Whisper, running entirely on this iPhone (WhisperKit, Core ML on the Neural Engine).
 /// The model downloads once (a few hundred MB, from WhisperKit's public model library), then meetings are
@@ -23,14 +24,22 @@ final class WhisperLocal {
     static let sizeKey = "whisperkit.size"
     private static let folderKey = "whisperkit.folder"
     private static let variantKey = "whisperkit.variant"
+    /// "Who's Speaking": label who said what, on device (SpeakerKit). On unless turned off.
+    static let speakersKey = "whisperkit.speakers"
+    private static let speakersReadyKey = "speakerkit.ready"
 
     private(set) var progress: Double?           // 0…1 while the model downloads
     private(set) var error: String?
     private(set) var working = false             // transcribing right now
     private var kit: WhisperKit?
     private var kitFolder: String?
+    private(set) var speakerDownloading = false
+    private(set) var speakerError: String?
 
-    static var modelsBase: URL {
+    var speakersOn: Bool { UserDefaults.standard.object(forKey: Self.speakersKey) as? Bool ?? true }
+    var speakersReady: Bool { UserDefaults.standard.bool(forKey: Self.speakersReadyKey) }
+
+    nonisolated static var modelsBase: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("WhisperKit", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -76,10 +85,38 @@ final class WhisperLocal {
             self.error = "Couldn't download Whisper: \(error.localizedDescription)"
         }
         progress = nil
+        if isReady, speakersOn, !speakersReady { await downloadSpeakers() }
+    }
+
+    /// The speaker models (pyannote, Core ML). Small, downloaded once next to Whisper.
+    func downloadSpeakers() async {
+        guard !speakerDownloading else { return }
+        speakerDownloading = true
+        speakerError = nil
+        do {
+            let kit = try await SpeakerKit(Self.speakerConfig(load: false))
+            await kit.unloadModels()
+            UserDefaults.standard.set(true, forKey: Self.speakersReadyKey)
+        } catch {
+            speakerError = "Couldn't download the speaker models: \(error.localizedDescription)"
+        }
+        speakerDownloading = false
+    }
+
+    func removeSpeakers() {
+        let dir = Self.modelsBase.appendingPathComponent("models/argmaxinc/speakerkit-coreml", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        UserDefaults.standard.removeObject(forKey: Self.speakersReadyKey)
+    }
+
+    /// Once the models are on disk SpeakerKit checks them offline, so this works with no network.
+    private nonisolated static func speakerConfig(load: Bool) -> PyannoteConfig {
+        PyannoteConfig(downloadBase: modelsBase.path, download: true, load: load, verbose: false)
     }
 
     func remove() {
         if let f = installedFolder { try? FileManager.default.removeItem(atPath: f) }
+        removeSpeakers()
         UserDefaults.standard.removeObject(forKey: Self.folderKey)
         UserDefaults.standard.removeObject(forKey: Self.variantKey)
         kit = nil
@@ -92,6 +129,7 @@ final class WhisperLocal {
     struct NotInstalled: LocalizedError { var errorDescription: String? { "Download Whisper first (Settings → Calendar → Meeting Transcription)." } }
 
     /// Reads the recording(s) on device. Times are seconds from the start of the meeting.
+    /// With Who's Speaking on, each piece also says who spoke ("Speaker 1"…), worked out on device too.
     func transcribe(parts: [URL]) async throws -> [MeetingTranscribe.Piece] {
         guard let folder = installedFolder else { throw NotInstalled() }
         working = true
@@ -103,23 +141,134 @@ final class WhisperLocal {
             kitFolder = folder
         }
         guard let kit else { return [] }
+        let durations = parts.map { MeetingTranscribe.duration(of: $0) }
+        // Speakers need the whole meeting in memory (16 kHz, ~230 MB an hour), so very long ones skip them.
+        let labelSpeakers = speakersOn && speakersReady && durations.reduce(0, +) < 3 * 3600
         let language = VoiceLanguage.locale.language.languageCode?.identifier
-        let options = DecodingOptions(language: language, skipSpecialTokens: true, chunkingStrategy: .vad)
+        let options = DecodingOptions(language: language, skipSpecialTokens: true,
+                                      wordTimestamps: labelSpeakers, chunkingStrategy: .vad)
         // Streams long recordings in pieces, so an hour-long meeting doesn't need an hour of audio in memory.
         let input = AudioInputOptions(audioLoadingMode: .incremental)
-        var pieces: [MeetingTranscribe.Piece] = []
+        var spans: [Span] = []
         var offset = 0.0
-        for url in parts {
+        for (i, url) in parts.enumerated() {
             let results = try await kit.transcribe(audioPath: url.path, audioInputOptions: input, decodeOptions: options)
             for r in results {
-                for s in r.segments {
-                    let text = Self.clean(s.text)
-                    if !text.isEmpty { pieces.append(.init(start: offset + Double(s.start), text: text)) }
+                for seg in r.segments {
+                    let words = (seg.words ?? []).map {
+                        Span(start: offset + Double($0.start), end: offset + Double($0.end), text: $0.word)
+                    }
+                    if labelSpeakers, !words.isEmpty {
+                        spans += words
+                    } else {
+                        spans.append(Span(start: offset + Double(seg.start), end: offset + Double(seg.end), text: seg.text, whole: true))
+                    }
                 }
             }
-            offset += MeetingTranscribe.duration(of: url)
+            offset += durations[i]
         }
-        pieces.sort { $0.start < $1.start }
+        spans.sort { $0.start < $1.start }
+        if labelSpeakers {
+            self.kit = nil; kitFolder = nil      // free Whisper before the speaker models load
+            if let turns = try? await Self.speakerTurns(parts: parts, durations: durations), Set(turns.map(\.speaker)).count > 1 {
+                return Self.label(spans, turns: turns)
+            }
+        }
+        return Self.plain(spans)
+    }
+
+    /// A word (or, without word times, a whole Whisper segment) with its time in the meeting.
+    struct Span { var start: Double; var end: Double; var text: String; var whole = false }
+    struct Turn { var start: Double; var end: Double; var speaker: Int }
+
+    /// Who talked when, over the whole meeting at once, so a person keeps one label through pauses.
+    private nonisolated static func speakerTurns(parts: [URL], durations: [Double]) async throws -> [Turn] {
+        let rate = Double(WhisperKit.sampleRate)
+        var audio: [Float] = []
+        for (i, url) in parts.enumerated() {
+            var samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: url.path)
+            let want = Int(durations[i] * rate)    // keep each part exactly as long as the transcript thinks
+            if samples.count > want { samples.removeLast(samples.count - want) }
+            else if samples.count < want { samples += [Float](repeating: 0, count: want - samples.count) }
+            audio += samples
+        }
+        guard audio.count > Int(rate * 5) else { return [] }
+        let kit = try await SpeakerKit(speakerConfig(load: true))
+        let result = try await kit.diarize(audioArray: audio, options: PyannoteDiarizationOptions())
+        await kit.unloadModels()
+        return result.segments.compactMap { seg in
+            seg.speaker.speakerId.map { Turn(start: Double(seg.startTime), end: Double(seg.endTime), speaker: $0) }
+        }
+    }
+
+    /// Gives each word to whoever was talking over most of it, then joins runs of one speaker into pieces.
+    /// Speakers are numbered in the order they first talk: "Speaker 1", "Speaker 2"…
+    nonisolated static func label(_ spans: [Span], turns: [Turn]) -> [MeetingTranscribe.Piece] {
+        var names: [Int: String] = [:]
+        var pieces: [MeetingTranscribe.Piece] = []
+        var current: Int?
+        var text = ""
+        var start = 0.0
+        func flush() {
+            let t = clean(text)
+            if !t.isEmpty, let c = current {
+                if names[c] == nil { names[c] = "Speaker \(names.count + 1)" }
+                pieces.append(.init(start: start, text: t, speaker: names[c]))
+            }
+            text = ""
+        }
+        for s in spans {
+            let who = speaker(at: s, turns: turns) ?? current
+                ?? turns.min { abs($0.start - s.start) < abs($1.start - s.start) }?.speaker
+            if who != current || text.isEmpty {
+                flush()
+                current = who
+                start = s.start
+            }
+            text += s.whole ? " " + s.text : s.text      // Whisper's words carry their own leading space
+        }
+        flush()
+        return pieces
+    }
+
+    private nonisolated static func speaker(at s: Span, turns: [Turn]) -> Int? {
+        var best: (Int, Double)?
+        for t in turns where t.end > s.start && t.start < s.end {
+            let overlap = min(t.end, s.end) - max(t.start, s.start)
+            if overlap > (best?.1 ?? 0) { best = (t.speaker, overlap) }
+        }
+        if let best { return best.0 }
+        // Between turns (a breath, a gap): whoever is nearest, within a second.
+        let mid = (s.start + s.end) / 2
+        let near = turns.min { abs(($0.start + $0.end) / 2 - mid) < abs(($1.start + $1.end) / 2 - mid) }
+        if let near, min(abs(near.start - mid), abs(near.end - mid)) < 1 { return near.speaker }
+        return nil
+    }
+
+    /// No speakers: one piece per Whisper segment (or per sentence-ish run of words).
+    nonisolated static func plain(_ spans: [Span]) -> [MeetingTranscribe.Piece] {
+        guard spans.contains(where: { !$0.whole }) else {
+            return spans.compactMap { s in
+                let t = clean(s.text)
+                return t.isEmpty ? nil : .init(start: s.start, text: t)
+            }
+        }
+        var pieces: [MeetingTranscribe.Piece] = []
+        var text = ""
+        var start = 0.0
+        var last = -10.0
+        for s in spans {
+            if text.isEmpty || s.start - last > 1.5 {
+                let t = clean(text)
+                if !t.isEmpty { pieces.append(.init(start: start, text: t)) }
+                text = ""
+                start = s.start
+            }
+            text += s.whole ? " " + s.text : s.text
+            last = s.end
+        }
+        let t = clean(text)
+        if !t.isEmpty { pieces.append(.init(start: start, text: t)) }
         return pieces
     }
 
@@ -137,6 +286,7 @@ final class WhisperLocal {
 struct WhisperLocalRows: View {
     @State private var whisper = WhisperLocal.shared
     @AppStorage(WhisperLocal.sizeKey) private var sizeRaw = WhisperLocal.Size.recommended.rawValue
+    @AppStorage(WhisperLocal.speakersKey) private var speakers = true
 
     var body: some View {
         if let p = whisper.progress {
@@ -148,6 +298,19 @@ struct WhisperLocalRows: View {
             ProgressView(value: p)
         } else if let v = whisper.installedVariant {
             LabeledContent("Whisper on this iPhone", value: Self.pretty(v))
+            Toggle("Who's Speaking", isOn: $speakers)
+            if speakers {
+                if whisper.speakerDownloading {
+                    HStack {
+                        Label("Downloading speaker models…", systemImage: "arrow.down.circle")
+                        Spacer()
+                        ProgressView()
+                    }
+                } else if !whisper.speakersReady {
+                    Button("Download speaker models", systemImage: "person.2.wave.2") { Task { await whisper.downloadSpeakers() } }
+                }
+                if let e = whisper.speakerError { Text(e).font(.caption).foregroundStyle(.red) }
+            }
             Button("Remove Whisper model", systemImage: "trash", role: .destructive) { whisper.remove() }
         } else {
             Picker("Whisper model", selection: $sizeRaw) {

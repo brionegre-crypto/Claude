@@ -22,6 +22,8 @@ targets:
     dependencies:
       - package: WhisperKit               # on-device Whisper for meeting transcripts
         product: WhisperKit
+      - package: WhisperKit               # on-device "who said what" for meeting transcripts
+        product: SpeakerKit
       - target: KeelWidgets               # widgets + focus Live Activity, embedded in the app (Mac: widgets only)
       - target: KeelShare                 # "Save to Keel" in the share sheet (Mac too)
       - target: KeelWatch                 # Apple Watch companion
