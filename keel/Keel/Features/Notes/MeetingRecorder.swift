@@ -16,6 +16,12 @@ private final class AudioFeed: @unchecked Sendable {
     private var _file: AVAudioFile?
     private var _feeder: MeetingFeeder?
     private var _boost: MicBoost?
+    private var _speakers: LiveSpeakers?
+    /// Who's Speaking, live: a 16 kHz copy of the mic for the speaker models.
+    var speakers: LiveSpeakers? {
+        get { lock.withLock { _speakers } }
+        set { lock.withLock { _speakers = newValue } }
+    }
     var feeder: MeetingFeeder? {
         get { lock.withLock { _feeder } }
         set { lock.withLock { _feeder = newValue } }
@@ -34,8 +40,9 @@ private final class AudioFeed: @unchecked Sendable {
         set { lock.withLock { _file = newValue } }
     }
     func append(_ buffer: AVAudioPCMBuffer) {
-        let (req, f, fd, b) = lock.withLock { (_request, _file, _feeder, _boost) }
+        let (req, f, fd, b, sp) = lock.withLock { (_request, _file, _feeder, _boost, _speakers) }
         b?.process(buffer)
+        sp?.feed(buffer)
         req?.append(buffer)
         fd?.feed(buffer)
         try? f?.write(from: buffer)
@@ -78,6 +85,15 @@ final class MeetingRecorder {
     private var pendingStamp: String?
     private var paraStarted: Date?
     private var lastFinal = Date.distantPast
+    // Who's Speaking, live (SpeechAnalyzer only): this stretch's settled lines with their times, labelled as
+    // the speaker models catch up, and the transcript from before this stretch.
+    private struct LiveLine { var stamp: String; var start: Double; var end: Double; var text: String; var newPara: Bool; var speaker: Int? }
+    private var lines: [LiveLine] = []
+    private var stretchBase = ""
+    private var speakersLive = false
+    private var labelsShown = false              // once a second voice is heard, for the rest of the meeting
+    private let liveSpeakers = LiveSpeakers()
+    private var speakerLoop: Task<Void, Never>?
 
     static var recordingsFolder: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeetingAudio", isDirectory: true)
@@ -91,6 +107,8 @@ final class MeetingRecorder {
         transcript = ""; finalized = ""; segment = ""; segmentStamp = ""
         startedAt = nil; recordedSeconds = 0; error = nil
         audioParts = []
+        lines = []; stretchBase = ""; labelsShown = false
+        liveSpeakers.resetPeople()
     }
 
     func start(resume: Bool = false) async {
@@ -143,6 +161,7 @@ final class MeetingRecorder {
         UIApplication.shared.isIdleTimerDisabled = true       // the screen stays on while you record
         observeInterruptions()
         paraStarted = nil; pendingStamp = nil; volatileText = ""
+        stretchBase = finalized; lines = []; speakersLive = false
         if await startAnalyzer() {
             engineName = "SpeechAnalyzer"
         } else {
@@ -176,17 +195,32 @@ final class MeetingRecorder {
             guard isRecording, let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { return false }
             let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
             try await analyzer.start(inputSequence: stream)
-            let lines = AsyncThrowingStream<(String, Bool), Error> { c in
-                Task { do { for try await r in transcriber.results { c.yield((String(r.text.characters), r.isFinal)) }; c.finish() } catch { c.finish(throwing: error) } }
+            let results = AsyncThrowingStream<(String, Bool, Double, Double), Error> { c in
+                Task {
+                    do {
+                        for try await r in transcriber.results {
+                            c.yield((String(r.text.characters), r.isFinal, r.range.start.seconds, r.range.end.seconds))
+                        }
+                        c.finish()
+                    } catch { c.finish(throwing: error) }
+                }
             }
             analyzerResults = Task { @MainActor [weak self] in
                 do {
-                    for try await (raw, isFinal) in lines {
+                    for try await (raw, isFinal, start, end) in results {
                         guard let self else { return }
                         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if isFinal { self.takeFinal(text) } else { self.takeVolatile(text) }
+                        if isFinal { self.takeFinal(text, start: start, end: end) } else { self.takeVolatile(text) }
                     }
                 } catch {}
+            }
+            // Who's Speaking, live: its clock starts with the transcriber's, on the same audio.
+            let local = WhisperLocal.shared
+            speakersLive = local.speakersOn && local.speakersReady
+            if speakersLive {
+                liveSpeakers.beginStretch()
+                feed.speakers = liveSpeakers
+                speakerLoop = Task { @MainActor [weak self] in await self?.runSpeakers() }
             }
             feed.feeder = MeetingFeeder(output: format, continuation: continuation)
             self.analyzer = analyzer
@@ -204,12 +238,18 @@ final class MeetingRecorder {
     }
 
     /// Settled words: added to the current paragraph, or a new "[mm:ss]" paragraph after a pause or half a minute.
-    private func takeFinal(_ t: String) {
+    /// With Who's Speaking live, also a new paragraph each time someone else talks.
+    private func takeFinal(_ t: String, start: Double = .nan, end: Double = .nan) {
         defer { volatileText = ""; renderLive() }
         guard !t.isEmpty else { return }
         let now = Date()
         let newPara = paraStarted.map { now.timeIntervalSince($0) > 30 } ?? true
-        if newPara || now.timeIntervalSince(lastFinal) > 4 {
+        if speakersLive {
+            let breakHere = newPara || now.timeIntervalSince(lastFinal) > 4
+            lines.append(LiveLine(stamp: pendingStamp ?? stamp(), start: start, end: end, text: t, newPara: breakHere, speaker: nil))
+            if breakHere { paraStarted = now }
+            finalized = stretchBase + renderLines()
+        } else if newPara || now.timeIntervalSince(lastFinal) > 4 {
             if !finalized.isEmpty && !finalized.hasSuffix("\n") { finalized += "\n" }
             finalized += pendingStamp ?? stamp()
             paraStarted = now
@@ -219,6 +259,54 @@ final class MeetingRecorder {
         finalized += t
         pendingStamp = nil
         lastFinal = now
+    }
+
+    /// This stretch's lines as "[mm:ss] Speaker 2: words…" paragraphs.
+    private func renderLines() -> String {
+        var out = ""
+        var current: Int?
+        for l in lines {
+            let who = labelsShown ? l.speaker : nil
+            let turn = who != nil && who != current
+            if out.isEmpty || l.newPara || turn {
+                if !out.isEmpty { out += "\n" }
+                out += l.stamp + (who.map { "Speaker \($0 + 1): " } ?? "") + l.text
+            } else {
+                out += " " + l.text
+            }
+            if let who { current = who }
+        }
+        return out
+    }
+
+    /// Every ~15 s: who's been talking, and labels for the lines that just settled.
+    private func runSpeakers() async {
+        guard await liveSpeakers.load() else { return }
+        while isRecording, speakersLive, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(LiveSpeakers.every))
+            guard isRecording, speakersLive, !Task.isCancelled else { break }
+            guard let got = await liveSpeakers.analyze(), !got.turns.isEmpty else { continue }
+            var changed = false
+            for i in lines.indices where lines[i].speaker == nil {
+                if let s = LiveSpeakers.speaker(start: lines[i].start, end: lines[i].end, in: got.turns, covered: got.covered) {
+                    lines[i].speaker = s
+                    changed = true
+                }
+            }
+            // One voice so far: no labels yet (they appear once a second person talks).
+            if !labelsShown, Set(lines.compactMap(\.speaker)).count > 1 { labelsShown = true; changed = true }
+            if changed, labelsShown {
+                finalized = stretchBase + renderLines()
+                renderLive()
+            }
+        }
+    }
+
+    private func stopSpeakers() {
+        speakerLoop?.cancel(); speakerLoop = nil
+        feed.speakers = nil
+        let live = liveSpeakers
+        Task { await live.unload() }
     }
 
     private func renderLive() {
@@ -322,6 +410,7 @@ final class MeetingRecorder {
         feed.request = nil
         feed.file = nil                                    // closes the audio file
         task?.finish()
+        stopSpeakers()
         if let analyzer {
             // Let SpeechAnalyzer settle its last words before anything reads the transcript.
             feed.feeder?.finish(); feed.feeder = nil
