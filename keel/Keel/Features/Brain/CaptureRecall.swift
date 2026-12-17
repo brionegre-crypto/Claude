@@ -291,6 +291,7 @@ final class VoiceNoteRecorder {
     private var finalText: String?
     private var writer: AudioFileWriter?
     private(set) var fileURL: URL?
+    private var stopping: Task<Void, Never>?
 
     var transcript: String { finalText ?? voice.liveText }
     var recording: Bool { voice.state == .listening || voice.state == .preparing }
@@ -309,12 +310,15 @@ final class VoiceNoteRecorder {
 
     func stop() {
         guard voice.isActive else { return }
-        Task {
+        stopping = Task {
             let text = await voice.stop()
             finalText = text
             writer?.close()
         }
     }
+
+    /// Waits for the last words to settle and the recording file to close.
+    func finished() async { await stopping?.value }
 }
 
 /// Writes microphone buffers to a file, on the audio thread (the file is made with the first buffer's format).
@@ -355,6 +359,7 @@ struct VoiceNoteView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rec = VoiceNoteRecorder()
     @State private var saving = false
+    @State private var findingSpeakers = false
     @AppStorage(VoiceNoteDestination.key) private var remembered = VoiceNoteDestination.ask.rawValue
     @State private var asking = false
     @State private var choosingPage = false
@@ -383,7 +388,7 @@ struct VoiceNoteView: View {
                     let d = VoiceNoteDestination(rawValue: remembered) ?? .ask
                     if d == .ask { asking = true } else if d == .existingPage { choosingPage = true } else { Task { await save(to: d) } }
                 } label: {
-                    Label(saving ? "Tidying up…" : "Save", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    Label(findingSpeakers ? "Finding who spoke…" : saving ? "Tidying up…" : "Save", systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).disabled(rec.transcript.isEmpty || saving)
                 Menu {
@@ -438,10 +443,23 @@ struct VoiceNoteView: View {
     /// Cleans the words (keeps your meaning), then files them where you chose, keeping the recording.
     private func save(to dest: VoiceNoteDestination, page: Note? = nil) async {
         saving = true; defer { saving = false }
+        await rec.finished()
         let raw = VoiceCleanup.tidy(VoiceCleanup.applyCommands(rec.transcript, snippets: VoiceVocabulary.snippets(ctx)))
         var title = String(raw.prefix(50))
         var blocks: [NoteBlock]
-        if let list = SpokenList.detect(raw) {
+        // A conversation (two or more voices): who said what, on this iPhone, as "[0:12] Speaker 1: …" lines
+        // that the speaker chips on the page can name. A note in your own voice saves as before.
+        var conversation: [MeetingTranscribe.Piece]?
+        if let url = rec.fileURL, MeetingTranscribe.duration(of: url) >= 10 {
+            findingSpeakers = true
+            conversation = await MeetingTranscribe.onDeviceSpeakers(parts: [url], vocabulary: VoiceVocabulary.words(ctx))
+            findingSpeakers = false
+        }
+        if let conversation {
+            let lines = MeetingTranscribe.layout(conversation).components(separatedBy: "\n").filter { !$0.isEmpty }
+            blocks = lines.map { NoteBlock(kind: .text, text: $0) }
+            title = "Conversation: " + String((conversation.first?.text ?? raw).prefix(40))
+        } else if let list = SpokenList.detect(raw) {
             title = list.title
             blocks = list.items.map { NoteBlock(kind: list.checklist ? .todo : .bullet, text: $0) }
         } else {

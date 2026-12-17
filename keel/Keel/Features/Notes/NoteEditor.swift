@@ -1855,13 +1855,14 @@ extension EnvironmentValues {
 }
 
 /// Speaker chips at the top of a meeting note (saved or recovered), so "Speaker 2" can be named after the fact.
-/// Only meeting notes are scanned: ones from the Meetings folder, tied to a calendar event, or holding a transcript.
+/// Only meeting notes are scanned: ones from the Meetings folder, tied to a calendar event, holding a transcript,
+/// or holding a voice note (a recorded conversation is labelled too).
 private struct NoteSpeakerChips: View {
     @Bindable var note: Note
 
     var body: some View {
         let isMeeting = note.folder == "Meetings" || note.linkedEventId != nil
-            || note.blocks.contains { $0.kind == .toggle && $0.text == "Transcript" }
+            || note.blocks.contains { ($0.kind == .toggle && $0.text == "Transcript") || $0.lang == "keel-audio" }   // or a voice note
         let labels = isMeeting ? MeetingTranscribe.speakerLabels(inNote: note.blocks) : []
         if !labels.isEmpty {
             SpeakerChipRow(labels: labels, names: attendees) { from, to in

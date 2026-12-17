@@ -514,7 +514,7 @@ struct MeetingTranscriptionSettings: View {
         } else {
             s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper in the cloud; until then Keel uses this iPhone's own engines."
         }
-        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device. Who's Speaking labels who said what (Speaker 1, Speaker 2…) for Whisper on this iPhone and Apple's engine, on this iPhone too: live as you record, then checked over the whole meeting when you stop. Tap a speaker above the transcript to name them."
+        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device. Who's Speaking labels who said what (Speaker 1, Speaker 2…) for Whisper on this iPhone and Apple's engine, on this iPhone too: live as you record, then checked over the whole meeting when you stop. Voice notes of a conversation get them too. Tap a speaker above the transcript to name them."
         s += " Room Mic Boost points the mic every way and lifts quiet, distant voices so the whole table is heard."
         return s
     }
@@ -574,6 +574,24 @@ struct SpeakerChipRow: View {
 }
 
 extension MeetingTranscribe {
+    /// A recording read again on this iPhone only (never uploaded, whatever the meeting engine), with who said what.
+    /// Whisper on this iPhone when that's your engine and it's downloaded, otherwise Apple's engine.
+    /// Nil when Who's Speaking is off, its models aren't here, or only one voice was heard.
+    @MainActor
+    static func onDeviceSpeakers(parts: [URL], vocabulary: [String]) async -> [Piece]? {
+        let local = WhisperLocal.shared
+        guard local.speakersOn, local.speakersReady else { return nil }
+        let pieces: [Piece]?
+        if MeetingEngine.effective == .whisperLocal, local.isReady {
+            pieces = try? await local.transcribe(parts: parts)
+            local.unload()
+        } else {
+            pieces = try? await apple(parts: parts, vocabulary: vocabulary)
+        }
+        guard let pieces, Set(pieces.compactMap(\.speaker)).count > 1 else { return nil }
+        return pieces
+    }
+
     /// Every speaker label in a note: its lines and the inside of its toggles (where a meeting's transcript lives).
     static func speakerLabels(inNote blocks: [NoteBlock]) -> [String] {
         let text = blocks.flatMap { [$0.text] + ($0.body.map { [$0] } ?? []) }.joined(separator: "\n")
