@@ -3,11 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Safari (or any app) → Share → Keel. Saves the link into the App Group; Keel imports it next time it opens.
-/// Recordings (Voice Memos, Zoom, Teams, screen recordings) and PDFs are copied there too: recordings and transcript
-/// PDFs become meeting notes, other PDFs a page with the PDF attached.
+/// Recordings (Voice Memos, Zoom, Teams, screen recordings), PDFs and Word documents are copied there too: recordings
+/// and transcripts become meeting notes, other documents a page with the original attached.
 final class ShareViewController: UIViewController {
     private struct Shared: Codable { var url: String; var title: String?; var date: Date }
     private struct SharedRecording: Codable { var file: String; var name: String; var date: Date }
+    private static let documents: [UTType] = [UTType.pdf, UTType("org.openxmlformats.wordprocessingml.document")].compactMap { $0 }
+    private static let queued: [UTType] = documents + [.audio, .movie, .audiovisualContent]
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,7 +36,7 @@ final class ShareViewController: UIViewController {
         for item in items {
             if let t = item.attributedContentText?.string, !t.isEmpty { texts.append(t) }
             for provider in item.attachments ?? [] {
-                if let type = [UTType.pdf, .audio, .movie, .audiovisualContent].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                if let type = Self.queued.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
                     if await saveRecording(provider, type: type, in: dir) { recordings += 1 }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                    let u = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !u.isFileURL {
@@ -89,7 +91,7 @@ final class ShareViewController: UIViewController {
     private func saveRecording(_ provider: NSItemProvider, type: UTType, in dir: URL) async -> Bool {
         let folder = dir.appendingPathComponent("shared-recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = provider.suggestedName ?? (type == .pdf ? "Document" : "Recording")
+        let name = provider.suggestedName ?? (Self.documents.contains(type) ? "Document" : "Recording")
         let saved: URL? = await withCheckedContinuation { c in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                 guard let url else { c.resume(returning: nil); return }

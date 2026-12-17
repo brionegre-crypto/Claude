@@ -11,8 +11,8 @@ import PDFKit
 /// Notes becomes a meeting note: transcript with who said what (worked out on this iPhone with Who's Speaking),
 /// summary, action items, decisions and questions, in Notes › Meetings. The file waits in the App Group until
 /// its note is saved, so a recording that couldn't be finished (Keel closed) is picked up again next time.
-/// PDFs come the same way: a transcript PDF (Zoom, Teams, Otter, Meet) becomes a meeting note with its speakers;
-/// any other PDF becomes a page with its text and the PDF itself.
+/// PDFs and Word documents come the same way: a transcript (Zoom, Teams, Otter, Meet) becomes a meeting note with
+/// its speakers; any other document becomes a page with its text and the original attached.
 @MainActor
 enum SharedRecordings {
     struct Item: Codable { var file: String; var name: String; var date: Date }
@@ -33,7 +33,7 @@ enum SharedRecordings {
         if items.isEmpty { try? FileManager.default.removeItem(at: f) } else { try? JSONEncoder().encode(items).write(to: f, options: .atomic) }
     }
 
-    /// A file picked in Notes → Import a recording, transcript or PDF: copied in and queued like a shared one.
+    /// A file picked in Notes → Import a recording, transcript, PDF or Word doc: copied in and queued like a shared one.
     static func add(_ url: URL, ctx: ModelContext) {
         guard let folder else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -56,23 +56,23 @@ enum SharedRecordings {
         while let item = pending.first {
             let source = folder.appendingPathComponent(item.file)
             if FileManager.default.fileExists(atPath: source.path) {
-                let isPDF = source.pathExtension.lowercased() == "pdf"
-                UndoCenter.shared.notify(isPDF ? "Reading “\(item.name)”…" : "Reading “\(item.name)”: who said what, summary and action items…")
+                let isDoc = Self.documentTypes.contains(source.pathExtension.lowercased())
+                UndoCenter.shared.notify(isDoc ? "Reading “\(item.name)”…" : "Reading “\(item.name)”: who said what, summary and action items…")
                 let made: (Note, Bool)?
-                if isPDF {
-                    made = await pdfNote(from: source, item: item, ctx: ctx)
+                if isDoc {
+                    made = await documentNote(from: source, item: item, ctx: ctx)
                 } else {
                     let note = await makeNote(from: source, item: item, ctx: ctx)
                     made = note.map { ($0, true) }
                 }
                 if let made {
                     let (note, meeting) = made
-                    let detail = meeting ? (isPDF ? "Meeting notes from a transcript" : "Meeting notes from a recording") : "New page from a PDF"
+                    let detail = meeting ? (isDoc ? "Meeting notes from a transcript" : "Meeting notes from a recording") : "New page from a document"
                     SharedArrivals.add(.init(id: note.id, kind: .note, title: note.title, detail: detail, at: item.date))
                     UndoCenter.shared.notify(meeting ? "Meeting notes ready: “\(note.title)” in Notes › Meetings" : "Saved “\(note.title)” to Notes")
                     Haptics.success()
                 } else {
-                    UndoCenter.shared.notify(isPDF ? "Couldn't open “\(item.name)”" : "Couldn't hear any words in “\(item.name)”")
+                    UndoCenter.shared.notify(isDoc ? "Couldn't open “\(item.name)”" : "Couldn't hear any words in “\(item.name)”")
                 }
                 try? FileManager.default.removeItem(at: source)
             }
@@ -154,40 +154,95 @@ enum SharedRecordings {
             || n.hasPrefix("new recording") || n.hasPrefix("gmt") || n.allSatisfy { $0.isNumber || "-_ .".contains($0) }
     }
 
-    // MARK: PDFs
+    // MARK: Documents (PDF, Word)
 
-    /// A transcript PDF becomes meeting notes (true); any other PDF a page with its text and the PDF (false).
-    private static func pdfNote(from source: URL, item: Item, ctx: ModelContext) async -> (Note, Bool)? {
-        guard let data = try? Data(contentsOf: source), let doc = PDFDocument(data: data) else { return nil }
-        let text = doc.string ?? ""
-        let docTitle = (doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = (docTitle?.isEmpty == false && isGeneric(item.name)) ? docTitle! : item.name
+    static let documentTypes: Set<String> = ["pdf", "docx"]
+
+    /// What Notes → Import offers: recordings, PDFs and Word documents.
+    static let importTypes: [UTType] = [UTType.audio, .movie, .audiovisualContent, .pdf]
+        + [UTType("org.openxmlformats.wordprocessingml.document")].compactMap { $0 }
+
+    /// What a document holds: its words (for the transcript reader), a title if it names one, its blocks for a
+    /// page, and how to attach the original.
+    private struct Document {
+        var text: String
+        var title: String?
+        var body: [NoteBlock]
+        var emptyHint: String
+        var attach: (_ note: Note, _ name: String) -> Void
+    }
+
+    private static func readDocument(_ source: URL, ctx: ModelContext) -> Document? {
+        guard let data = try? Data(contentsOf: source) else { return nil }
+        switch source.pathExtension.lowercased() {
+        case "pdf":
+            guard let doc = PDFDocument(data: data) else { return nil }
+            let text = doc.string ?? ""
+            let title = (doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return Document(text: text, title: title, body: paragraphs(text).map { NoteBlock(kind: .text, text: $0) },
+                            emptyHint: "This PDF is a scan with no text to copy. Open it above to read it.",
+                            attach: { note, name in PDFImport.add(source, to: note, ctx: ctx, name: name) })
+        case "docx":
+            guard let word = WordDoc.read(data) else { return nil }
+            var body: [NoteBlock] = []
+            for p in word.paragraphs where !p.text.isEmpty {
+                switch p.style {
+                case .title, .heading1: body.append(.init(kind: .heading, text: p.text))
+                case .heading2: body.append(.init(kind: .heading2, text: p.text))
+                case .heading3: body.append(.init(kind: .heading3, text: p.text))
+                case .list: body.append(.init(kind: .bullet, text: p.text))
+                case .plain: body.append(.init(kind: .text, text: p.text))
+                }
+            }
+            if body.first?.kind == .heading, body.first?.text == word.title { body.removeFirst() }    // the title is the page's title
+            let text = WordDoc.text(word.paragraphs)
+            return Document(text: text, title: word.title, body: body,
+                            emptyHint: "This document has no words to copy. Open it above to see it.",
+                            attach: { note, name in
+                                let a = NoteAttachment(noteId: note.id, data: data, kind: "file")
+                                a.recognizedText = name + ".docx\n" + String(text.prefix(50_000))    // searchable
+                                ctx.insert(a)
+                                var b = NoteBlock(kind: .code, text: name + ".docx")
+                                b.lang = SpecialBlock.file
+                                b.refId = a.id.uuidString
+                                note.blocks.append(b)
+                            })
+        default:
+            return nil
+        }
+    }
+
+    /// A transcript becomes meeting notes (true); any other document a page with its text and the original (false).
+    private static func documentNote(from source: URL, item: Item, ctx: ModelContext) async -> (Note, Bool)? {
+        guard let doc = readDocument(source, ctx: ctx) else { return nil }
+        let name = (doc.title?.isEmpty == false && isGeneric(item.name)) ? doc.title! : item.name
         let named = Item(file: item.file, name: name, date: item.date)
+        let kind = source.pathExtension.lowercased() == "pdf" ? "PDF" : "Word document"
 
-        if let pieces = TranscriptParser.parse(text) {
+        if let pieces = TranscriptParser.parse(doc.text) {
             let transcript = MeetingTranscribe.layout(pieces)
             let note = await meetingNote(transcript: transcript, item: named, seconds: pieces.last?.start ?? 0,
-                                         origin: "From a transcript PDF", ctx: ctx)
+                                         origin: "From a transcript \(kind)", ctx: ctx)
             note.blocks.append(.init(kind: .heading3, text: "Original"))
-            PDFImport.add(source, to: note, ctx: ctx, name: name)
+            doc.attach(note, name)
+            note.updatedAt = Date()
             try? ctx.save()
             return (note, true)
         }
 
-        let note = Note(title: isGeneric(name) ? "PDF · \(item.date.formatted(date: .abbreviated, time: .omitted))" : name, blocks: [])
+        let note = Note(title: isGeneric(name) ? "\(kind) · \(item.date.formatted(date: .abbreviated, time: .omitted))" : name, blocks: [])
         ctx.insert(note)
-        PDFImport.add(source, to: note, ctx: ctx, name: name)
-        let paragraphs = Self.paragraphs(text)
-        if paragraphs.isEmpty {
-            var hint = NoteBlock(kind: .callout, text: "This PDF is a scan with no text to copy. Open it above to read it.")
+        doc.attach(note, name)
+        if doc.body.isEmpty {
+            var hint = NoteBlock(kind: .callout, text: doc.emptyHint)
             hint.icon = "📄"
             note.blocks.append(hint)
         } else {
-            let shown = paragraphs.prefix(400)
-            note.blocks += shown.map { NoteBlock(kind: .text, text: $0) }
-            if paragraphs.count > shown.count {
-                var more = NoteBlock(kind: .callout, text: "The rest is in the PDF above, and all of it is searchable.")
+            let shown = doc.body.prefix(400)
+            note.blocks += shown
+            if doc.body.count > shown.count {
+                var more = NoteBlock(kind: .callout, text: "The rest is in the original above, and all of it is searchable.")
                 more.icon = "📄"
                 note.blocks.append(more)
             }

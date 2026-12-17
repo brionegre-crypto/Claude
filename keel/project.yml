@@ -247,7 +247,7 @@ targets:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsMovieWithMaxCount: 1      # Zoom / Teams / screen recordings → meeting notes
-              NSExtensionActivationSupportsFileWithMaxCount: 1       # Voice Memos, audio files and PDFs → meeting notes / pages
+              NSExtensionActivationSupportsFileWithMaxCount: 1       # Voice Memos, audio files, PDFs and Word docs → meeting notes / pages
 
   KeelShieldConfig:                 # counts tries to open a blocked app (Keel → Focus → Keel Pause)
     type: app-extension

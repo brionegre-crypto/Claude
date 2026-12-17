@@ -6,15 +6,18 @@ import Foundation
 /// It understands the common layouts:
 ///   "Sam Lee  00:04:12" or "Speaker 1 (0:04)" on its own line, words on the lines below (Otter, Teams);
 ///   "Sam Lee: words…" or "[00:04:12] Sam Lee: words…" (Zoom, Meet, plain text);
-///   a bare "00:04:12" line between turns.
+///   a bare "00:04:12" line between turns;
+///   "0:0:4.2 --> 0:0:9.8" then the speaker's name on its own line (Teams Word exports), or "<v Sam Lee>words</v>".
 /// Nil when the text doesn't look like a transcript (too few turns, one voice, or most words not in a turn).
 enum TranscriptParser {
     private static let name = #"(Speaker \d{1,2}|\p{Lu}[\p{L}'’.\-]*(?: \p{Lu}[\p{L}'’.\-]*){0,2})"#
-    private static let time = #"(\d{1,2}:\d{2}(?::\d{2})?)"#
+    private static let time = #"(\d{1,2}:\d{1,2}(?::\d{1,2})?(?:\.\d+)?)"#
     private static let header = try! NSRegularExpression(pattern: "^" + name + #"\s+[\(\[]?"# + time + #"[\)\]]?$"#)
     private static let headerTimeFirst = try! NSRegularExpression(pattern: #"^[\(\[]?"# + time + #"[\)\]]?\s+"# + name + "$")
     private static let inline = try! NSRegularExpression(pattern: #"^(?:[\(\[]?"# + time + #"[\)\]]?\s*[-–]?\s*)?"# + name + #":\s+(.+)$"#)
-    private static let bareTime = try! NSRegularExpression(pattern: #"^[\(\[]?"# + time + #"[\)\]]?$"#)
+    private static let bareTime = try! NSRegularExpression(pattern: #"^[\(\[]?"# + time + #"[\)\]]?(?:\s*-->\s*\d{1,2}:[\d:.]+)?$"#)
+    private static let nameOnly = try! NSRegularExpression(pattern: "^" + name + "$")
+    private static let voiceTag = try! NSRegularExpression(pattern: #"^<v\s+([^>]{1,40})>(.*?)(?:</v>)?$"#)
 
     /// Words that look like a name before a colon but aren't one ("Note: …", "Agenda: …").
     private static let notNames: Set<String> = [
@@ -30,14 +33,16 @@ enum TranscriptParser {
         var current: Turn?
         var pendingTime: Double?
         var looseWords = 0
+        var afterTime = false
 
         func flush() {
             if let c = current, !c.text.trimmingCharacters(in: .whitespaces).isEmpty { turns.append(c) }
             current = nil
         }
         func start(_ speaker: String, _ time: Double?, _ text: String = "") {
+            let waiting = current.flatMap { $0.text.isEmpty ? $0.time : nil }
             flush()
-            current = Turn(speaker: speaker, time: time ?? pendingTime, text: text)
+            current = Turn(speaker: speaker, time: time ?? pendingTime ?? waiting, text: text)
             pendingTime = nil
         }
 
@@ -48,7 +53,11 @@ enum TranscriptParser {
             func group(_ m: NSTextCheckingResult, _ i: Int) -> String? {
                 Range(m.range(at: i), in: line).map { String(line[$0]) }
             }
-            if let m = header.firstMatch(in: line, range: r), let who = group(m, 1), isName(who) {
+            let timed = afterTime
+            afterTime = false
+            if let m = voiceTag.firstMatch(in: line, range: r), let who = group(m, 1), isName(who) {
+                start(who.trimmingCharacters(in: .whitespaces), nil, group(m, 2) ?? "")
+            } else if let m = header.firstMatch(in: line, range: r), let who = group(m, 1), isName(who) {
                 start(who, group(m, 2).flatMap(seconds))
             } else if let m = headerTimeFirst.firstMatch(in: line, range: r), let who = group(m, 2), isName(who) {
                 start(who, group(m, 1).flatMap(seconds))
@@ -57,6 +66,10 @@ enum TranscriptParser {
             } else if let m = bareTime.firstMatch(in: line, range: r), let t = group(m, 1).flatMap(seconds) {
                 // A time between paragraphs: the same person goes on from that moment, or the next turn starts there.
                 if let c = current { flush(); current = Turn(speaker: c.speaker, time: t, text: "") } else { pendingTime = t }
+                afterTime = true
+            } else if timed, let m = nameOnly.firstMatch(in: line, range: r), let who = group(m, 1), isName(who) {
+                // "0:0:4.2 --> 0:0:9.8" then the name on its own line: a new turn from that moment.
+                start(who, nil)
             } else if current != nil {
                 current!.text += (current!.text.isEmpty ? "" : " ") + line
             } else {
