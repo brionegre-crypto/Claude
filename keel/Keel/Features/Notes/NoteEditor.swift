@@ -1,6 +1,7 @@
 import UniformTypeIdentifiers
 import SwiftUI
 import SwiftData
+import EventKit
 import PhotosUI
 #if !targetEnvironment(macCatalyst)
 import VisionKit
@@ -505,6 +506,7 @@ struct NoteEditor: View {
                 }
                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).buttonStyle(.plain)
                 BufferedTextField("Untitled", text: $note.title, axis: .vertical).font(DS.Font.hero)
+                NoteSpeakerChips(note: note)          // a meeting's "Speaker 1, Speaker 2…": tap to name them
                 if let db = parent, db.isDatabase {
                     DatabaseRowProperties(row: note, db: db).padding(.top, 4)
                     Divider()
@@ -1849,5 +1851,31 @@ extension EnvironmentValues {
     var pageInInspector: Bool {
         get { self[PageInInspectorKey.self] }
         set { self[PageInInspectorKey.self] = newValue }
+    }
+}
+
+/// Speaker chips at the top of a meeting note (saved or recovered), so "Speaker 2" can be named after the fact.
+/// Only meeting notes are scanned: ones from the Meetings folder, tied to a calendar event, or holding a transcript.
+private struct NoteSpeakerChips: View {
+    @Bindable var note: Note
+
+    var body: some View {
+        let isMeeting = note.folder == "Meetings" || note.linkedEventId != nil
+            || note.blocks.contains { $0.kind == .toggle && $0.text == "Transcript" }
+        let labels = isMeeting ? MeetingTranscribe.speakerLabels(inNote: note.blocks) : []
+        if !labels.isEmpty {
+            SpeakerChipRow(labels: labels, names: attendees) { from, to in
+                MeetingTranscribe.renameSpeaker(from, to: to, in: &note.blocks)
+                note.updatedAt = Date()
+                Haptics.success()
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    /// The meeting's people, when the note is tied to its calendar event.
+    private var attendees: [String] {
+        guard let id = note.linkedEventId, let e = CalendarService.shared.store.event(withIdentifier: id) else { return [] }
+        return (e.attendees ?? []).filter { !$0.isCurrentUser }.compactMap(\.name)
     }
 }

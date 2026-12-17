@@ -519,3 +519,84 @@ struct MeetingTranscriptionSettings: View {
         return s
     }
 }
+
+// MARK: - Naming speakers
+
+/// "Speaker 1 · Speaker 2 · Me" chips: tap one to say who it is (someone from the meeting, Me, or a typed name),
+/// or that it's the same person as another label. Used while a meeting is open and in its saved note.
+struct SpeakerChipRow: View {
+    let labels: [String]
+    var names: [String] = []
+    let rename: (String, String) -> Void
+    @State private var renaming: String?
+    @State private var renameText = ""
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Image(systemName: "person.2.wave.2").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                ForEach(labels, id: \.self) { label in
+                    Menu {
+                        Section("Who is \(label)?") {
+                            ForEach(names.filter { !labels.contains($0) }, id: \.self) { n in
+                                Button(n) { rename(label, n) }
+                            }
+                            if !labels.contains("Me") { Button("Me", systemImage: "person.fill") { rename(label, "Me") } }
+                            Button("Type a name…", systemImage: "pencil") { renaming = label; renameText = "" }
+                        }
+                        if labels.count > 1 {
+                            Section("Same person as") {
+                                ForEach(labels.filter { $0 != label }, id: \.self) { other in
+                                    Button(other) { rename(label, other) }
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(label, systemImage: label.hasPrefix("Speaker ") ? "person.crop.circle.badge.questionmark" : "person.crop.circle.fill")
+                            .font(DS.Font.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(DS.Palette.accent.opacity(label.hasPrefix("Speaker ") ? 0.08 : 0.16), in: Capsule())
+                    }
+                    .accessibilityLabel("\(label). Tap to name this speaker")
+                }
+            }
+        }
+        .alert("Name \(renaming ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Save") {
+                let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let r = renaming, !name.isEmpty { rename(r, name) }
+                renaming = nil
+            }
+        }
+    }
+}
+
+extension MeetingTranscribe {
+    /// Every speaker label in a note: its lines and the inside of its toggles (where a meeting's transcript lives).
+    static func speakerLabels(inNote blocks: [NoteBlock]) -> [String] {
+        let text = blocks.flatMap { [$0.text] + ($0.body.map { [$0] } ?? []) }.joined(separator: "\n")
+        return speakerLabels(in: text)
+    }
+
+    /// Names a speaker across a whole note. Transcript lines change their label; a "Speaker 2" mentioned anywhere
+    /// else (the summary, "Speaker 2 will send the deck") becomes the name too. A label that's already a name only
+    /// changes where it labels a line, so the same word elsewhere is left alone.
+    static func renameSpeaker(_ from: String, to raw: String, in blocks: inout [NoteBlock]) {
+        let to = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ":", with: "")
+        guard !to.isEmpty, to != from else { return }
+        let generic = from.range(of: #"^Speaker \d+$"#, options: .regularExpression) != nil
+        let pattern = "\\b" + NSRegularExpression.escapedPattern(for: from) + "\\b"
+        let template = NSRegularExpression.escapedTemplate(for: to)
+        func fix(_ s: String) -> String {
+            let labelled = rename(from, to: to, in: s)
+            guard generic else { return labelled }
+            return labelled.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        for i in blocks.indices {
+            blocks[i].text = fix(blocks[i].text)
+            if let b = blocks[i].body { blocks[i].body = fix(b) }
+        }
+    }
+}

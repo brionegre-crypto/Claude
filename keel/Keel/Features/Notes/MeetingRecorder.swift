@@ -876,8 +876,6 @@ struct MeetingRecorderView: View {
     @State private var question = ""
     @State private var answers: [(q: String, a: String)] = []
     @State private var asking = false
-    @State private var renaming: String?
-    @State private var renameText = ""
 
     private var template: MeetingTemplate { MeetingTemplate(rawValue: templateRaw) ?? .general }
     /// Until the transcript is read, the screen just says "Meeting notes"; the real title comes from what was said.
@@ -1029,40 +1027,7 @@ struct MeetingRecorderView: View {
     @ViewBuilder private var speakerChips: some View {
         let labels = MeetingTranscribe.speakerLabels(in: recorder.transcript)
         if !labels.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2.wave.2").font(.caption).foregroundStyle(DS.Palette.inkSoft)
-                    ForEach(labels, id: \.self) { label in
-                        Menu {
-                            Section("Who is \(label)?") {
-                                ForEach(attendeeNames.filter { !labels.contains($0) }, id: \.self) { n in
-                                    Button(n) { recorder.renameSpeaker(label, to: n) }
-                                }
-                                if !labels.contains("Me") { Button("Me", systemImage: "person.fill") { recorder.renameSpeaker(label, to: "Me") } }
-                                Button("Type a name…", systemImage: "pencil") { renaming = label; renameText = "" }
-                            }
-                            if labels.count > 1 {
-                                Section("Same person as") {
-                                    ForEach(labels.filter { $0 != label }, id: \.self) { other in
-                                        Button(other) { recorder.renameSpeaker(label, to: other) }
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label(label, systemImage: label.hasPrefix("Speaker ") ? "person.crop.circle.badge.questionmark" : "person.crop.circle.fill")
-                                .font(DS.Font.caption.weight(.semibold))
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(DS.Palette.accent.opacity(label.hasPrefix("Speaker ") ? 0.08 : 0.16), in: Capsule())
-                        }
-                        .accessibilityLabel("\(label). Tap to name this speaker")
-                    }
-                }
-            }
-            .alert("Name \(renaming ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $renameText)
-                Button("Cancel", role: .cancel) { renaming = nil }
-                Button("Save") { if let r = renaming { recorder.renameSpeaker(r, to: renameText) }; renaming = nil }
-            }
+            SpeakerChipRow(labels: labels, names: attendeeNames) { recorder.renameSpeaker($0, to: $1) }
         }
     }
 
@@ -1374,7 +1339,7 @@ enum MeetingRecovery {
         let name = (title.isEmpty ? "Recovered meeting" : title) + " · " + started.formatted(date: .abbreviated, time: .shortened)
         var intro = "Keel recovered this meeting: it was still recording, or wasn't saved, when Keel closed."
         if !MeetingTranscribe.speakerLabels(in: body).isEmpty {
-            intro += " Who spoke is labelled Speaker 1, Speaker 2…; edit a line to put a name in."
+            intro += " Who spoke is labelled Speaker 1, Speaker 2…: tap a speaker above to name them."
         }
         var blocks = [NoteBlock(kind: .callout, text: intro)]
         blocks += body.split(separator: "\n").map { NoteBlock(kind: .text, text: String($0)) }
