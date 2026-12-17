@@ -121,10 +121,7 @@ struct OnboardingFlow: View {
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.calm)
             } else {
                 VStack(spacing: 6) {
-                    SignInWithAppleButton(.signIn) { req in req.requestedScopes = [.fullName, .email] }
-                        onCompletion: { result in Task { await account.handle(result); fillName() } }
-                        .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
-                        .frame(height: 48)
+                    AccountButtons { fillName(); if account.isSignedIn && account.hasExistingSetup { finish() } }
                     Text("Keeps your devices in sync. Optional.")
                         .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                 }

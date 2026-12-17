@@ -21,7 +21,7 @@ final class SettingsSync {
 
     /// Kept on this device.
     static let deny: [String] = [
-        "settingsSync.", "sync.", "kitlocal.", "throttle.", "push.", "keychain.", "mac.", "body.connected", "body.alerted", "body.refresh", "reminders.bridge", "store.split", "calendar.hidden",
+        "settingsSync.", "sync.", "account.adopted", "account.welcome", "kitlocal.", "throttle.", "push.", "keychain.", "mac.", "body.connected", "body.alerted", "body.refresh", "reminders.bridge", "store.split", "calendar.hidden",
         "mail.notified", "mail.retriage", "scanners.", "trips.backfilled", "appointments.scanned",
         "savepoints.", "timer.", "backup.", "mirror.", "briefing.text", "briefing.polishedAt",
         "health.connected", "nutrition.health.sync", "printableRect", "paperRect", "autopilot.notified",
@@ -55,7 +55,9 @@ final class SettingsSync {
         kvs.synchronize()
         let firstTime = !defaults.bool(forKey: Self.seededKey)
         // The first time on a device: your iPhone's settings win; a new Mac or iPad takes what's already in iCloud.
-        if firstTime && UIDevice.current.userInterfaceIdiom == .phone {
+        // A new iPhone that found your account takes iCloud's settings too, rather than overwriting them with blanks.
+        let adopted = defaults.bool(forKey: KeelAccount.adoptedKey)
+        if firstTime && UIDevice.current.userInterfaceIdiom == .phone && !adopted {
             push(overwrite: true, deleteMissing: false)
             pull(nil, onlyMissing: true)
         } else {

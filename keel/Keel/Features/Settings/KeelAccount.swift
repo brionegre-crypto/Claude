@@ -22,6 +22,39 @@ final class KeelAccount {
 
     var isSignedIn: Bool { userID != nil }
 
+    /// Set on a device that found your account by itself (local only): it takes your settings from iCloud
+    /// instead of overwriting them, and says "Welcome back" while your things arrive.
+    static let adoptedKey = "account.adopted"
+    static let welcomeKey = "account.welcome"
+
+    /// Automatic sign-in, run once at launch before your data opens. A new iPhone, iPad or Mac on the same
+    /// Apple Account finds your Keel account in iCloud Keychain (or your synced settings) and turns iCloud sync
+    /// on straight away, so everything loads on the first open: no sign-in, no setup, no restart.
+    /// A device that already decided (signed in, signed out, or turned sync off) is left alone.
+    static func adoptExistingAccount() {
+        let d = UserDefaults.standard
+        guard d.object(forKey: KeelStore.syncKey) == nil,
+              FileManager.default.ubiquityIdentityToken != nil else { return }       // signed in to iCloud here
+        let kvs = NSUbiquitousKeyValueStore.default
+        kvs.synchronize()
+        let remote = { (key: String) in kvs.object(forKey: SettingsSync.prefix + key) }
+        let found = KeychainStore.read(userKey) != nil || remote(KeelStore.syncKey) as? Bool == true
+        guard found else { return }
+        d.set(true, forKey: KeelStore.syncKey)
+        d.set(true, forKey: adoptedKey)
+        // You've set Keel up before: skip setup, and bring your name and server access along.
+        for key in ["onboarding.done", "keel.account.name", "keel.account.email", KeelServer.memberKey, KeelServer.memberAIKey]
+        where d.object(forKey: key) == nil {
+            if let v = remote(key) { d.set(v, forKey: key) }
+        }
+        if d.bool(forKey: "onboarding.done") { d.set(true, forKey: welcomeKey) }
+    }
+
+    /// Your account was found in iCloud on this device: Keel already has setup done somewhere else.
+    var hasExistingSetup: Bool {
+        NSUbiquitousKeyValueStore.default.object(forKey: SettingsSync.prefix + "onboarding.done") as? Bool == true
+    }
+
     private init() {
         userID = KeychainStore.read(Self.userKey)
         name = UserDefaults.standard.string(forKey: "keel.account.name") ?? ""
@@ -42,6 +75,7 @@ final class KeelAccount {
         let full = [cred.fullName?.givenName, cred.fullName?.familyName].compactMap { $0 }.joined(separator: " ")
         if !full.isEmpty { name = full; UserDefaults.standard.set(full, forKey: "keel.account.name") }
         if let e = cred.email, !e.isEmpty { email = e; UserDefaults.standard.set(e, forKey: "keel.account.email") }
+        if hasExistingSetup { UserDefaults.standard.set(true, forKey: Self.adoptedKey) }     // signing in to an account you already use
         // Turn on iCloud sync; it starts the next time Keel opens.
         UserDefaults.standard.set(true, forKey: KeelStore.syncKey)
         Haptics.success()
@@ -86,6 +120,14 @@ final class KeelAccount {
 
     /// If you stop using Sign in with Apple for Keel (Settings → Apple Account), sign out here too.
     func checkCredential() async {
+        // Signed in on another device since Keel opened: pick it up here too (iCloud Keychain brought it over).
+        if userID == nil, let id = KeychainStore.read(Self.userKey) {
+            userID = id
+            if UserDefaults.standard.object(forKey: KeelStore.syncKey) == nil {
+                UserDefaults.standard.set(true, forKey: KeelStore.syncKey)
+                UserDefaults.standard.set(true, forKey: Self.adoptedKey)
+            }
+        }
         guard let id = userID else { return }
         let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: id)
         if state == .revoked || state == .notFound { signOut() }
@@ -108,6 +150,7 @@ final class KeelAccount {
         userID = nil
         KeychainStore.delete(Self.userKey)
         UserDefaults.standard.set(false, forKey: KeelStore.syncKey)
+        UserDefaults.standard.removeObject(forKey: Self.adoptedKey)
     }
 
     /// Deletes your Keel account: removes every device key your Keel server issued to your Apple ID,
@@ -183,14 +226,8 @@ struct AccountView: View {
                             .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft)
                     }
                     .padding(.vertical, 6)
-                    SignInWithAppleButton(.signIn) { req in
-                        req.requestedScopes = [.fullName, .email]
-                    } onCompletion: { result in
-                        Task { await account.handle(result) }
-                    }
-                    .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
-                    .frame(height: 48)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    AccountButtons()
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 }
             } footer: {
                 if let m = account.serverMessage { Text(m) }
@@ -258,5 +295,81 @@ struct AccountView: View {
             await account.checkCredential()
             await KeelServer.refreshAccess(force: true)
         }
+    }
+}
+
+/// "Sign up" for someone new, "Sign in" for an account you already have. Both are Sign in with Apple:
+/// a new Apple Account makes a new Keel account, a known one opens yours (and its data, through iCloud).
+struct AccountButtons: View {
+    var onDone: () -> Void = {}
+    @State private var account = KeelAccount.shared
+    @State private var signingIn = false
+    @Environment(\.colorScheme) private var scheme
+
+    init(onDone: @escaping () -> Void = {}) { self.onDone = onDone }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if signingIn {
+                SignInWithAppleButton(.signIn, onRequest: request, onCompletion: complete)
+                    .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
+                    .frame(height: 48)
+                Button("New to Keel? Sign up") { withAnimation(DS.spring) { signingIn = false } }
+                    .font(DS.Font.caption)
+            } else {
+                SignInWithAppleButton(.signUp, onRequest: request, onCompletion: complete)
+                    .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
+                    .frame(height: 48)
+                Button("Already have a Keel account? Sign in") { withAnimation(DS.spring) { signingIn = true } }
+                    .font(DS.Font.caption)
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func request(_ req: ASAuthorizationAppleIDRequest) { req.requestedScopes = [.fullName, .email] }
+    private func complete(_ result: Result<ASAuthorization, Error>) {
+        Task { await account.handle(result); onDone() }
+    }
+}
+
+/// Over the top of the app: "Welcome back" while a new device fills from iCloud, or (after signing in by hand)
+/// a note to reopen Keel, because iCloud sync starts when Keel opens.
+struct AccountSyncBanner: View {
+    @AppStorage(KeelAccount.welcomeKey) private var welcome = false
+    @AppStorage(KeelStore.syncKey) private var syncOn = false
+    @State private var hidden = false
+
+    private var needsReopen: Bool { syncOn && KeelStore.cloudKitAvailable && KeelStore.syncState == "off" }
+
+    var body: some View {
+        Group {
+            if hidden {
+                EmptyView()
+            } else if needsReopen {
+                banner("arrow.clockwise.icloud", "Signed in. Close and reopen Keel to load everything from iCloud.")
+            } else if welcome {
+                banner("icloud.and.arrow.down", "Welcome back. Your Keel is loading from iCloud.")
+                    .task {
+                        try? await Task.sleep(for: .seconds(10))
+                        withAnimation(DS.spring) { welcome = false }
+                    }
+            }
+        }
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func banner(_ icon: String, _ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.title3).foregroundStyle(DS.Palette.accent)
+            Text(text).font(DS.Font.caption).foregroundStyle(DS.Palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Button { withAnimation(DS.spring) { hidden = true; welcome = false } } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal).padding(.top, 4)
     }
 }

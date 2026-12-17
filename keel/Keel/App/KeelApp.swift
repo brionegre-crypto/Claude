@@ -234,6 +234,7 @@ struct KeelApp: App {
         // A copied store keeps the original's identity; two stores with the same ID get mixed up
         // ("Failed to find entity for this object in the schema"). Give the mail store its own.
         giveOwnIdentity(mailURL, unlike: single.url)
+        KeelAccount.adoptExistingAccount()                       // a new device on your Apple Account signs itself in
         let wantCloud = syncWanted && cloudKitAvailable
         do {
             let content = ModelConfiguration("Content", schema: Schema(syncedTypes), url: single.url,
@@ -399,6 +400,7 @@ struct RootView: View {
                     .background(.red.gradient).textSelection(.enabled)
             }
         }
+        .overlay(alignment: .top) { AccountSyncBanner() }       // "Welcome back" on a new device
         .overlay(alignment: .top) {
             if let p = savePoints.showing {
                 SavePointBanner(point: p, resume: {
@@ -414,6 +416,7 @@ struct RootView: View {
         .onChange(of: phase) { _, p in
             if p == .background { savePoints.showing = nil; SavePoints.didEnterBackground() }
             if p == .active {
+                Task { await KeelAccount.shared.checkCredential() }      // signed in on another device meanwhile
                 ClaudeBridge.openPendingDrafts()
                 Task { try? await Task.sleep(for: .seconds(4)); if Throttle.due("team.news", every: 600) { await TeamAPI.checkForNews() } }
             }   // drafts Claude left; team news for you      // a draft email or text Claude left for you to check and send
