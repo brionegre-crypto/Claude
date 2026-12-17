@@ -2,10 +2,12 @@ import SwiftUI
 import SwiftData
 
 /// List on the left, the open item on the right when there's room (Mac, iPad, a wide window);
-/// a normal push stack on iPhone. Links in the list open in the right-hand column.
+/// a normal push stack on iPhone. Links in the list open in the right-hand column; `opened` is shown there
+/// as a real column beside the list, so it never covers it.
 struct SplitOrStack<Content: View>: View {
     var placeholder: String = "Select an item"
     var icon: String = "sidebar.left"
+    var opened: AnyView? = nil
     @ViewBuilder var content: () -> Content
     @Environment(\.horizontalSizeClass) private var hSize
 
@@ -14,7 +16,7 @@ struct SplitOrStack<Content: View>: View {
             NavigationSplitView {
                 content().navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
             } detail: {
-                ContentUnavailableView(placeholder, systemImage: icon)
+                if let opened { opened } else { ContentUnavailableView(placeholder, systemImage: icon) }
             }
         } else {
             NavigationStack { content() }

@@ -243,7 +243,7 @@ struct InboxView: View {
 
     var body: some View {
         let _ = memo.resetIfChanged(memoKey)
-        SplitOrStack(placeholder: "Select an email", icon: "envelope.open") {
+        SplitOrStack(placeholder: "Select an email", icon: "envelope.open", opened: readingPane) {
             Group {
                 if mailbox == .awaiting {
                     FollowUpsView()
@@ -259,15 +259,6 @@ struct InboxView: View {
             .navigationTitle(mailbox.rawValue)
             .chartInlineTitle()
             .keelSettingsButton(help: .inbox)
-            .inspector(isPresented: Binding(get: { macOpen != nil && TasksView.sideBySide && sizeClass == .regular }, set: { if !$0 { macOpen = nil } })) {
-                if let e = macOpen {
-                    let count = threaded && mailbox != .sent ? threadCount(e) : 1
-                    NavigationStack {
-                        Group { if count > 1 { ThreadView(messages: conversation(e)) } else { EmailDetailView(email: e) } }.id(e.id)
-                    }
-                    .inspectorColumnWidth(min: 420, ideal: 560, max: 900)
-                }
-            }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail, or try from: has:attachment")
             .searchSuggestions {
                 if search.isEmpty {
@@ -417,6 +408,40 @@ struct InboxView: View {
             }
             .onChange(of: tabRaw) { shownLimit = 250 }
         }
+    }
+
+    /// Mac and wide iPad: the open email in its own reading column beside the list (it used to slide in as a panel
+    /// over the list and the mail). Archiving or deleting it closes the column.
+    private var readingPane: AnyView? {
+        guard let e = macOpen, TasksView.sideBySide, sizeClass == .regular else { return nil }
+        let count = threaded && mailbox != .sent ? threadCount(e) : 1
+        return AnyView(
+            NavigationStack {
+                Group { if count > 1 { ThreadView(messages: conversation(e)) } else { EmailDetailView(email: e) } }
+                    .id(e.id)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button { macOpen = nil } label: { Label("Close", systemImage: "xmark") }
+                                .keyboardShortcut(.cancelAction)
+                                .help("Close (Esc)")
+                        }
+                    }
+            }
+            .onChange(of: e.isArchived) { _, gone in if gone, macOpen?.id == e.id { macOpen = nil } }    // archived from the list
+            .environment(\.advanceAfterArchive) { done in
+                // The next email in your list opens in the column; with none left, the column closes.
+                let all = visible
+                if UserDefaults.standard.object(forKey: "mail.autoAdvance") as? Bool ?? true,
+                   let i = all.firstIndex(where: { $0.id == done.id }),
+                   let next = all[(i + 1)...].first(where: { !$0.isArchived && $0.id != done.id })
+                    ?? all[..<i].last(where: { !$0.isArchived }) {
+                    macOpen = next
+                } else {
+                    macOpen = nil
+                }
+                return true
+            }
+        )
     }
 
     private var list: some View {
@@ -1507,16 +1532,18 @@ struct EmailDetailView: View {
         Haptics.success()
         Task { try? await provider?.archive(email.providerMessageId) }
         // Superhuman-style: the next email opens in its place, so you keep going without bouncing to the list.
-        if UserDefaults.standard.object(forKey: "mail.autoAdvance") as? Bool ?? true, advanceAfterArchive?(email) == true { return }
+        if advanceAfterArchive?(email) == true { return }
         dismiss()
     }
 
     private func trash() {
         let id = email.providerMessageId
         let p = provider
+        // Like archiving: the next email opens in its place (or the reading column closes).
+        let moved = advanceAfterArchive?(email) == true
         ctx.delete(email)
         Task { try? await p?.trash(id) }
-        dismiss()
+        if !moved { dismiss() }
     }
 
     private func makeTask() {
@@ -1529,7 +1556,8 @@ struct EmailDetailView: View {
 }
 
 
-/// "After archiving, open the next email": the detail screen swaps to the next email in your list.
+/// "After archiving, open the next email": the detail screen swaps to the next email in your list (when that
+/// setting is on). Archive and delete ask it first; true means it took care of what's shown next.
 private struct AdvanceAfterArchiveKey: EnvironmentKey { static let defaultValue: ((EmailMessage) -> Bool)? = nil }
 extension EnvironmentValues {
     var advanceAfterArchive: ((EmailMessage) -> Bool)? {
@@ -1550,6 +1578,7 @@ struct EmailPager: View {
             .id(e.id)
             .transition(.push(from: .trailing))
             .environment(\.advanceAfterArchive) { archived in
+                guard UserDefaults.standard.object(forKey: "mail.autoAdvance") as? Bool ?? true else { return false }
                 let all = list()
                 guard let i = all.firstIndex(where: { $0.id == archived.id }) else { return false }
                 guard let next = all[(i + 1)...].first(where: { !$0.isArchived }) ?? all[..<i].last(where: { !$0.isArchived }) else { return false }
