@@ -1350,9 +1350,11 @@ enum MeetingRecovery {
             if lines.count > 1 { title = lines[1] }
             if lines.count > 2 { text = lines[2] }
         }
-        // The audio holds the whole meeting; use it when it gives more than the saved transcript.
+        // The audio holds the whole meeting. Its re-read wins when it gives more words, or (like a normal stop)
+        // when it knows who said what and isn't much shorter: the live copy has no labels, or only rough ones.
+        let saved = text.split(separator: " ").count
         if !audio.isEmpty, let full = await MeetingTranscribe.fullPass(parts: audio, vocabulary: [], topic: title.isEmpty ? nil : title),
-           full.split(separator: " ").count > text.split(separator: " ").count {
+           Self.better(full, than: text, savedWords: saved) {
             text = full
         } else if let recognizer = SFSpeechRecognizer(locale: Locale.current), !audio.isEmpty {
             var pieces: [String] = []
@@ -1370,7 +1372,11 @@ enum MeetingRecovery {
             return
         }
         let name = (title.isEmpty ? "Recovered meeting" : title) + " · " + started.formatted(date: .abbreviated, time: .shortened)
-        var blocks = [NoteBlock(kind: .callout, text: "Keel recovered this meeting: it was still recording, or wasn't saved, when Keel closed.")]
+        var intro = "Keel recovered this meeting: it was still recording, or wasn't saved, when Keel closed."
+        if !MeetingTranscribe.speakerLabels(in: body).isEmpty {
+            intro += " Who spoke is labelled Speaker 1, Speaker 2…; edit a line to put a name in."
+        }
+        var blocks = [NoteBlock(kind: .callout, text: intro)]
         blocks += body.split(separator: "\n").map { NoteBlock(kind: .text, text: String($0)) }
         let note = Note(title: name, blocks: blocks)
         note.folder = "Meetings"
@@ -1379,5 +1385,13 @@ enum MeetingRecovery {
         for u in audio { try? fm.removeItem(at: u) }
         try? fm.removeItem(at: live)
         UndoCenter.shared.notify("Recovered an unsaved meeting: “\(name)” in Notes › Meetings")
+    }
+
+    /// The re-read beats the saved live transcript: more words, or labelled speakers at 70% of the words or more.
+    static func better(_ full: String, than saved: String, savedWords: Int) -> Bool {
+        let words = full.split(separator: " ").count
+        if words > savedWords { return true }
+        let labelled = !MeetingTranscribe.speakerLabels(in: full).isEmpty
+        return labelled && Double(words) >= Double(savedWords) * 0.7
     }
 }
