@@ -97,7 +97,7 @@ final class LiveSpeakers: @unchecked Sendable {
         guard let kit else { return nil }
         let (audio, start, end) = recent()
         guard audio.count >= Int(8 * Self.rate),
-              let result = try? await kit.diarize(audioArray: audio, options: PyannoteDiarizationOptions()) else { return nil }
+              let result = try? await kit.diarize(audioArray: audio, options: SpeakerSplit.current.options) else { return nil }
         return (label(result, windowStart: start), start...end)
     }
 
@@ -106,6 +106,7 @@ final class LiveSpeakers: @unchecked Sendable {
         let local = result.segments.compactMap { seg in
             seg.speaker.speakerId.map { Turn(start: windowStart + Double(seg.startTime), end: windowStart + Double(seg.endTime), speaker: $0) }
         }
+        let split = SpeakerSplit.current
         var map: [Int: Int] = [:]
         let ids = Set(local.map(\.speaker)).sorted { a, b in talk(a, local) > talk(b, local) }     // the main voices first
         for id in ids {
@@ -119,10 +120,10 @@ final class LiveSpeakers: @unchecked Sendable {
             }
             if let best = votes.filter({ !map.values.contains($0.key) }).max(by: { $0.value < $1.value }), best.value >= 1 {
                 map[id] = best.key
-            } else if let e = result.speakerCentroidEmbeddings[id], let near = nearest(e, excluding: Set(map.values)), near.distance < 0.55 {
+            } else if let e = result.speakerCentroidEmbeddings[id], let near = nearest(e, excluding: Set(map.values)), near.distance < split.liveMatch {
                 // 2. The voice sounds like someone already heard (after a pause, or between windows).
                 map[id] = near.id
-            } else if talk(id, local) >= 1.5 {
+            } else if talk(id, local) >= split.newSpeakerSeconds {
                 // 3. Someone new (a cough or a chair scrape isn't).
                 map[id] = next
                 next += 1

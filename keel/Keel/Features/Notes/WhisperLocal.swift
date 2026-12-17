@@ -202,7 +202,7 @@ final class WhisperLocal {
         }
         guard audio.count > Int(rate * 5) else { return [] }
         let kit = try await SpeakerKit(speakerConfig(load: true))
-        let result = try await kit.diarize(audioArray: audio, options: PyannoteDiarizationOptions())
+        let result = try await kit.diarize(audioArray: audio, options: SpeakerSplit.current.options)
         await kit.unloadModels()
         return result.segments.compactMap { seg in
             seg.speaker.speakerId.map { Turn(start: Double(seg.startTime), end: Double(seg.endTime), speaker: $0) }
@@ -329,14 +329,61 @@ struct WhisperLocalRows: View {
     }
 }
 
+/// How readily Who's Speaking tells voices apart. "Fewer" merges voices that sound alike (one person isn't split
+/// when they move or change tone); "More" separates similar voices (two people who sound alike aren't merged).
+enum SpeakerSplit: String, CaseIterable, Identifiable {
+    case fewer, balanced, more
+    static let key = "whisperkit.speakers.split"
+    var id: String { rawValue }
+
+    static var current: SpeakerSplit { SpeakerSplit(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .balanced }
+
+    var title: String {
+        switch self {
+        case .fewer: "Fewer speakers"
+        case .balanced: "Balanced"
+        case .more: "More speakers"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .fewer: "Voices that sound alike count as one person. Pick this if one person keeps getting split in two."
+        case .balanced: "Keel's best guess for most rooms."
+        case .more: "Similar voices are kept apart. Pick this if two people keep getting merged into one."
+        }
+    }
+
+    /// Whole-meeting grouping: voices closer than this are one person (SpeakerKit's own default is 0.6).
+    var clusterThreshold: Float {
+        switch self { case .fewer: 0.72; case .balanced: 0.6; case .more: 0.5 }
+    }
+    /// Live: how close a new window's voice must be to someone already heard to be them.
+    var liveMatch: Float {
+        switch self { case .fewer: 0.65; case .balanced: 0.55; case .more: 0.45 }
+    }
+    /// Live: how long someone new must talk before they get their own label.
+    var newSpeakerSeconds: Double {
+        switch self { case .fewer: 2.5; case .balanced: 1.5; case .more: 1.0 }
+    }
+
+    var options: PyannoteDiarizationOptions { PyannoteDiarizationOptions(clusterDistanceThreshold: clusterThreshold) }
+}
+
 /// Settings rows for "Who's Speaking": on-device speaker labels for Whisper on this iPhone and Apple's engine.
 struct SpeakerRows: View {
     @State private var whisper = WhisperLocal.shared
     @AppStorage(WhisperLocal.speakersKey) private var speakers = true
+    @AppStorage(SpeakerSplit.key) private var splitRaw = SpeakerSplit.balanced.rawValue
 
     var body: some View {
         Toggle("Who's Speaking", isOn: $speakers)
         if speakers {
+            Picker("Split speakers", selection: $splitRaw) {
+                ForEach(SpeakerSplit.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            Text((SpeakerSplit(rawValue: splitRaw) ?? .balanced).help)
+                .font(.caption).foregroundStyle(.secondary)
             if whisper.speakerDownloading {
                 HStack {
                     Label("Downloading speaker models…", systemImage: "arrow.down.circle")

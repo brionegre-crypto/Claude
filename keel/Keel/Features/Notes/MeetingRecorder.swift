@@ -871,6 +871,7 @@ struct MeetingRecorderView: View {
     @State private var openNote: Note?
     @AppStorage(MeetingTemplate.key) private var templateRaw = MeetingTemplate.general.rawValue
     @AppStorage(MeetingEngine.key) private var engineRaw = MeetingEngine.auto.rawValue
+    @AppStorage(SpeakerSplit.key) private var splitRaw = SpeakerSplit.balanced.rawValue
     @AppStorage(RoomMic.boostKey) private var roomBoost = true
     @State private var question = ""
     @State private var answers: [(q: String, a: String)] = []
@@ -926,6 +927,12 @@ struct MeetingRecorderView: View {
                         }
                         .pickerStyle(.menu)
                         Toggle("Room Mic Boost", systemImage: "mic.badge.plus", isOn: $roomBoost)
+                        if WhisperLocal.shared.speakersOn {
+                            Picker("Split speakers", systemImage: "person.2", selection: $splitRaw) {
+                                ForEach(SpeakerSplit.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            .pickerStyle(.menu)
+                        }
                     } label: {
                         Label(template.title, systemImage: template.icon).font(DS.Font.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 5)
