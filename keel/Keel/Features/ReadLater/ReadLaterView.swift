@@ -42,6 +42,11 @@ enum LinkSaver {
               let items = try? JSONDecoder().decode([SharedNote].self, from: data), !items.isEmpty else { return }
         try? FileManager.default.removeItem(at: file)
         for item in items {
+            // A transcript (Otter, Teams, Zoom chat…) shared as text becomes meeting notes with its speakers.
+            if item.images.isEmpty, TranscriptParser.parse(item.text) != nil {
+                SharedRecordings.addText(item.text, name: "Transcript", date: item.date)
+                continue
+            }
             let firstLine = item.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let title = firstLine.isEmpty ? "Shared \(item.date.formatted(date: .abbreviated, time: .shortened))" : String(firstLine.prefix(60))
             let note = Note(title: title, blocks: item.text.isEmpty ? [] : [NoteBlock(kind: .text, text: item.text)])

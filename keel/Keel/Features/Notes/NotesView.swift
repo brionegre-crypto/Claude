@@ -280,7 +280,7 @@ struct NotesView: View {
                             Button("Meeting notes for next event", systemImage: "person.2") { createMeetingNote() }
                             Button("Daily journal", systemImage: "book") { createJournalPage() }
                             Button("Voice note", systemImage: "waveform") { AppRouter.shared.showVoice = true }
-                            Button("Import a recording, transcript, PDF or Word doc…", systemImage: "waveform.badge.plus") { importingRecording = true }
+                            Button("Import a recording, transcript or document…", systemImage: "waveform.badge.plus") { importingRecording = true }
                             NoteTemplateMenu(mine: templates, useMine: { create(fromTemplate: $0) }, useBuiltIn: { t in
                                 let n = t.create(ctx: ctx); Haptics.tap(); AppRouter.shared.openNoteId = n.id
                             })

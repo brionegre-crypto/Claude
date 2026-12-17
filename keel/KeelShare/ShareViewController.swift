@@ -8,7 +8,11 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     private struct Shared: Codable { var url: String; var title: String?; var date: Date }
     private struct SharedRecording: Codable { var file: String; var name: String; var date: Date }
-    private static let documents: [UTType] = [UTType.pdf, UTType("org.openxmlformats.wordprocessingml.document")].compactMap { $0 }
+    private static let documents: [UTType] = [UTType.pdf, .rtf]
+        + ["org.openxmlformats.wordprocessingml.document", "net.daringfireball.markdown"].compactMap { UTType($0) }
+        + ["md", "vtt", "srt"].compactMap { UTType(filenameExtension: $0) }
+    /// Files Keel reads as documents (transcripts become meeting notes), whatever type the sending app declared.
+    private static let documentExtensions: Set<String> = ["pdf", "docx", "txt", "text", "md", "markdown", "rtf", "vtt", "srt"]
     private static let queued: [UTType] = documents + [.audio, .movie, .audiovisualContent]
 
     override func viewDidLoad() {
@@ -38,6 +42,9 @@ final class ShareViewController: UIViewController {
             for provider in item.attachments ?? [] {
                 if let type = Self.queued.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
                     if await saveRecording(provider, type: type, in: dir) { recordings += 1 }
+                } else if let ext = provider.suggestedName.map({ ($0 as NSString).pathExtension.lowercased() }),
+                          Self.documentExtensions.contains(ext), provider.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+                    if await saveRecording(provider, type: .data, in: dir) { recordings += 1 }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                    let u = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !u.isFileURL {
                     url = u.absoluteString
@@ -46,9 +53,16 @@ final class ShareViewController: UIViewController {
                     if let img = loaded as? UIImage { images.append(img) }
                     else if let u = loaded as? URL, let d = try? Data(contentsOf: u), let img = UIImage(data: d) { images.append(img) }
                     else if let d = loaded as? Data, let img = UIImage(data: d) { images.append(img) }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                          let t = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
-                    if t.lowercased().hasPrefix("http"), !t.contains(" ") { url = t } else { texts.append(t) }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                    let loaded = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier)
+                    if let t = loaded as? String {
+                        if t.lowercased().hasPrefix("http"), !t.contains(" ") { url = t } else { texts.append(t) }
+                    } else if let u = loaded as? URL, u.isFileURL {
+                        // A text file (Files, Otter, Zoom): Keel reads it; a transcript becomes meeting notes.
+                        if await saveRecording(provider, type: .plainText, in: dir) { recordings += 1 }
+                    } else if let d = loaded as? Data, let t = String(data: d, encoding: .utf8) {
+                        texts.append(t)
+                    }
                 }
             }
         }
@@ -91,11 +105,11 @@ final class ShareViewController: UIViewController {
     private func saveRecording(_ provider: NSItemProvider, type: UTType, in dir: URL) async -> Bool {
         let folder = dir.appendingPathComponent("shared-recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = provider.suggestedName ?? (Self.documents.contains(type) ? "Document" : "Recording")
+        let name = provider.suggestedName ?? (type.conforms(to: .audiovisualContent) ? "Recording" : "Document")
         let saved: URL? = await withCheckedContinuation { c in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                 guard let url else { c.resume(returning: nil); return }
-                let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? "m4a") : url.pathExtension
+                let ext = url.pathExtension.isEmpty ? (type.preferredFilenameExtension ?? (type == .data ? "txt" : "m4a")) : url.pathExtension
                 let dest = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
                 c.resume(returning: (try? FileManager.default.copyItem(at: url, to: dest)) != nil ? dest : nil)
             }

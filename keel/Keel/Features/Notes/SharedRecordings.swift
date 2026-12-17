@@ -11,8 +11,9 @@ import PDFKit
 /// Notes becomes a meeting note: transcript with who said what (worked out on this iPhone with Who's Speaking),
 /// summary, action items, decisions and questions, in Notes › Meetings. The file waits in the App Group until
 /// its note is saved, so a recording that couldn't be finished (Keel closed) is picked up again next time.
-/// PDFs and Word documents come the same way: a transcript (Zoom, Teams, Otter, Meet) becomes a meeting note with
-/// its speakers; any other document becomes a page with its text and the original attached.
+/// Documents come the same way (PDF, Word, plain text, Markdown, RTF, and Zoom / Teams caption files): a transcript
+/// becomes a meeting note with its speakers; any other document a page with its text and the original attached.
+/// Transcript text shared from another app (Otter, Teams chat, Messages) becomes a meeting note too.
 @MainActor
 enum SharedRecordings {
     struct Item: Codable { var file: String; var name: String; var date: Date }
@@ -33,7 +34,7 @@ enum SharedRecordings {
         if items.isEmpty { try? FileManager.default.removeItem(at: f) } else { try? JSONEncoder().encode(items).write(to: f, options: .atomic) }
     }
 
-    /// A file picked in Notes → Import a recording, transcript, PDF or Word doc: copied in and queued like a shared one.
+    /// A file picked in Notes → Import a recording, transcript or document: copied in and queued like a shared one.
     static func add(_ url: URL, ctx: ModelContext) {
         guard let folder else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -48,6 +49,15 @@ enum SharedRecordings {
         Task { await importPending(ctx: ctx) }
     }
 
+    /// Transcript text shared from another app: queued as a text file, so it becomes a meeting note like any other.
+    static func addText(_ text: String, name: String, date: Date) {
+        guard let folder else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let dest = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("txt")
+        guard (try? text.write(to: dest, atomically: true, encoding: .utf8)) != nil else { return }
+        save(pending + [Item(file: dest.lastPathComponent, name: name, date: date)])
+    }
+
     /// Turns every waiting recording into a meeting note, one at a time.
     static func importPending(ctx: ModelContext) async {
         guard !running, let folder else { return }
@@ -56,7 +66,7 @@ enum SharedRecordings {
         while let item = pending.first {
             let source = folder.appendingPathComponent(item.file)
             if FileManager.default.fileExists(atPath: source.path) {
-                let isDoc = Self.documentTypes.contains(source.pathExtension.lowercased())
+                let isDoc = documentKind(source) != nil
                 UndoCenter.shared.notify(isDoc ? "Reading “\(item.name)”…" : "Reading “\(item.name)”: who said what, summary and action items…")
                 let made: (Note, Bool)?
                 if isDoc {
@@ -154,13 +164,22 @@ enum SharedRecordings {
             || n.hasPrefix("new recording") || n.hasPrefix("gmt") || n.allSatisfy { $0.isNumber || "-_ .".contains($0) }
     }
 
-    // MARK: Documents (PDF, Word)
+    // MARK: Documents (PDF, Word, text, Markdown, RTF, captions)
 
-    static let documentTypes: Set<String> = ["pdf", "docx"]
+    static let documentTypes: Set<String> = ["pdf", "docx", "txt", "text", "md", "markdown", "rtf", "vtt", "srt"]
 
-    /// What Notes → Import offers: recordings, PDFs and Word documents.
-    static let importTypes: [UTType] = [UTType.audio, .movie, .audiovisualContent, .pdf]
-        + [UTType("org.openxmlformats.wordprocessingml.document")].compactMap { $0 }
+    /// How Keel reads a file as a document: by its extension, and any other plain text (.log, …) as text.
+    static func documentKind(_ url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        if documentTypes.contains(ext) { return ext }
+        if let t = UTType(filenameExtension: ext), t.conforms(to: .plainText) { return "txt" }
+        return nil
+    }
+
+    /// What Notes → Import offers: recordings, PDFs, Word documents, text, Markdown, RTF and caption files.
+    static let importTypes: [UTType] = [UTType.audio, .movie, .audiovisualContent, .pdf, .plainText, .rtf]
+        + ["org.openxmlformats.wordprocessingml.document", "net.daringfireball.markdown"].compactMap { UTType($0) }
+        + ["md", "vtt", "srt"].compactMap { UTType(filenameExtension: $0) }
 
     /// What a document holds: its words (for the transcript reader), a title if it names one, its blocks for a
     /// page, and how to attach the original.
@@ -174,7 +193,7 @@ enum SharedRecordings {
 
     private static func readDocument(_ source: URL, ctx: ModelContext) -> Document? {
         guard let data = try? Data(contentsOf: source) else { return nil }
-        switch source.pathExtension.lowercased() {
+        switch documentKind(source) ?? "" {
         case "pdf":
             guard let doc = PDFDocument(data: data) else { return nil }
             let text = doc.string ?? ""
@@ -199,18 +218,76 @@ enum SharedRecordings {
             let text = WordDoc.text(word.paragraphs)
             return Document(text: text, title: word.title, body: body,
                             emptyHint: "This document has no words to copy. Open it above to see it.",
-                            attach: { note, name in
-                                let a = NoteAttachment(noteId: note.id, data: data, kind: "file")
-                                a.recognizedText = name + ".docx\n" + String(text.prefix(50_000))    // searchable
-                                ctx.insert(a)
-                                var b = NoteBlock(kind: .code, text: name + ".docx")
-                                b.lang = SpecialBlock.file
-                                b.refId = a.id.uuidString
-                                note.blocks.append(b)
-                            })
+                            attach: { note, name in attachFile(data, as: name + ".docx", text: text, to: note, ctx: ctx) })
+        case "txt", "text", "md", "markdown":
+            guard let raw = decodeText(data) else { return nil }
+            let md = MarkdownImport.parse(raw, dir: "")
+            let ext = source.pathExtension.isEmpty ? "txt" : source.pathExtension.lowercased()
+            return Document(text: raw, title: ext.hasPrefix("m") ? md.title : nil, body: md.blocks,
+                            emptyHint: "This file is empty.",
+                            attach: { note, name in attachFile(data, as: name + "." + ext, text: raw, to: note, ctx: ctx) })
+        case "rtf":
+            guard let a = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                                  documentAttributes: nil) else { return nil }
+            let text = a.string
+            let body = text.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                .map { NoteBlock(kind: .text, text: $0) }
+            return Document(text: text, title: nil, body: body, emptyHint: "This document has no words to copy.",
+                            attach: { note, name in attachFile(data, as: name + ".rtf", text: text, to: note, ctx: ctx) })
+        case "vtt", "srt":
+            guard let raw = decodeText(data) else { return nil }
+            let ext = source.pathExtension.isEmpty ? "txt" : source.pathExtension.lowercased()
+            let cues = captions(raw)
+            // Captions without names: the words as paragraphs, without the timings.
+            let words = cues.components(separatedBy: "\n").filter { !$0.contains("-->") && !$0.isEmpty }.joined(separator: "\n")
+            let plain = paragraphs(words.replacingOccurrences(of: #"</?v[^>]*>"#, with: "", options: .regularExpression))
+            return Document(text: cues, title: nil, body: plain.map { NoteBlock(kind: .text, text: $0) },
+                            emptyHint: "These captions have no words.",
+                            attach: { note, name in attachFile(data, as: name + "." + ext, text: words, to: note, ctx: ctx) })
         default:
             return nil
         }
+    }
+
+    /// The original file on the page, opened with Quick Look; its words make it searchable.
+    private static func attachFile(_ data: Data, as fileName: String, text: String, to note: Note, ctx: ModelContext) {
+        let a = NoteAttachment(noteId: note.id, data: data, kind: "file")
+        a.recognizedText = fileName + "\n" + String(text.prefix(50_000))
+        ctx.insert(a)
+        var b = NoteBlock(kind: .code, text: fileName)
+        b.lang = SpecialBlock.file
+        b.refId = a.id.uuidString
+        note.blocks.append(b)
+    }
+
+    private static func decodeText(_ data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16) }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1)
+    }
+
+    /// A WebVTT or SRT caption file as transcript lines: without the header, notes, styles and cue numbers, with
+    /// "00:00:01,000" written "00:00:01.000", and without inline styling ("<c>", "<00:00:01.000>").
+    static func captions(_ raw: String) -> String {
+        let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{FEFF}", with: "").components(separatedBy: "\n")
+        var out: [String] = []
+        var skipping = false
+        for (i, line) in lines.enumerated() {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { skipping = false; out.append(""); continue }
+            if skipping { continue }
+            if t.hasPrefix("WEBVTT") || t.hasPrefix("NOTE") || t.hasPrefix("STYLE") || t.hasPrefix("REGION") { skipping = true; continue }
+            if t.contains("-->") {
+                // Keep the start and end only: "00:00:01,000 --> 00:00:04,000 align:start" → "00:00:01.000 --> 00:00:04.000".
+                let times = t.replacingOccurrences(of: ",", with: ".").split(separator: " ").filter { $0 == "-->" || $0.first?.isNumber == true }
+                out.append(times.joined(separator: " "))
+                continue
+            }
+            if i + 1 < lines.count, lines[i + 1].contains("-->") { continue }    // a cue number or id
+            out.append(t.replacingOccurrences(of: #"</?c[^>]*>|<\d[^>]*>|</?[biu]>"#, with: "", options: .regularExpression))
+        }
+        return out.joined(separator: "\n")
     }
 
     /// A transcript becomes meeting notes (true); any other document a page with its text and the original (false).
@@ -218,7 +295,13 @@ enum SharedRecordings {
         guard let doc = readDocument(source, ctx: ctx) else { return nil }
         let name = (doc.title?.isEmpty == false && isGeneric(item.name)) ? doc.title! : item.name
         let named = Item(file: item.file, name: name, date: item.date)
-        let kind = source.pathExtension.lowercased() == "pdf" ? "PDF" : "Word document"
+        let kind: String
+        switch documentKind(source) ?? "" {
+        case "pdf": kind = "PDF"
+        case "docx": kind = "Word document"
+        case "vtt", "srt": kind = "caption file"
+        default: kind = "text file"
+        }
 
         if let pieces = TranscriptParser.parse(doc.text) {
             let transcript = MeetingTranscribe.layout(pieces)
