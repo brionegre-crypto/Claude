@@ -115,8 +115,7 @@ final class WhisperLocal {
     }
 
     func remove() {
-        if let f = installedFolder { try? FileManager.default.removeItem(atPath: f) }
-        removeSpeakers()
+        if let f = installedFolder { try? FileManager.default.removeItem(atPath: f) }      // speaker models stay: Apple's engine uses them too
         UserDefaults.standard.removeObject(forKey: Self.folderKey)
         UserDefaults.standard.removeObject(forKey: Self.variantKey)
         kit = nil
@@ -170,11 +169,20 @@ final class WhisperLocal {
         spans.sort { $0.start < $1.start }
         if labelSpeakers {
             self.kit = nil; kitFolder = nil      // free Whisper before the speaker models load
-            if let turns = try? await Self.speakerTurns(parts: parts, durations: durations), Set(turns.map(\.speaker)).count > 1 {
-                return Self.label(spans, turns: turns)
-            }
+            if let labelled = await speakerPieces(spans, parts: parts) { return labelled }
         }
         return Self.plain(spans)
+    }
+
+    /// Who said what, on device, for any engine that knows when each word was said (Whisper, Apple's).
+    /// Nil when it's off, the models aren't here, the meeting is very long, or only one voice was heard.
+    func speakerPieces(_ spans: [Span], parts: [URL]) async -> [MeetingTranscribe.Piece]? {
+        guard speakersOn, speakersReady, !spans.isEmpty else { return nil }
+        let durations = parts.map { MeetingTranscribe.duration(of: $0) }
+        guard durations.reduce(0, +) < 3 * 3600 else { return nil }
+        guard let turns = try? await Self.speakerTurns(parts: parts, durations: durations),
+              Set(turns.map(\.speaker)).count > 1 else { return nil }
+        return Self.label(spans, turns: turns)
     }
 
     /// A word (or, without word times, a whole Whisper segment) with its time in the meeting.
@@ -286,7 +294,6 @@ final class WhisperLocal {
 struct WhisperLocalRows: View {
     @State private var whisper = WhisperLocal.shared
     @AppStorage(WhisperLocal.sizeKey) private var sizeRaw = WhisperLocal.Size.recommended.rawValue
-    @AppStorage(WhisperLocal.speakersKey) private var speakers = true
 
     var body: some View {
         if let p = whisper.progress {
@@ -298,19 +305,6 @@ struct WhisperLocalRows: View {
             ProgressView(value: p)
         } else if let v = whisper.installedVariant {
             LabeledContent("Whisper on this iPhone", value: Self.pretty(v))
-            Toggle("Who's Speaking", isOn: $speakers)
-            if speakers {
-                if whisper.speakerDownloading {
-                    HStack {
-                        Label("Downloading speaker models…", systemImage: "arrow.down.circle")
-                        Spacer()
-                        ProgressView()
-                    }
-                } else if !whisper.speakersReady {
-                    Button("Download speaker models", systemImage: "person.2.wave.2") { Task { await whisper.downloadSpeakers() } }
-                }
-                if let e = whisper.speakerError { Text(e).font(.caption).foregroundStyle(.red) }
-            }
             Button("Remove Whisper model", systemImage: "trash", role: .destructive) { whisper.remove() }
         } else {
             Picker("Whisper model", selection: $sizeRaw) {
@@ -332,5 +326,29 @@ struct WhisperLocalRows: View {
         }
         s = s.replacingOccurrences(of: #"-v\d{8}"#, with: "", options: .regularExpression)
         return s + size
+    }
+}
+
+/// Settings rows for "Who's Speaking": on-device speaker labels for Whisper on this iPhone and Apple's engine.
+struct SpeakerRows: View {
+    @State private var whisper = WhisperLocal.shared
+    @AppStorage(WhisperLocal.speakersKey) private var speakers = true
+
+    var body: some View {
+        Toggle("Who's Speaking", isOn: $speakers)
+        if speakers {
+            if whisper.speakerDownloading {
+                HStack {
+                    Label("Downloading speaker models…", systemImage: "arrow.down.circle")
+                    Spacer()
+                    ProgressView()
+                }
+            } else if whisper.speakersReady {
+                Button("Remove speaker models", systemImage: "trash", role: .destructive) { whisper.removeSpeakers() }
+            } else {
+                Button("Download speaker models", systemImage: "person.2.wave.2") { Task { await whisper.downloadSpeakers() } }
+            }
+            if let e = whisper.speakerError { Text(e).font(.caption).foregroundStyle(.red) }
+        }
     }
 }

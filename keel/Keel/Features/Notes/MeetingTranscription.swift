@@ -162,9 +162,13 @@ enum MeetingTranscribe {
     @MainActor
     static func fullPass(parts: [URL], vocabulary: [String], topic: String?) async -> String? {
         let engine = MeetingEngine.effective
+        let local = WhisperLocal.shared
+        // Who's Speaking on but its models aren't here yet: fetch them now for next time.
+        if [.apple, .whisperLocal].contains(engine), local.speakersOn, !local.speakersReady, local.isReady || engine == .apple {
+            Task { await local.downloadSpeakers() }
+        }
         if engine == .whisperLocal {
             // Whisper on this iPhone. Not downloaded yet: fetch it now for next time, and use Apple's engine today.
-            let local = WhisperLocal.shared
             if local.isReady {
                 let pieces = try? await local.transcribe(parts: parts)
                 local.unload()
@@ -256,10 +260,15 @@ enum MeetingTranscribe {
     @MainActor
     static func apple(parts: [URL], vocabulary: [String]) async throws -> [Piece] {
         guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) else { return [] }
+        let speakersOn = await WhisperLocal.shared.speakersOn
+        let speakersReady = await WhisperLocal.shared.speakersReady
+        let wantSpeakers = speakersOn && speakersReady
+        var spans: [WhisperLocal.Span] = []
         var pieces: [Piece] = []
         var offset = 0.0
         for url in parts {
-            let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+            let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
+                                                attributeOptions: wantSpeakers ? [.audioTimeRange] : [])
             if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await install.downloadAndInstall() }
             let analyzer = SpeechAnalyzer(modules: [transcriber])
             if !vocabulary.isEmpty {
@@ -268,20 +277,51 @@ enum MeetingTranscribe {
                 try? await analyzer.setContext(context)
             }
             let base = offset
-            async let collected: [Piece] = {
+            async let collected: ([Piece], [WhisperLocal.Span]) = {
                 var out: [Piece] = []
+                var words: [WhisperLocal.Span] = []
                 for try await r in transcriber.results where r.isFinal {
                     let start = r.range.start.seconds
                     out.append(Piece(start: base + (start.isFinite ? start : 0), text: String(r.text.characters)))
+                    if wantSpeakers { words += wordSpans(r.text, base: base, fallback: r.range) }
                 }
-                return out
+                return (out, words)
             }()
             let file = try AVAudioFile(forReading: url)
             try await analyzer.start(inputAudioFile: file, finishAfterFile: true)
-            pieces += try await collected
+            let (got, words) = try await collected
+            pieces += got
+            spans += words
             offset += duration(of: url)
         }
+        // Who said what, on this iPhone (the same speaker models as Whisper on this iPhone).
+        if wantSpeakers, let labelled = await WhisperLocal.shared.speakerPieces(spans, parts: parts) { return labelled }
         return pieces
+    }
+
+    /// Apple's words with their times: each timed run is a word; spaces and punctuation ride along with the word before.
+    /// If no run carries a time, the whole phrase is one span.
+    private static func wordSpans(_ text: AttributedString, base: Double, fallback: CMTimeRange) -> [WhisperLocal.Span] {
+        var spans: [WhisperLocal.Span] = []
+        var leading = ""                                   // untimed text before the first word
+        for run in text.runs {
+            let piece = String(text[run.range].characters)
+            if let r = run.audioTimeRange, r.start.seconds.isFinite, r.end.seconds.isFinite {
+                spans.append(.init(start: base + r.start.seconds, end: base + r.end.seconds, text: leading + piece))
+                leading = ""
+            } else if !spans.isEmpty {
+                spans[spans.count - 1].text += piece
+            } else {
+                leading += piece
+            }
+        }
+        // Phrases follow each other without a space between them; give each phrase's first word one.
+        if !spans.isEmpty, !(spans[0].text.first?.isWhitespace ?? true) { spans[0].text = " " + spans[0].text }
+        if spans.isEmpty, fallback.start.seconds.isFinite, fallback.end.seconds.isFinite {
+            spans.append(.init(start: base + fallback.start.seconds, end: base + fallback.end.seconds,
+                               text: String(text.characters), whole: true))
+        }
+        return spans
     }
 
     // MARK: OpenAI Whisper / GPT-4o Transcribe (your own key; audio goes straight from this iPhone to OpenAI)
@@ -457,6 +497,9 @@ struct MeetingTranscriptionSettings: View {
             if engineRaw == MeetingEngine.whisperLocal.rawValue || engineRaw == MeetingEngine.auto.rawValue {
                 WhisperLocalRows()
             }
+            if [MeetingEngine.whisperLocal, .apple, .auto].map(\.rawValue).contains(engineRaw) {
+                SpeakerRows()
+            }
             Toggle("Room Mic Boost", isOn: $boost)
         } header: { Text("Meeting Transcription") } footer: {
             Text(footer)
@@ -471,7 +514,7 @@ struct MeetingTranscriptionSettings: View {
         } else {
             s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper in the cloud; until then Keel uses this iPhone's own engines."
         }
-        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device. With Who's Speaking on, it also labels who said what (Speaker 1, Speaker 2…), on this iPhone too."
+        s += " Whisper on this iPhone is OpenAI's open-source Whisper running on the Neural Engine: download the model once (Wi-Fi recommended), then no network, no key, and the audio never leaves the device. Who's Speaking labels who said what (Speaker 1, Speaker 2…) for Whisper on this iPhone and Apple's engine, on this iPhone too: tap a speaker above the transcript to name them."
         s += " Room Mic Boost points the mic every way and lifts quiet, distant voices so the whole table is heard."
         return s
     }
