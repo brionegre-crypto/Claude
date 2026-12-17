@@ -117,6 +117,7 @@ struct KeelApp: App {
                     LinkSaver.importShared(into: ctx)                   // links saved from Safari's share sheet
                     SafariHighlights.importQueued(ctx: ctx)             // highlights saved with the Safari extension
                     LinkSaver.importSharedNotes(into: ctx)              // text/images shared from Notes, Messages, Photos…
+                    Task { await SharedRecordings.importPending(ctx: ctx) }   // recordings shared in → meeting notes
                     // Changes made in Reminders or on another device while you were away: in now, not 5 seconds later.
                     if Throttle.due("fg.reminders.quick", every: 20) { Task { await SyncEngine.shared.syncRemindersOnly() } }
                     MorningRollover.runIfDue(ctx: ctx)                  // opt-in: yesterday's leftovers move to today

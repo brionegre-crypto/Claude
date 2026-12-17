@@ -246,6 +246,8 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 1      # Zoom / Teams / screen recordings → meeting notes
+              NSExtensionActivationSupportsFileWithMaxCount: 1       # Voice Memos and other audio files → meeting notes
 
   KeelShieldConfig:                 # counts tries to open a blocked app (Keel → Focus → Keel Pause)
     type: app-extension

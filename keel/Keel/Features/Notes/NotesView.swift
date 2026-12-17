@@ -1,6 +1,7 @@
 import SwiftUI
 import TipKit
 import SwiftData
+import UniformTypeIdentifiers
 #if !targetEnvironment(macCatalyst)
 import VisionKit
 #endif
@@ -279,6 +280,7 @@ struct NotesView: View {
                             Button("Meeting notes for next event", systemImage: "person.2") { createMeetingNote() }
                             Button("Daily journal", systemImage: "book") { createJournalPage() }
                             Button("Voice note", systemImage: "waveform") { AppRouter.shared.showVoice = true }
+                            Button("Meeting notes from a recording…", systemImage: "waveform.badge.plus") { importingRecording = true }
                             NoteTemplateMenu(mine: templates, useMine: { create(fromTemplate: $0) }, useBuiltIn: { t in
                                 let n = t.create(ctx: ctx); Haptics.tap(); AppRouter.shared.openNoteId = n.id
                             })
@@ -322,6 +324,9 @@ struct NotesView: View {
             .navigationDestination(isPresented: $showBrain) { BrainHomeView() }      // the brain map, unchanged, on top of your second-brain home
             .navigationDestination(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showOrganize) { OrganizeNotesView() }
+            .fileImporter(isPresented: $importingRecording, allowedContentTypes: [.audio, .movie, .audiovisualContent]) { result in
+                if case .success(let url) = result { SharedRecordings.add(url, ctx: ctx) }
+            }
             .navigationDestination(item: $openFolder) { ref in folderPage(ref).navigationTransition(.zoom(sourceID: "f" + ref.id, in: zoom)) }
             .alert("New folder", isPresented: $creatingFolder) {
                 TextField("Name", text: $newFolderName)
@@ -398,6 +403,7 @@ struct NotesView: View {
     @State private var recording = false
     @State private var showBrain = false
     @State private var showImport = false
+    @State private var importingRecording = false
     @State private var showOrganize = false
     @State private var openFolder: FolderRef?
     @Namespace private var zoom          // folder cards grow into the folder
