@@ -3,7 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Safari (or any app) → Share → Keel. Saves the link into the App Group; Keel imports it next time it opens.
-/// Recordings (Voice Memos, Zoom, Teams, screen recordings) are copied there too and become meeting notes.
+/// Recordings (Voice Memos, Zoom, Teams, screen recordings) and PDFs are copied there too: recordings and transcript
+/// PDFs become meeting notes, other PDFs a page with the PDF attached.
 final class ShareViewController: UIViewController {
     private struct Shared: Codable { var url: String; var title: String?; var date: Date }
     private struct SharedRecording: Codable { var file: String; var name: String; var date: Date }
@@ -33,7 +34,7 @@ final class ShareViewController: UIViewController {
         for item in items {
             if let t = item.attributedContentText?.string, !t.isEmpty { texts.append(t) }
             for provider in item.attachments ?? [] {
-                if let type = [UTType.audio, .movie, .audiovisualContent].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                if let type = [UTType.pdf, .audio, .movie, .audiovisualContent].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
                     if await saveRecording(provider, type: type, in: dir) { recordings += 1 }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                    let u = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !u.isFileURL {
@@ -88,7 +89,7 @@ final class ShareViewController: UIViewController {
     private func saveRecording(_ provider: NSItemProvider, type: UTType, in dir: URL) async -> Bool {
         let folder = dir.appendingPathComponent("shared-recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = provider.suggestedName ?? "Recording"
+        let name = provider.suggestedName ?? (type == .pdf ? "Document" : "Recording")
         let saved: URL? = await withCheckedContinuation { c in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                 guard let url else { c.resume(returning: nil); return }
@@ -111,7 +112,7 @@ private struct SavedConfirmation: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(.green)
             Text("Saved to Keel").font(.headline)
-            Text("Links go to Read Later; recordings become meeting notes; everything else goes to Notes.").font(.caption).foregroundStyle(.secondary)
+            Text("Links go to Read Later; recordings and transcripts become meeting notes; everything else goes to Notes.").font(.caption).foregroundStyle(.secondary)
         }
         .padding(28)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))

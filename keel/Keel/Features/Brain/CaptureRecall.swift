@@ -627,7 +627,8 @@ struct PDFBlockView: View {
     var body: some View {
         if let id = attachmentId.flatMap(UUID.init(uuidString:)), let a = attachments.first(where: { $0.id == id }) {
             NavigationLink { LazyView(PDFReaderView(attachment: a, note: note)) } label: {
-                Label("\(a.recognizedText.isEmpty ? "PDF" : a.recognizedText) · open to read and highlight", systemImage: "doc.richtext")
+                Label("\(a.recognizedText.split(separator: "\n").first.map(String.init) ?? "PDF") · open to read and highlight", systemImage: "doc.richtext")
+                    .lineLimit(2)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(DS.Palette.elevated, in: .rect(cornerRadius: 8))
             }
@@ -640,16 +641,16 @@ struct PDFBlockView: View {
 @MainActor
 enum PDFImport {
     /// Adds a PDF to a page (synced with the page through iCloud).
-    static func add(_ url: URL, to note: Note, ctx: ModelContext) {
+    static func add(_ url: URL, to note: Note, ctx: ModelContext, name: String? = nil) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return }
         let a = NoteAttachment(noteId: note.id, data: data, kind: "pdf")
-        a.recognizedText = url.deletingPathExtension().lastPathComponent
+        a.recognizedText = name ?? url.deletingPathExtension().lastPathComponent
         // Searchable: the PDF's own text.
         if let doc = PDFDocument(data: data) { a.recognizedText += "\n" + String((doc.string ?? "").prefix(50_000)) }
         ctx.insert(a)
-        var b = NoteBlock(kind: .code, text: url.lastPathComponent); b.lang = "keel-pdf"; b.refId = a.id.uuidString
+        var b = NoteBlock(kind: .code, text: name.map { $0 + ".pdf" } ?? url.lastPathComponent); b.lang = "keel-pdf"; b.refId = a.id.uuidString
         note.blocks.append(b)
         note.updatedAt = Date()
     }
