@@ -60,6 +60,7 @@ struct InboxView: View {
     @AppStorage(MailSwipe.leadingKey) private var leadingRaw = MailSwipe.defaultLeading
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var macOpen: EmailMessage?               // Mac / wide iPad: the email open beside the list
+    @Environment(\.macOpenTab) private var macOpenTab        // Mac Logbook: emails open in a tab
     @AppStorage(MailSwipe.trailingKey) private var trailingRaw = MailSwipe.defaultTrailing
     @State private var pickSnoozeDate = false
     @State private var confirmReadAll = false
@@ -407,13 +408,17 @@ struct InboxView: View {
                 if mailbox == .inbox, Screener.enabled { newSenderCount = Screener.pending(emails: allEmails, rules: rules).count }
             }
             .onChange(of: tabRaw) { shownLimit = 250 }
+            // Mac Logbook: the email you pick opens in a tab.
+            .onChange(of: macOpen?.id) { _, _ in
+                if let e = macOpen, let open = macOpenTab { open(.email(e.id)); macOpen = nil }
+            }
         }
     }
 
     /// Mac and wide iPad: the open email in its own reading column beside the list (it used to slide in as a panel
     /// over the list and the mail). Archiving or deleting it closes the column.
     private var readingPane: AnyView? {
-        guard let e = macOpen, TasksView.sideBySide, sizeClass == .regular else { return nil }
+        guard let e = macOpen, macOpenTab == nil, TasksView.sideBySide, sizeClass == .regular else { return nil }
         let count = threaded && mailbox != .sent ? threadCount(e) : 1
         return AnyView(
             NavigationStack {

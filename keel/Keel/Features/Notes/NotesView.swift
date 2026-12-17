@@ -25,6 +25,7 @@ struct NotesView: View {
     @State private var opened: Note?
     @Environment(\.horizontalSizeClass) private var notesSizeClass
     private var notesSideBySide: Bool { TasksView.sideBySide && notesSizeClass == .regular }
+    @Environment(\.macOpenTab) private var macOpenTab                // Mac Logbook: pages open in a tab
     private var emptyFolders: [String] { emptyFoldersRaw.split(separator: "\n").map(String.init) }
     private var folders: [String] { memo.get("folders") { Array(Set(notes.compactMap(\.folder) + emptyFolders)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } } }
 
@@ -222,10 +223,13 @@ struct NotesView: View {
                 guard !Task.isCancelled else { return }
                 liveSearch = search
             }
-            .onChange(of: opened) { _, n in if n == nil { openedAt = nil } }
+            .onChange(of: opened) { _, n in
+                if n == nil { openedAt = nil }
+                else if let n, let open = macOpenTab, notesSideBySide { open(.note(n.id)); opened = nil }    // Mac Logbook: in a tab
+            }
             .navigationDestination(item: Binding(get: { notesSideBySide ? nil : opened }, set: { opened = $0 })) { n in NoteOrCanvas(note: n, focusBlock: openedAt).navigationTransition(.zoom(sourceID: "n" + n.id.uuidString, in: zoom)) }   // the card grows into the page
             // Mac and wide iPad: the page opens beside your library instead of replacing it.
-            .inspector(isPresented: Binding(get: { notesSideBySide && opened != nil }, set: { if !$0 { opened = nil } })) {
+            .inspector(isPresented: Binding(get: { notesSideBySide && macOpenTab == nil && opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let n = opened {
                     NavigationStack { NoteOrCanvas(note: n, focusBlock: openedAt).id(n.id) }.environment(\.pageInInspector, true)
                         .inspectorColumnWidth(min: 460, ideal: 640, max: 1000)

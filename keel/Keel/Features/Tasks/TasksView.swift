@@ -149,6 +149,7 @@ struct TasksView: View {
     /// Per-update cache: filtering, grouping and sorting run once per screen update instead of once per use.
     @State private var memo = TasksMemo()
     @State private var inspected: TaskItem?                         // Mac / iPad: the task open beside the list
+    @Environment(\.macOpenTab) private var macOpenTab                // Mac Logbook: tasks open in a tab
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private let cal = Calendar.current
@@ -369,11 +370,14 @@ struct TasksView: View {
             .keelVoiceHost()                       // Keel Voice's listening bar
             .chartInlineTitle()
             .keelSettingsButton(help: .tasks)
-            .inspector(isPresented: Binding(get: { inspected != nil && Self.sideBySide && sizeClass == .regular }, set: { if !$0 { inspected = nil } })) {
+            .inspector(isPresented: Binding(get: { inspected != nil && macOpenTab == nil && Self.sideBySide && sizeClass == .regular }, set: { if !$0 { inspected = nil } })) {
                 if let t = inspected {
                     NavigationStack { TaskDetailView(task: t).id(t.id) }
                         .inspectorColumnWidth(min: 340, ideal: 420, max: 560)
                 }
+            }
+            .onChange(of: inspected?.id) { _, _ in
+                if let t = inspected, let open = macOpenTab { open(.task(t.id)); inspected = nil }
             }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search tasks")
             .toolbar {

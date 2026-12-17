@@ -1,13 +1,16 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - Keel for Mac: the desk
+// MARK: - Keel for Mac: the Logbook
 //
-// On a Mac, Keel is laid out like a Mac app, not a big phone: a real sidebar (your sections, then your task lists,
-// this month's goals and settings, each with counts), the section in the middle, and what you pick opening beside it
-// (Tasks, Inbox and Notes open items in a panel on the right). A toolbar holds the Log field (type anything: a task,
-// an event, a note; ⌘L) and Search (⌘F). ⌘1–6 switch sections. Each section is built the first time you open it and
-// kept ready. iPhone and iPad are unchanged. Settings → Customize Keel → Layout → "Mac desk layout" turns it off.
+// On a Mac, Keel is laid out like a Mac app, not a big phone. A real sidebar: your sections, then favorites and your
+// pages as a tree, your task lists, this month's goals and settings, each with counts. Open items (a page, an email,
+// a task) become tabs across the top, like a browser, so reading and writing never happen in a panel on top of
+// something else. The Captain opens as a column on the right (⌘J) beside whatever tab you're on. Today is one page:
+// the plan, today's meetings, a line to jot into today's note, and the timeline ("Full Today" shows the whole Today
+// screen). The toolbar holds the Log field (⌘L) and Search (⌘F); ⌘K is the command bar. ⌘1–6 switch sections,
+// ⌃Tab / ⌃⇧Tab move between tabs, ⌥⌘W closes a tab and ⇧⌘T reopens it. iPhone and iPad are unchanged.
+// Settings → Customize Keel → Layout → "Mac desk layout" turns it off.
 
 @MainActor
 enum MacDesk {
@@ -31,6 +34,9 @@ struct MacDeskShell: View {
     @State private var logNote: String?
     @State private var goalOpen: Goal?
     @State private var deletingList: String?
+    @State private var tabs = MacTabs.shared
+    @AppStorage("mac.captain") private var captainOpen = false
+    @AppStorage("mac.today.full") private var fullToday = false
     @FocusState private var logFocused: Bool
 
     /// Your tab bar's sections, plus Body if it isn't already one of them.
@@ -50,27 +56,63 @@ struct MacDeskShell: View {
             sidebar(selected: sel)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
         } detail: {
-            ZStack {
-                ForEach(sections, id: \.self) { id in
-                    if built.contains(id) || id == sel {
-                        TabBarConfig.screen(id)
-                            .opacity(id == sel ? 1 : 0)
-                            .allowsHitTesting(id == sel)
-                            .accessibilityHidden(id != sel)
+            VStack(spacing: 0) {
+                MacTabStrip(sectionTitle: TabBarConfig.title(sel), sectionIcon: TabBarConfig.icon(sel), tabs: tabs)
+                Divider()
+                HStack(spacing: 0) {
+                    ZStack {
+                        ForEach(sections, id: \.self) { id in
+                            if built.contains(id) || id == sel {
+                                let shown = id == sel && tabs.selected == nil
+                                sectionScreen(id)
+                                    .opacity(shown ? 1 : 0)
+                                    .allowsHitTesting(shown)
+                                    .accessibilityHidden(!shown)
+                            }
+                        }
+                        if let tab = tabs.current {
+                            MacItemView(kind: tab.kind).id(tab.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if captainOpen {
+                        Divider()
+                        captainColumn
+                            .frame(width: 340)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
             }
+            // Inbox, Tasks, Notes and Today open what you pick in a tab.
+            .environment(\.macOpenTab) { kind in tabs.open(kind) }
         }
         .toolbar {
             ToolbarItem(placement: .principal) { logField }
+            if sel == "today" && tabs.selected == nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Picker("Today", selection: $fullToday) {
+                        Text("Today page").tag(false)
+                        Text("Full Today").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Today as one page, or the full Today screen")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { router.showSearch = true } label: { Label("Search", systemImage: "magnifyingglass") }
                     .help("Search everything (⌘F)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { withAnimation(.smooth(duration: 0.25)) { captainOpen.toggle() } } label: {
+                    Label("Captain", systemImage: captainOpen ? "sidebar.trailing" : "bubble.left.and.text.bubble.right")
+                }
+                .help(captainOpen ? "Hide the Captain (⌘J)" : "Ask the Captain (⌘J)")
             }
         }
         .onAppear { built.insert(sel); lastTwo = [sel]; countUnread() }
         // Only the section you're on and the one before stay alive, so hidden sections don't redraw on every change.
         .onChange(of: router.tab) { _, _ in
+            tabs.selected = nil                     // a section you switch to (sidebar, ⌘1–6, a link) comes to the front
             lastTwo = Array(([current] + lastTwo.filter { $0 != current }).prefix(2))
             built = Set(lastTwo)
         }
@@ -85,6 +127,12 @@ struct MacDeskShell: View {
                     Button("") { router.tab = TabBarConfig.value("tool:body") }.keyboardShortcut("6")
                 }
                 Button("") { logFocused = true }.keyboardShortcut("l")
+                Button("") { withAnimation(.smooth(duration: 0.25)) { captainOpen.toggle() } }.keyboardShortcut("j")
+                // Tabs: next / previous (the section tab included), close, reopen the last closed.
+                Button("") { tabs.step(1) }.keyboardShortcut(.tab, modifiers: .control)
+                Button("") { tabs.step(-1) }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+                Button("") { tabs.closeSelected() }.keyboardShortcut("w", modifiers: [.command, .option])
+                Button("") { tabs.reopen() }.keyboardShortcut("t", modifiers: [.command, .shift])
             }
             .hidden()
         }
@@ -101,17 +149,20 @@ struct MacDeskShell: View {
             Section {
                 ForEach(sections, id: \.self) { id in
                     let count: Int? = switch id { case "today": dueToday; case "inbox": unread; case "tasks": openTasks.count; default: nil }
-                    sidebarRow(TabBarConfig.title(id), icon: TabBarConfig.icon(id), count: count, on: id == selected) {
+                    sidebarRow(TabBarConfig.title(id), icon: TabBarConfig.icon(id), count: count, on: id == selected && tabs.selected == nil) {
                         router.tab = TabBarConfig.value(id)
+                        tabs.selected = nil
                     }
                 }
             }
+            MacPagesSection { tabs.open(.note($0.id)) }
             if !lists.isEmpty {
                 Section("Lists") {
                     ForEach(lists, id: \.0) { name, n in
-                        sidebarRow(name, icon: "list.bullet", count: n, on: selected == "tasks" && taskFilter == "list:" + name) {
+                        sidebarRow(name, icon: "list.bullet", count: n, on: selected == "tasks" && taskFilter == "list:" + name && tabs.selected == nil) {
                             taskFilter = "list:" + name
                             router.tab = .tasks
+                            tabs.selected = nil
                         }
                         .contextMenu {
                             if name != "Inbox" { Button("Delete “\(name)”…", systemImage: "trash", role: .destructive) { deletingList = name } }
@@ -170,6 +221,30 @@ struct MacDeskShell: View {
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
+    /// A section's screen; Today is the Today page unless you chose Full Today.
+    @ViewBuilder private func sectionScreen(_ id: String) -> some View {
+        if id == "today" && !fullToday {
+            MacTodayPage()
+        } else {
+            TabBarConfig.screen(id)
+        }
+    }
+
+    // MARK: Captain
+
+    private var captainColumn: some View {
+        NavigationStack {
+            AssistantView()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { withAnimation(.smooth(duration: 0.25)) { captainOpen = false } } label: { Label("Hide", systemImage: "xmark") }
+                            .help("Hide the Captain (⌘J)")
+                    }
+                }
+        }
+        .background(DS.Palette.canvas)
+    }
+
     // MARK: Log field
 
     private var logField: some View {
@@ -182,7 +257,7 @@ struct MacDeskShell: View {
             if let logNote { Text(logNote).font(.caption).foregroundStyle(DS.Palette.calm).lineLimit(1).transition(.opacity) }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .frame(minWidth: 320, idealWidth: 520, maxWidth: 640)
+        .frame(minWidth: 280, idealWidth: 440, maxWidth: 560)
         .background(DS.Palette.elevated, in: .rect(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DS.Palette.ink.opacity(0.15), lineWidth: 0.8))
     }
