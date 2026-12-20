@@ -127,29 +127,57 @@ enum MailProviderFactory {
 
 // MARK: - Authorized JSON helper
 
+/// A mail server said no, with its status code (401 = signed out, 404 = not found…).
+struct MailHTTPError: Error { let status: Int }
+
 struct AuthedClient {
     let account: String
     let cfg: OAuthManager.Config
 
-    @MainActor func token() async throws -> String {
+    /// One refresh per account at a time: a sync fires many requests at once, and each used to refresh on its own.
+    @MainActor private static var refreshing: [String: Task<OAuthManager.Tokens, Error>] = [:]
+
+    @MainActor func token(forceRefresh: Bool = false) async throws -> String {
         guard var t = KeychainStore.tokens(account: account) else { throw URLError(.userAuthenticationRequired) }
-        if t.expiresAt < Date(), let r = t.refresh {
-            t = try await OAuthManager.shared.refresh(cfg, refreshToken: r)
-            KeychainStore.saveTokens(t, account: account)
+        if (forceRefresh || t.expiresAt < Date()), let r = t.refresh {
+            if let running = Self.refreshing[account] {
+                t = try await running.value
+            } else {
+                let cfg = cfg, account = account
+                let job = Task { @MainActor () throws -> OAuthManager.Tokens in
+                    let fresh = try await OAuthManager.shared.refresh(cfg, refreshToken: r)
+                    KeychainStore.saveTokens(fresh, account: account)
+                    return fresh
+                }
+                Self.refreshing[account] = job
+                defer { Self.refreshing[account] = nil }
+                t = try await job.value
+            }
         }
         return t.access
     }
 
     @MainActor func json(_ url: URL, method: String = "GET", body: Any? = nil) async throws -> [String: Any] {
+        do {
+            return try await send(url, method: method, body: body, forceRefresh: false)
+        } catch let e as MailHTTPError where e.status == 401 {
+            // The server turned the sign-in down before its expiry time (password change, clock off, Google
+            // revoking it early). Keel used to keep failing until the expiry passed; now it gets a fresh one and retries.
+            return try await send(url, method: method, body: body, forceRefresh: true)
+        }
+    }
+
+    @MainActor private func send(_ url: URL, method: String, body: Any?, forceRefresh: Bool) async throws -> [String: Any] {
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(try await token(forceRefresh: forceRefresh))", forHTTPHeaderField: "Authorization")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else { throw MailHTTPError(status: http.statusCode) }
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 }
@@ -164,8 +192,15 @@ struct GmailProvider: MailProvider {
     func fetchChanges(cursor: String?) async throws -> (messages: [FetchedMessage], cursor: String?) {
         var ids: [String] = []
         var newCursor = cursor
-        if let cursor {
-            let h = try await api.json(URL(string: "\(base)/history?startHistoryId=\(cursor)&historyTypes=messageAdded")!)
+        var cursor = cursor
+        // Gmail forgets old sync points (after about a week offline). That answer is a 404, and Keel used to fail
+        // every sync from then on; now it starts fresh from the last two weeks of mail.
+        var history: [String: Any]?
+        if let c = cursor {
+            do { history = try await api.json(URL(string: "\(base)/history?startHistoryId=\(c)&historyTypes=messageAdded")!) }
+            catch let e as MailHTTPError where e.status == 404 { cursor = nil }
+        }
+        if let cursor, let h = history {
             for item in h["history"] as? [[String: Any]] ?? [] {
                 for added in item["messagesAdded"] as? [[String: Any]] ?? [] {
                     if let m = added["message"] as? [String: Any], let id = m["id"] as? String { ids.append(id) }

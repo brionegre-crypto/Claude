@@ -256,6 +256,7 @@ struct NoteHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var versions: [NoteHistory.Version] = []
     @State private var preview: NoteHistory.Version?
+    @State private var leaveAfterPreview = false
 
     var body: some View {
         NavigationStack {
@@ -283,7 +284,8 @@ struct NoteHistoryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { versions = NoteHistory.versions(note) }
-            .sheet(item: $preview) { v in
+            // Closing the preview and this sheet at the same moment left history stuck open; close this one after.
+            .sheet(item: $preview, onDismiss: { if leaveAfterPreview { leaveAfterPreview = false; dismiss() } }) { v in
                 NavigationStack {
                     List {
                         Text(v.title).font(DS.Font.title)
@@ -293,7 +295,11 @@ struct NoteHistoryView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Restore") { NoteHistory.restore(v, into: note); Haptics.success(); preview = nil; dismiss() }
+                            Button("Restore") {
+                                NoteHistory.restore(v, into: note); Haptics.success()
+                                UndoCenter.shared.notify("Restored the version from \(Date(timeIntervalSince1970: v.at).formatted(date: .abbreviated, time: .shortened))")
+                                leaveAfterPreview = true; preview = nil
+                            }
                         }
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { preview = nil } }
                     }

@@ -29,6 +29,9 @@ struct ImportView: View {
     @State private var history = ImportEngine.history
     @State private var confirmUndo: ImportEngine.Record?
     @State private var showBrain = false
+    /// What to open once the source guide has finished closing (a fixed delay sometimes opened nothing).
+    @State private var afterGuide: AfterGuide?
+    private enum AfterGuide { case pick, connect }
 
     var body: some View {
         Group {
@@ -45,14 +48,15 @@ struct ImportView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder, .zip, .item], allowsMultipleSelection: true) { res in
             if case .success(let urls) = res, !urls.isEmpty { scan(urls) }
         }
-        .sheet(item: $guide) { s in
+        .sheet(item: $guide, onDismiss: {
+            switch afterGuide { case .pick: picking = true; case .connect: connecting = true; case nil: break }
+            afterGuide = nil
+        }) { s in
             SourceGuideSheet(source: s, pick: {
-                guide = nil
                 forced = s == .markdown ? nil : s
-                Task { try? await Task.sleep(for: .milliseconds(450)); picking = true }     // after the sheet closes
+                afterGuide = .pick; guide = nil
             }, connect: {
-                guide = nil
-                Task { try? await Task.sleep(for: .milliseconds(450)); connecting = true }
+                afterGuide = .connect; guide = nil
             })
         }
         .sheet(isPresented: $connecting) {
