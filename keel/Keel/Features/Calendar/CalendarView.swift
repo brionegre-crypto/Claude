@@ -129,14 +129,14 @@ struct CalendarView: View {
                     .onEnded { _ in pinchStart = nil; Haptics.tap() }
             )
             .premiumBackground(DS.Palette.meeting)
-            .navigationTitle(PaletteCache.look == .chart ? "Tide chart · " + title : title)
+            .navigationTitle(PaletteCache.look == .chart && Custom.nauticalNames ? "Tide chart · " + title : title)
             .keelSettingsButton(help: .calendar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     // Every calendar tool as a tile (the Chart room), instead of a long menu.
                     Button { chartRoom = true; Haptics.tap() } label: { Image(systemName: "square.grid.3x3") }
-                        .accessibilityLabel("Chart room: every calendar tool")
+                        .accessibilityLabel(Custom.name("Chart room: every calendar tool", plain: "Every calendar tool"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

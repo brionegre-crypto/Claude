@@ -68,6 +68,9 @@ struct InboxView: View {
     /// "Clear my inbox": one email at a time, as cards.
     @State private var triaging = false
     @AppStorage("inbox.toolCards") private var showToolCards = true
+    @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.split.rawValue
+    @State private var customising = false
+    private var inboxLayout: InboxLayout { InboxLayout(rawValue: layoutRaw) ?? .split }
 
     private func inAccount(_ e: EmailMessage) -> Bool { accountFilter == nil || e.accountId == accountFilter }
 
@@ -256,6 +259,15 @@ struct InboxView: View {
                 } else if mailbox == .inbox && (hiddenByFocus || ShutdownManager.shared.active != nil) {
                     ContentUnavailableView("Inbox is resting", systemImage: "moon.zzz",
                                            description: Text("You're in focus mode. Email will be here when you're done."))
+                } else if mailbox == .inbox && search.isEmpty && !selecting && inboxLayout != .split {
+                    // The layout you picked in Customise (the Split Inbox is the list below).
+                    InboxLayoutHost(layout: inboxLayout,
+                                    mail: InboxMail(source: mailboxEmails, scores: scoreMap, me: Set(accounts.map { $0.address.lowercased() })),
+                                    clearedThisWeek: clearedThisWeek,
+                                    newSenders: Screener.enabled ? newSenderCount : 0,
+                                    quickWins: tabCounts[.quick] ?? 0,
+                                    archive: { archive($0) }, snooze: { snoozing = $0 }, task: { toTask($0) },
+                                    clearOneAtATime: { triaging = true }, customise: { customising = true })
                 } else {
                     list
                 }
@@ -339,6 +351,12 @@ struct InboxView: View {
                             NavigationLink { LazyView(DeliveriesView()) } label: { Label("Deliveries", systemImage: "shippingbox") }
                             NavigationLink { LazyView(TripsView()) } label: { Label("Trips", systemImage: "airplane") }
                         }
+                        Menu("Layout: \(inboxLayout.title)", systemImage: inboxLayout.icon) {
+                            Picker("Layout", selection: $layoutRaw) {
+                                ForEach(InboxLayout.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
+                            }
+                            Button("Customise This Inbox…", systemImage: "slider.horizontal.3") { customising = true }
+                        }
                         Menu("Set up", systemImage: "gearshape") {
                             Toggle(isOn: $showToolCards) { Label("Tool cards under Needs you", systemImage: "square.grid.2x2") }
                             NavigationLink { LazyView(VIPListView()) } label: { Label("VIPs", systemImage: "star") }
@@ -356,6 +374,12 @@ struct InboxView: View {
                 }
             }
             .sheet(item: $compose) { ComposeView(draft: $0) }
+            .sheet(isPresented: $customising) {
+                NavigationStack {
+                    InboxDesignSettings()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { customising = false } } }
+                }
+            }
             .fullScreenCover(isPresented: $triaging) { InboxTriageView(source: allEmails.filter { !$0.isArchived && inAccount($0) }) }
             .confirmationDialog(readAllTitle, isPresented: $confirmReadAll, titleVisibility: .visible) {
                 Button("Mark All as Read") { markAllRead(visible) }
@@ -1020,6 +1044,12 @@ struct InboxView: View {
         ctx.insert(t)
         try? CalendarService.shared.push(t)
         Haptics.success()
+    }
+
+    /// Mail archived from the last week (what the layouts count as cleared).
+    private var clearedThisWeek: Int {
+        let since = Date().addingTimeInterval(-7 * 86_400)
+        return allEmails.filter { $0.isArchived && $0.snoozedUntil == nil && $0.receivedAt > since && inAccount($0) }.count
     }
 
     private func checkInboxZero() {

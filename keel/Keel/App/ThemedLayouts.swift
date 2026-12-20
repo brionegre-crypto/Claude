@@ -171,7 +171,7 @@ struct ThemedNoteIcon: View {
 /// Chart Table's own names for each screen, so the whole app reads as one voyage.
 enum ChartNames {
     static func title(_ screen: String, fallback: String) -> String {
-        guard PaletteCache.look == .chart else { return fallback }
+        guard PaletteCache.look == .chart, Custom.nauticalNames else { return fallback }
         switch screen {
         case "inbox": return "Correspondence"
         case "tasks": return "Voyage plan"

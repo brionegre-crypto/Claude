@@ -64,15 +64,16 @@ struct HomeDay {
         let noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
         let morning = entries.filter { ($0.time ?? .distantFuture) < noon && ($0.time ?? .distantPast) > now }.count
         let words = ["No", "One", "Two", "Three", "Four", "Five", "Six"]
-        var s = tide == nil ? "Fair weather." : "Tide \(tideWord)."
-        if now < noon { s += " \(words[min(morning, 6)]) passage\(morning == 1 ? "" : "s") before noon" } else {
+        var s = tide == nil ? Custom.name("Fair weather.", plain: "") : "Tide \(tideWord)."
+        let item = Custom.name("passage", plain: "thing")
+        if now < noon { s += " \(words[min(morning, 6)]) \(item)\(morning == 1 ? "" : "s") before noon" } else {
             let left = entries.filter { ($0.time ?? .distantPast) > now }.count
             s += " \(words[min(left, 6)]) still ahead"
         }
         if let last = entries.last(where: { $0.time != nil }), let t = last.time, t > now {
             s += "; \(last.title) at \(t.formatted(date: .omitted, time: .shortened))."
         } else { s += "." }
-        return s
+        return s.trimmingCharacters(in: .whitespaces)
     }
 
     func time(_ d: Date?) -> String { d?.formatted(date: .omitted, time: .shortened) ?? "anytime" }
@@ -295,7 +296,7 @@ private struct ChartHome: View {
                 }
                 if points.count > limit {
                     Button { withAnimation(DS.spring) { showAll.toggle() } } label: {
-                        Text(showAll ? "Show fewer" : "\(points.count - limit) more waypoints").font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
+                        Text(showAll ? "Show fewer" : "\(points.count - limit) more \(Custom.name("waypoints", plain: "items"))").font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)

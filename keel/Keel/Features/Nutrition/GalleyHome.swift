@@ -15,7 +15,7 @@ struct GalleyHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased()) · \(Int(eaten).formatted()) OF \(Int(NutritionGoals.calories).formatted()) KCAL")
                 .font(DS.Font.mono).tracking(0.8).foregroundStyle(DS.Palette.inkSoft)
-            Text("Galley").font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(DS.Palette.ink)
+            Text(Custom.name("Galley", plain: "Food")).font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(DS.Palette.ink)
         }
         .accessibilityElement(children: .combine)
     }

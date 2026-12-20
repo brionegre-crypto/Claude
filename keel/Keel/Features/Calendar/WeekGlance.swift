@@ -590,7 +590,7 @@ struct ChartRoomSheet: View {
                 .padding()
             }
             .background(DS.Palette.canvas)
-            .navigationTitle("Chart room").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(Custom.name("Chart room", plain: "Calendar tools")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])

@@ -381,7 +381,7 @@ struct VoyageView: View {
                     }
                     .font(DS.Font.caption.weight(.semibold))
                 } else {
-                    Text("Clear sailing. Nothing waiting.").font(.title3.weight(.semibold))
+                    Text(Custom.name("Clear sailing. Nothing waiting.", plain: "All clear. Nothing waiting.")).font(.title3.weight(.semibold))
                 }
             }
             .padding(.bottom, 14)

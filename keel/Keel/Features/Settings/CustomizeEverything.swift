@@ -66,6 +66,13 @@ enum Custom {
     static let notesSpacingKey = "custom.notes.lineSpacing"       // 0 normal, 4 airy, 8 spacious
     static var notesSpacing: Double { d.double(forKey: notesSpacingKey) }
 
+    // Nautical names: screens called Correspondence, Voyage plan, Tide chart, Chart room, Galley… Off by default
+    // (plain names: Inbox, Tasks, Calendar). Tide, Swell, Anchor and the Captain keep their names either way.
+    static let nauticalNamesKey = "custom.nauticalNames"
+    static var nauticalNames: Bool { bool(nauticalNamesKey, false) }
+    /// The nautical name when you've switched them on, the plain one otherwise.
+    static func name(_ nautical: String, plain: String) -> String { nauticalNames ? nautical : plain }
+
     // Compass
     static let compassHiddenKey = "custom.compass.hiddenGroups"
     static var compassHidden: Set<String> { Set((d.string(forKey: compassHiddenKey) ?? "").split(separator: ",").map(String.init)) }
@@ -77,6 +84,7 @@ struct CustomizeHubView: View {
         List {
             Section {
                 link("Today", "sun.max.fill", .orange) { TodayCustomizeView() }
+                link("Inbox layout & widgets", "rectangle.3.group", .blue) { InboxDesignSettings() }
                 link("Inbox & mail", "envelope.fill", .blue) { MailSettings() }
                 link("Calendar", "calendar", .red) { CalendarCustomizeView() }
                 link("Tasks", "checklist", .green) { TasksCustomizeView() }
@@ -86,6 +94,9 @@ struct CustomizeHubView: View {
                 link("Compass", "square.grid.2x2.fill", .purple) { CompassCustomizeView() }
                 link("Quiet hours", "moon.zzz.fill", .indigo) { QuietHoursView() }
             } footer: { Text("How each part of Keel looks and behaves. Nothing here deletes anything; switch things back any time.") }
+            Section {
+                NauticalNamesToggle()
+            } footer: { Text("Off: Inbox, Tasks, Calendar, Food. On: Correspondence, Voyage plan, Tide chart, Galley and the other voyage names. Tide, Swell, Anchor and the Captain keep their names.") }
             Section {
                 link("Look & feel (theme, colors, fonts, text size)", "paintbrush.fill", .pink) { AppearanceSettings() }
                 link("Tab bar", "dock.rectangle", .gray) { TabBarSettings() }
@@ -105,6 +116,11 @@ struct CustomizeHubView: View {
             }
         }
     }
+}
+
+struct NauticalNamesToggle: View {
+    @AppStorage(Custom.nauticalNamesKey) private var on = false
+    var body: some View { Toggle("Nautical names for screens", isOn: $on) }
 }
 
 struct TodayCustomizeView: View {
