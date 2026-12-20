@@ -65,6 +65,9 @@ struct InboxView: View {
     @State private var pickSnoozeDate = false
     @State private var confirmReadAll = false
     @State private var customSnooze = Date().addingTimeInterval(86_400)
+    /// "Clear my inbox": one email at a time, as cards.
+    @State private var triaging = false
+    @AppStorage("inbox.toolCards") private var showToolCards = true
 
     private func inAccount(_ e: EmailMessage) -> Bool { accountFilter == nil || e.accountId == accountFilter }
 
@@ -318,6 +321,7 @@ struct InboxView: View {
                             Button("Older than a month") { getToZero(days: 30) }
                         }
                         Section("Get through it") {
+                            Button("Clear my inbox, one at a time", systemImage: "rectangle.stack") { triaging = true }
                             NavigationLink { LazyView(CatchUpView()) } label: { Label("Catch me up", systemImage: "sparkles") }
                             NavigationLink { LazyView(QuickRepliesView()) } label: { Label("Clear 5 quick replies", systemImage: "bolt.horizontal.circle") }
                             NavigationLink { LazyView(FollowUpsView()) } label: { Label("Waiting on a reply", systemImage: "arrowshape.turn.up.left") }
@@ -336,6 +340,7 @@ struct InboxView: View {
                             NavigationLink { LazyView(TripsView()) } label: { Label("Trips", systemImage: "airplane") }
                         }
                         Menu("Set up", systemImage: "gearshape") {
+                            Toggle(isOn: $showToolCards) { Label("Tool cards under Needs you", systemImage: "square.grid.2x2") }
                             NavigationLink { LazyView(VIPListView()) } label: { Label("VIPs", systemImage: "star") }
                             NavigationLink { LazyView(MailRulesView()) } label: { Label("Rules", systemImage: "line.3.horizontal.decrease") }
                             NavigationLink { LazyView(SnippetsView()) } label: { Label("Snippets", systemImage: "text.badge.plus") }
@@ -351,6 +356,7 @@ struct InboxView: View {
                 }
             }
             .sheet(item: $compose) { ComposeView(draft: $0) }
+            .fullScreenCover(isPresented: $triaging) { InboxTriageView(source: allEmails.filter { !$0.isArchived && inAccount($0) }) }
             .confirmationDialog(readAllTitle, isPresented: $confirmReadAll, titleVisibility: .visible) {
                 Button("Mark All as Read") { markAllRead(visible) }
             }
@@ -610,6 +616,7 @@ struct InboxView: View {
                 }
                 .textCase(nil)
             }
+            toolCards
             Section { Waterline(label: "Updates, newsletters and everything else") }
                 .listRowBackground(Color.clear)
             let rest = items.filter { !freshIds.contains($0.id) }
@@ -636,6 +643,7 @@ struct InboxView: View {
                     Section { ForEach(group) { e in row(e) } } header: { ThemedSectionHeader(title: name) }
                 }
             }
+            toolCards
         case .updates, .newsletters, .promos:
             if tab == .promos {
                 HStack {
@@ -690,6 +698,24 @@ struct InboxView: View {
                     ForEach(paged(collapse(visible))) { e in row(e) }
                 } header: { Text("Each of these takes about 2 minutes. Clear a few for momentum.") }
             }
+        }
+    }
+
+    /// The "Get through it" tools as cards, plus "Clear my inbox". Hidden while selecting, or if you turned them off.
+    @ViewBuilder private var toolCards: some View {
+        if showToolCards && !selecting && !accounts.isEmpty {
+            Section {
+                InboxToolCards(newSenders: Screener.enabled ? newSenderCount : 0,
+                               quickWins: tabCounts[.quick] ?? 0,
+                               unread: mailboxEmails.filter { !$0.isRead }.count) { triaging = true }
+                    .contextMenu {
+                        Button("Hide These Cards", systemImage: "eye.slash") { withAnimation(DS.spring) { showToolCards = false } }
+                    }
+            } header: { ThemedSectionHeader(title: "Get through it") }
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
+            .selectionDisabled()
         }
     }
 
