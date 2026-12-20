@@ -89,6 +89,11 @@ struct HomeView: View {
     @AppStorage(HomeHero.showKey) private var showHero = true
     @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
     @AppStorage(HomeStyle.key) private var style = "harbor"
+    /// The mix-and-match Today designs (Original = your look's own Today, as before). Each device keeps its own.
+    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.original.rawValue
+    @AppStorage(ScreenDesign.today.lookKey) private var designLook = "app"
+    @State private var customisingDesign = false
+    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .original }
     @State private var editing = false
     @State private var showSOS = false
     @State private var showBrainDump = false
@@ -119,7 +124,10 @@ struct HomeView: View {
                     // Too much today (or resting): said first, above the chart, when it's on Today at all.
                     let modules = HomeModules.current(modulesRaw)
                     if modules.contains(.dayCheck) { DayCheckCard() }
-                    if style == "harbor" {
+                    if todayDesign != .original {
+                        TodayLayoutHost(layout: todayDesign, day: day, startFocus: startFocus,
+                                        cards: AnyView(VStack(alignment: .leading, spacing: 18) { HomeModule.stack(modules.filter { $0 != .dayCheck }) }))
+                    } else if style == "harbor" {
                         HarborHome(day: day, startFocus: startFocus, brainDump: { showBrainDump = true })
                     } else {
                         if showHero && !cardsFirst { hero(day) }
@@ -128,6 +136,8 @@ struct HomeView: View {
                     }
                     HStack(spacing: 10) {
                         Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
+                            .buttonStyle(.bordered).tint(DS.Palette.accent)
+                        Button { customisingDesign = true } label: { Label("Layout", systemImage: "square.grid.3x2") }
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
                         NavigationLink { LazyView(HubView()) } label: { Label("Compass", systemImage: "square.grid.2x2") }
                             .buttonStyle(.bordered).tint(DS.Palette.inkSoft)
@@ -140,6 +150,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .premiumBackground()
+            .designBackground(todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar { homeToolbar }
@@ -157,6 +168,12 @@ struct HomeView: View {
             .navigationDestination(isPresented: $openCompass) { HubView() }
             .fullScreenCover(isPresented: $showSOS) { OverwhelmedView() }
             .sheet(isPresented: $editing) { if style == "harbor" { HarborTilesEditor() } else { HomeModulesEditor() } }
+            .sheet(isPresented: $customisingDesign) {
+                NavigationStack {
+                    TodayDesignSettings()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { customisingDesign = false } } }
+                }
+            }
             .task { await engine.refresh() }
         }
     }
@@ -172,6 +189,8 @@ struct HomeView: View {
             Menu {
                 Button { openCompass = true } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
                 Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
+                ScreenLayoutPicker<TodayLayout>(raw: $designRaw, current: todayDesign)
+                Button { customisingDesign = true } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
             } label: { Image(systemName: "square.grid.2x2") } primaryAction: { openCompass = true }
             .accessibilityLabel("Compass")
             .accessibilityHint("Hold for Edit Today")
@@ -276,7 +295,7 @@ private struct ChartHome: View {
                 VStack(spacing: 0) { doneRows }
             } else {
             HStack {
-                ThemedSectionHeader(title: "Waypoints · \(points.count) left · \(day.doneToday) done")
+                ThemedSectionHeader(title: "\(Custom.name("Waypoints", plain: "Tasks")) · \(points.count) left · \(day.doneToday) done")
                 Spacer()
                 // Many loose tasks: the Captain groups them into a few jobs.
                 if points.filter({ if case .single = $0 { return true }; return false }).count > 6 {
@@ -1017,7 +1036,7 @@ enum HomeHero {
     static let dateKey = "home.chart.date", chartKey = "home.chart.wave", eventsKey = "home.chart.events"
     static let planKey = "home.chart.plan", doneKey = "home.chart.done", countKey = "home.chart.count", titleKey = "home.chart.title"
     static let styleKey = "home.chart.style"            // the day view: watches (default), tides, nextStop, list
-    static let defaultTitle = "Today's passage"
+    static var defaultTitle: String { Custom.name("Today's passage", plain: "Today") }
     static let all = [showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey, styleKey]
 }
 

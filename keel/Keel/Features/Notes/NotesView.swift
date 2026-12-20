@@ -42,6 +42,9 @@ struct NotesView: View {
     enum Layout: String, CaseIterable { case houses = "Houses", cards = "Cards", tree = "Page tree" }
     @AppStorage("notes.layout") private var layoutRaw = Layout.houses.rawValue
     private var layout: Layout { Layout(rawValue: layoutRaw) ?? .houses }
+    /// The mix-and-match designs (Original = Houses, Cards or Page tree above, as before). Each device keeps its own.
+    @AppStorage(ScreenDesign.notes.layoutKey) private var notesDesignRaw = NotesLayout.original.rawValue
+    private var notesDesign: NotesLayout { NotesLayout(rawValue: notesDesignRaw) ?? .original }
     private var sortMode: SortMode { SortMode(rawValue: sortRaw) ?? .manual }
     private var recent: [Note] { memo.get("recent") { Array(notes.lazy.filter { !$0.title.isEmpty || !NoteSnippet.text($0).isEmpty }.prefix(Custom.notesRecentCount)) } }
     private var newThisWeek: Int { memo.get("newThisWeek") { let since = Date().addingTimeInterval(-7 * 86_400); return notes.filter { $0.createdAt > since }.count } }
@@ -53,6 +56,9 @@ struct NotesView: View {
         // `MailRevision.notes` goes up when any note is saved (moved, pinned, edited), so nothing here reads all your notes per redraw.
         let _ = memo.resetIfChanged("\(allNotes.count)|\(allNotes.first?.updatedAt.timeIntervalSince1970 ?? 0)|\(emptyFoldersRaw.count)|\(Calendar.current.component(.day, from: Date()))|\(folderEdits)|\(MailRevision.shared.notes)")
         NavigationStack {
+            Group { if notesDesign != .original && search.isEmpty && !notes.isEmpty {
+                NotesLayoutHost(layout: notesDesign, notes: notes, open: { n in openedAt = nil; opened = n }, newNote: { newPage() })
+            } else {
             List {
                 if !search.isEmpty {
                     NoteSearchResults(query: liveSearch.isEmpty ? search : liveSearch, notes: notes, templates: templates) { n, line in
@@ -211,7 +217,9 @@ struct NotesView: View {
                     }
                 }
             }
+            } }
             .themedListStyle()
+            .onChange(of: layoutRaw) { _, _ in notesDesignRaw = NotesLayout.original.rawValue }   // picking Houses, Cards or Page tree shows it
             .premiumBackground(DS.Palette.focus)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search every page")
             .searchSuggestions { if search.isEmpty { NoteSearchSuggestions(text: $search) } }
@@ -277,6 +285,8 @@ struct NotesView: View {
                                 Label("Cards", systemImage: "square.grid.2x2").tag(Layout.cards.rawValue)
                                 Label("Page tree", systemImage: "list.bullet.indent").tag(Layout.tree.rawValue)
                             }
+                            ScreenLayoutPicker<NotesLayout>(raw: $notesDesignRaw, current: notesDesign)
+                            NavigationLink { LazyView(NotesDesignSettings()) } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
                         }
                         Section("Create") {
                             Button("New page", systemImage: "doc") { newPage() }

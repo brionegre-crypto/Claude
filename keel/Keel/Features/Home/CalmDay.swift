@@ -13,7 +13,7 @@ enum CalmStyle: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .watches: "Watches"; case .tides: "Three tides"; case .nextStop: "Next stop"; case .voyage: "Voyage route"; case .list: "Classic list"
+        case .watches: Custom.name("Watches", plain: "Timeline"); case .tides: Custom.name("Three tides", plain: "Three parts of the day"); case .nextStop: "Next stop"; case .voyage: Custom.name("Voyage route", plain: "Route"); case .list: "Classic list"
         }
     }
     var icon: String {
@@ -27,7 +27,7 @@ enum CalmStyle: String, CaseIterable, Identifiable {
         case .tides: "Morning, midday and evening. The part of the day you're in is open; the rest stay short."
         case .nextStop: "One big card for what's now, then the rest of today as a route."
         case .voyage: "The day as a voyage: now, ports, open water, anchor (the view from before)."
-        case .list: "Every waypoint numbered, one per line."
+        case .list: "Every item numbered, one per line."
         }
     }
     static func from(_ raw: String) -> CalmStyle { CalmStyle(rawValue: raw) ?? .watches }

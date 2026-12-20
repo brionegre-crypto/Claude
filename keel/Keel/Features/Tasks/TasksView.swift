@@ -77,6 +77,9 @@ struct TasksView: View {
     /// and everything that can wait folded away. Off = the classic list.
     @AppStorage("tasks.layout.focus") private var focusLayout = true
     @AppStorage(TasksPage.key) private var pageRaw = TasksPage.todayFirst.rawValue
+    /// Which of the mix-and-match designs Today uses on this device (Original = the list below, as before).
+    @AppStorage(ScreenDesign.tasks.layoutKey) private var designRaw = TasksLayout.original.rawValue
+    private var tasksDesign: TasksLayout { TasksLayout(rawValue: designRaw) ?? .original }
     @State private var listsHome = true            // Smart lists / the Lists tab: the tiles, not a list
     @State private var onListsTab = false          // Today first: the Lists tab is chosen
     @State private var showOverdue = false
@@ -359,6 +362,8 @@ struct TasksView: View {
                     }
                 } else if showsListsHome {
                     listsHomeView
+                } else if tasksDesign != .original && filter == .today && search.isEmpty && !selecting {
+                    TasksLayoutHost(layout: tasksDesign, openTasks: openTasks, doneTasks: doneTasks, header: AnyView(topBar))
                 } else {
                     list
                 }
@@ -366,6 +371,8 @@ struct TasksView: View {
             .onAppear { settleTabs() }
             .onChange(of: pageRaw) { _, _ in listsHome = true; onListsTab = false; settleTabs() }
             .onChange(of: filterKey) { _, _ in followFilter() }      // chosen from elsewhere (Mac sidebar, a widget, Siri)
+            .onChange(of: focusLayout) { _, _ in designRaw = TasksLayout.original.rawValue }   // the classic switches show the original list
+            .onChange(of: boardMode) { _, _ in designRaw = TasksLayout.original.rawValue }
             .navigationTitle(showsListsHome ? (page == .todayFirst ? "Lists" : "Tasks") : screenTitle)
             .keelVoiceHost()                       // Keel Voice's listening bar
             .chartInlineTitle()
@@ -399,6 +406,8 @@ struct TasksView: View {
                             ForEach(TasksPage.allCases) { p in Label(p.title, systemImage: p.icon).tag(p.rawValue) }
                         } label: { Label("Page layout: \(page.title)", systemImage: "rectangle.3.group") }
                         .pickerStyle(.menu)
+                        ScreenLayoutPicker<TasksLayout>(raw: $designRaw, current: tasksDesign)
+                        NavigationLink { LazyView(TasksDesignSettings()) } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
                         Section("Go to") {
                             NavigationLink { LazyView(ProjectsView()) } label: { Label("Projects", systemImage: "folder") }
                             NavigationLink { LazyView(PromisesView()) } label: { Label("Promises", systemImage: "hand.raised.fingers.spread") }

@@ -84,7 +84,10 @@ struct CustomizeHubView: View {
         List {
             Section {
                 link("Today", "sun.max.fill", .orange) { TodayCustomizeView() }
+                link("Today layout & sections", "square.grid.3x2", .orange) { TodayDesignSettings() }
                 link("Inbox layout & widgets", "rectangle.3.group", .blue) { InboxDesignSettings() }
+                link("Tasks layout & sections", "checklist", .green) { TasksDesignSettings() }
+                link("Notes layout & sections", "doc.text", .yellow) { NotesDesignSettings() }
                 link("Inbox & mail", "envelope.fill", .blue) { MailSettings() }
                 link("Calendar", "calendar", .red) { CalendarCustomizeView() }
                 link("Tasks", "checklist", .green) { TasksCustomizeView() }

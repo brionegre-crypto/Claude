@@ -14,6 +14,15 @@ struct TodayView: View {
     @AppStorage("custom.today.voyage") private var showVoyage = true            // Customize → Today
     @AppStorage("custom.today.nextPeople") private var showNextPeople = true
     @AppStorage("custom.today.waterline") private var showWaterline = true
+    /// The mix-and-match Today designs (Original = this page, as before). Each device keeps its own.
+    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.original.rawValue
+    @AppStorage(ScreenDesign.today.lookKey) private var designLook = "app"
+    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .original }
+    private var designDay: HomeDay {
+        let cal = Calendar.current
+        let done = recentlyDone.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }
+        return HomeDay(tasks: tasks, doneToday: done.count, done: Array(done.prefix(5)))
+    }
     @Query(TodayView.topEmails) private var emails: [EmailMessage]     // top 60 by priority, not the whole mailbox
     /// Recently finished tasks, so cards on Today show what's already done (wherever you checked it off).
     @Query(TodayView.recentlyDoneQuery) private var recentlyDone: [TaskItem]
@@ -118,6 +127,15 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     if Custom.todayShared { SharedToKeelCard() }    // anything you just shared to Keel, right at the top
+                    if todayDesign != .original {
+                        greeting
+                        TodayLayoutHost(layout: todayDesign, day: designDay, startFocus: { t in
+                            if let t { NowTimer.start(t, ctx: ctx); try? ctx.save() }
+                            AppRouter.shared.showFocus = true
+                        }, cards: AnyView(VStack(alignment: .leading, spacing: DS.Space.l) {
+                            ForEach((calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }) { card($0) }
+                        }))
+                    } else {
                     greeting
                         .inlineTip(OpenWaterTip())                  // each tip shows once, at most one new tip a day; takes no room until it shows
                         .inlineTip(CaptureTip())
@@ -146,14 +164,20 @@ struct TodayView: View {
                         Label("Calm mode is on. Everything else is still here when you want it.", systemImage: "leaf")
                             .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
+                    }
                     NavigationLink { LazyView(CustomizeTodayView()) } label: {
                         Label("Customize Today", systemImage: "slider.horizontal.3").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                    }
+                    .frame(maxWidth: .infinity)
+                    NavigationLink { LazyView(TodayDesignSettings()) } label: {
+                        Label("Layout: \(todayDesign.title)", systemImage: "square.grid.3x2").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .padding(DS.Space.m)
             }
             .premiumBackground(DS.Palette.accent)
+            .designBackground(todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour)
             .scrollEdgeEffectStyle(.hard, for: .top)          // content no longer smears under the top buttons
             .refreshable { await SyncEngine.shared.refreshNow() }
             .onAppear { PinnedMailStore.shared.load(ctx) }       // pinned emails, read once per visit
