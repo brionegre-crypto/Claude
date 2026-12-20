@@ -30,6 +30,9 @@ final class SettingsSync {
         "calendar.roles", "focus.live.", "alarms.asked", "tasks.timeZone", "md.mirror.", "health.metrics.asked",
         "reminders.failed", "hub.tab.", "notes.search.recents", "routine.alarms",
         "water.health.",            // each device asks for its own Apple Health access (a synced "asked" skipped it)
+        // Screen Time: the apps you pick to block only work on the device you picked them on, and permission is
+        // per device. Synced, another device's list replaced this one's (blocking "lost" its apps).
+        "focus.block.", "focus.screenTime.",
     ]
 
     /// Keel's own settings start with a lowercase letter; iOS and its frameworks use NS…, Apple…, com.apple… and so on.
