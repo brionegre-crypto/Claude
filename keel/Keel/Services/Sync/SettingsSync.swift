@@ -33,6 +33,8 @@ final class SettingsSync {
         // Screen Time: the apps you pick to block only work on the device you picked them on, and permission is
         // per device. Synced, another device's list replaced this one's (blocking "lost" its apps).
         "focus.block.", "focus.screenTime.",
+        // Which notification address this device registered for shared spaces (each device has its own).
+        "crew.push.",
     ]
 
     /// Keel's own settings start with a lowercase letter; iOS and its frameworks use NS…, Apple…, com.apple… and so on.
