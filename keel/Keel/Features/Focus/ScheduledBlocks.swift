@@ -86,7 +86,6 @@ enum ScheduledBlocks {
     #if !targetEnvironment(macCatalyst)
     /// The same named store Keel's Focus helper uses (named stores are shared between Keel and its helper).
     private static let scheduleStore = ManagedSettingsStore(named: .init("keel.schedule"))
-    #endif
 
     private static func weeklyNames(_ schedules: [BlockSchedule]) -> [DeviceActivityName: (BlockSchedule, Int)] {
         var out: [DeviceActivityName: (BlockSchedule, Int)] = [:]
@@ -107,6 +106,7 @@ enum ScheduledBlocks {
         let now = (c.hour ?? 0) * 60 + (c.minute ?? 0)
         return schedules.contains { $0.on && $0.weekdays.contains(c.weekday ?? 0) && now >= $0.start && now < $0.end }
     }
+    #endif
 
     /// One repeating window per weekday per schedule.
     static func apply(_ schedules: [BlockSchedule]) {
