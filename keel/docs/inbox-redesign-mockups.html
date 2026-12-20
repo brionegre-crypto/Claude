@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keel Inbox · 5 redesigns</title>
+<style>
+  :root { --paper:#F3EEE2; --paper2:#FBF8F0; --side:#E9E3D3; --ink:#1F2A36; --soft:#6B7380; --red:#BF3829; --rule:rgba(31,42,54,.14); --brass:#B8954F; --navy:#16212C; --calm:#2F9E8C; --warm:#D9822B; --meet:#5B6FB5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"SF Pro Text",system-ui,sans-serif; background:#DCD6C8; color:var(--ink); }
+  header { max-width:1180px; margin:0 auto; padding:32px 20px 0; }
+  header h1 { font-family:"New York",Georgia,serif; font-weight:600; font-size:30px; margin:0 0 6px; }
+  header p { color:var(--soft); margin:0 0 8px; max-width:940px; line-height:1.5; font-size:14.5px; }
+  .wants { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin:16px 0 0; max-width:1140px; }
+  .wants div { background:var(--paper2); border:1px solid var(--rule); border-radius:10px; padding:10px 12px; font-size:12.5px; line-height:1.4; }
+  .wants b { display:block; font-size:13px; margin-bottom:2px; }
+  section { max-width:1180px; margin:40px auto 10px; padding:0 20px; display:flex; gap:34px; align-items:flex-start; }
+  .info { flex:1; padding-top:8px; }
+  .info h2 { font-family:Georgia,serif; font-size:24px; margin:0 0 2px; }
+  .info .like { font:11px ui-monospace,Menlo,monospace; letter-spacing:.08em; color:var(--soft); margin-bottom:10px; }
+  .info p { font-size:14px; line-height:1.55; margin:0 0 10px; }
+  .info ul { font-size:13.5px; line-height:1.55; padding-left:18px; margin:0 0 10px; }
+  .info .best { font-size:12.5px; color:var(--soft); padding-left:12px; border-left:2px solid var(--brass); line-height:1.5; margin-top:12px; }
+  .letter { display:inline-flex; width:34px; height:34px; border-radius:8px; background:var(--ink); color:var(--paper); align-items:center; justify-content:center; font:600 18px Georgia,serif; margin-right:10px; vertical-align:middle; }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:10px; letter-spacing:.1em; color:var(--soft); }
+  .serif { font-family:"New York",Georgia,serif; }
+  .ell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* phone */
+  .phone { width:372px; height:790px; border-radius:46px; background:#111; padding:11px; flex:none; box-shadow:0 22px 60px rgba(31,42,54,.3); }
+  .scr { width:100%; height:100%; border-radius:36px; background:var(--paper); overflow:hidden; display:flex; flex-direction:column; position:relative; }
+  .status { height:44px; display:flex; align-items:center; justify-content:space-between; padding:0 26px; font:600 14px -apple-system,system-ui; flex:none; }
+  .island { width:110px; height:30px; border-radius:20px; background:#111; }
+  .nav { display:flex; align-items:center; gap:8px; padding:2px 16px 0; flex:none; }
+  .nav .ic { width:32px; height:32px; border-radius:50%; background:rgba(31,42,54,.07); display:flex; align-items:center; justify-content:center; font-size:14px; color:var(--ink); }
+  .title { font-family:"New York",Georgia,serif; font-weight:700; font-size:32px; padding:4px 18px 6px; flex:none; display:flex; align-items:baseline; gap:8px; }
+  .title small { font:500 12px ui-monospace,Menlo,monospace; color:var(--soft); letter-spacing:.06em; }
+  .content { flex:1; overflow:hidden; position:relative; }
+  .tabbar { height:78px; border-top:1px solid var(--rule); display:flex; justify-content:space-around; padding-top:8px; flex:none; background:rgba(251,248,240,.95); }
+  .tabbar div { font-size:10px; color:var(--soft); text-align:center; } .tabbar div i { display:block; font-style:normal; font-size:19px; margin-bottom:2px; }
+  .tabbar .on { color:var(--red); }
+
+  .row { display:flex; gap:10px; padding:10px 16px; border-bottom:1px solid var(--rule); font-size:13px; }
+  .av { width:36px; height:36px; border-radius:50%; flex:none; color:#fff; font:600 13px -apple-system,system-ui; display:flex; align-items:center; justify-content:center; }
+  .row .m { flex:1; min-width:0; }
+  .row .l1 { display:flex; gap:6px; align-items:baseline; } .row .who { font-weight:600; flex:1; } .row .tm { font-size:11px; color:var(--soft); }
+  .row .sub { font-size:12.5px; } .row .pre { font-size:12px; color:var(--soft); }
+  .unread .who::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--red); margin-right:5px; vertical-align:1px; }
+  .sh { font:600 10px ui-monospace,Menlo,monospace; letter-spacing:.12em; color:var(--soft); padding:12px 16px 4px; display:flex; justify-content:space-between; }
+  .sh.red { color:var(--red); }
+  .chip { display:inline-block; padding:4px 10px; border-radius:99px; font-size:12px; border:1px solid rgba(31,42,54,.22); white-space:nowrap; }
+  .chip.on { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .chip .n { font:10px ui-monospace,Menlo,monospace; opacity:.75; margin-left:3px; }
+  .card { background:var(--paper2); border:1px solid rgba(31,42,54,.16); border-radius:14px; padding:12px 14px; }
+  .pill { display:inline-block; padding:5px 10px; border-radius:99px; font-size:11.5px; background:var(--paper2); border:1px solid rgba(31,42,54,.2); }
+  .pill.p { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .tag { font:9.5px ui-monospace,Menlo,monospace; color:var(--soft); border:1px solid var(--rule); border-radius:4px; padding:0 4px; letter-spacing:.04em; }
+  .fab { position:absolute; right:16px; bottom:14px; width:52px; height:52px; border-radius:50%; background:var(--red); color:#fff; display:flex; align-items:center; justify-content:center; font-size:22px; box-shadow:0 6px 18px rgba(191,56,41,.4); }
+  .swipe { position:relative; overflow:hidden; }
+  .swipe .bg { position:absolute; inset:0; display:flex; justify-content:flex-end; }
+  .swipe .bg span { width:70px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font-size:10px; gap:2px; }
+  .swipe .row { position:relative; background:var(--paper); transform:translateX(-140px); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inbox · five redesigns</h1>
+  <p>All five keep every feature the inbox has today: Needs you, the waterline, pinned, screener, snooze, swipe actions, bulk select, get to zero, catch me up, quick replies, waiting on a reply, ask your inbox, attachments, scheduled, read statuses, digest, bills, deliveries, trips, VIPs, rules, snippets and writing style. What changes is what's on screen first. Most of those tools sit behind the ••• menu today, so each design brings the useful ones out.</p>
+  <p>The ideas come from what people praise most in mail apps and what they ask for in reviews and forums:</p>
+  <div class="wants">
+    <div><b>Important first</b>Split real people from newsletters, receipts and pitches (Superhuman, HEY, Spark, Gmail tabs).</div>
+    <div><b>Get to zero fast</b>Swipes, one-tap actions, bulk clear, and never losing your place.</div>
+    <div><b>Catch me up</b>AI summaries and suggested replies, so you don't have to read every message (Shortwave, Gmail Gemini).</div>
+    <div><b>Don't let things slip</b>Snooze, follow-up nudges, and mail that turns into tasks or calendar events.</div>
+  </div>
+</header>
+
+<!-- ============ A ============ -->
+<section>
+  <div class="phone"><div class="scr">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●● ▮</span></div>
+    <div class="nav"><span class="ic">☰</span><span style="flex:1"></span><span class="ic">⌕</span><span class="ic">✎</span></div>
+    <div class="title">Inbox <small>3 NEED YOU</small></div>
+    <div style="display:flex;gap:6px;padding:0 16px 8px;overflow:hidden">
+      <span class="chip on">Needs you<span class="n">3</span></span><span class="chip">People<span class="n">8</span></span><span class="chip">Updates<span class="n">14</span></span><span class="chip">News<span class="n">9</span></span><span class="chip">Pitches</span>
+    </div>
+    <div class="content">
+      <div class="row unread"><div class="av" style="background:#5B6FB5">SL</div><div class="m"><div class="l1"><span class="who">Sam Lee</span><span class="tm">9:12</span></div><div class="sub ell">Contract draft for Thursday</div><div class="pre ell">Can you look over section 4 before we sign…</div></div></div>
+      <div class="swipe"><div class="bg"><span style="background:var(--meet)">◷<br>Snooze</span><span style="background:var(--calm)">✓<br>Done</span></div>
+      <div class="row unread"><div class="av" style="background:#2F9E8C">JP</div><div class="m"><div class="l1"><span class="who">Jo Park</span><span class="tm">8:40</span></div><div class="sub ell">Are we still on for lunch?</div><div class="pre ell">I can do 12:30 at the usual place if…</div></div></div></div>
+      <div class="row unread"><div class="av" style="background:#D9822B">DR</div><div class="m"><div class="l1"><span class="who">Dr. Rivera's office</span><span class="tm">Mon</span></div><div class="sub ell">Please confirm your appointment</div><div class="pre ell">Reply YES to confirm Dec 22 at 10:00…</div></div></div>
+      <div style="padding:14px 16px 6px;text-align:center;font:600 10px ui-monospace,Menlo,monospace;letter-spacing:.12em;color:var(--soft)">— ALL CAUGHT UP ON PEOPLE —</div>
+      <div class="sh">GET THROUGH IT</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:2px 16px">
+        <div class="card" style="padding:10px"><div style="font-size:16px">✦</div><div style="font-size:12.5px;font-weight:600">Catch me up</div><div class="pre" style="font-size:11px;color:var(--soft)">31 new since last night</div></div>
+        <div class="card" style="padding:10px"><div style="font-size:16px">⚡</div><div style="font-size:12.5px;font-weight:600">5 quick replies</div><div style="font-size:11px;color:var(--soft)">About 2 minutes</div></div>
+        <div class="card" style="padding:10px"><div style="font-size:16px">↩</div><div style="font-size:12.5px;font-weight:600">Waiting on reply</div><div style="font-size:11px;color:var(--soft)">2 overdue</div></div>
+        <div class="card" style="padding:10px"><div style="font-size:16px">?</div><div style="font-size:12.5px;font-weight:600">Screen 4 senders</div><div style="font-size:11px;color:var(--soft)">New to you</div></div>
+      </div>
+      <div class="fab">✎</div>
+    </div>
+    <div class="tabbar"><div><i>☀︎</i>Today</div><div class="on"><i>✉︎</i>Inbox</div><div><i>☑︎</i>Tasks</div><div><i>✎</i>Notes</div><div><i>⋯</i>More</div></div>
+  </div></div>
+  <div class="info">
+    <h2><span class="letter">A</span>Split Inbox</h2>
+    <div class="like">LIKE SUPERHUMAN · GMAIL TABS · SPARK</div>
+    <p>Chips across the top split your mail into Needs you, People, Updates, News and Pitches, each with a count. You open on Needs you, and everything else waits behind one tap.</p>
+    <ul>
+      <li>The most requested feature in mail apps: important mail separated from the noise.</li>
+      <li>The "Get through it" tools move out of the ••• menu into four cards below your mail.</li>
+      <li>Big, colored swipe actions (Done, Snooze, Task, Trash) that you can still customise.</li>
+      <li>Chips can be reordered or hidden, and you can add your own (VIPs, one account, a rule).</li>
+    </ul>
+    <div class="best">Best for: people with a lot of mail who want to deal with the important messages first. It's the most familiar of the five and changes the least about how the inbox works.</div>
+  </div>
+</section>
+
+<!-- ============ B ============ -->
+<section>
+  <div class="phone"><div class="scr">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●● ▮</span></div>
+    <div class="nav"><span class="ic">☰</span><span style="flex:1"></span><span class="ic">⌕</span><span class="ic">✎</span></div>
+    <div class="title">Inbox</div>
+    <div class="content" style="padding:0 14px">
+      <div class="card" style="background:var(--navy);color:var(--paper);border:none">
+        <div class="mono" style="color:var(--brass)">⚓ CAPTAIN'S BRIEF · 9:40</div>
+        <div class="serif" style="font-size:17px;margin:6px 0 8px;line-height:1.3">3 people need you. Everything else can wait.</div>
+        <div style="font-size:12.5px;line-height:1.55;color:rgba(243,238,226,.85)">• Sam wants the contract checked before Thursday.<br>• Your package arrives today, 2–6 pm.<br>• Electric bill $84.20 is due Dec 28.</div>
+        <div style="display:flex;gap:6px;margin-top:10px"><span class="pill" style="background:var(--brass);border:none;color:var(--navy)">Add bill to tasks</span><span class="pill" style="background:transparent;color:var(--paper);border-color:rgba(243,238,226,.35)">Ask your inbox…</span></div>
+      </div>
+      <div class="sh red" style="padding-left:2px">NEEDS A REPLY · 3</div>
+      <div class="card" style="padding:10px 12px;margin-bottom:8px">
+        <div style="display:flex;gap:8px;align-items:center"><div class="av" style="background:#2F9E8C;width:28px;height:28px;font-size:11px">JP</div><b style="font-size:13px;flex:1">Jo Park</b><span style="font-size:11px;color:var(--soft)">8:40</span></div>
+        <div style="font-size:12.5px;margin:6px 0">Asks if lunch at 12:30 tomorrow still works.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill p">Yes, see you then</span><span class="pill">Can we do 1?</span><span class="pill">✎ Write</span></div>
+      </div>
+      <div class="card" style="padding:10px 12px;margin-bottom:8px">
+        <div style="display:flex;gap:8px;align-items:center"><div class="av" style="background:#5B6FB5;width:28px;height:28px;font-size:11px">SL</div><b style="font-size:13px;flex:1">Sam Lee</b><span style="font-size:11px;color:var(--soft)">9:12</span></div>
+        <div style="font-size:12.5px;margin:6px 0">Wants section 4 of the contract reviewed by Thursday.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="pill p">☑︎ Make a task</span><span class="pill">I'll look tonight</span><span class="pill">Open</span></div>
+      </div>
+      <div class="sh" style="padding-left:2px">BUNDLED FOR LATER</div>
+      <div class="card" style="padding:0">
+        <div class="row" style="padding:9px 12px"><span style="width:22px">🔔</span><div class="m"><b>Updates</b> <span class="tag">14</span><div class="pre ell">Bank, school, two shipping notices…</div></div><span style="color:var(--soft)">›</span></div>
+        <div class="row" style="padding:9px 12px"><span style="width:22px">📰</span><div class="m"><b>Newsletters</b> <span class="tag">9</span><div class="pre ell">Read as a 4-minute digest</div></div><span style="color:var(--soft)">›</span></div>
+        <div class="row" style="padding:9px 12px;border:none"><span style="width:22px">🧾</span><div class="m"><b>Receipts & bills</b> <span class="tag">5</span><div class="pre ell">$212 this week</div></div><span style="color:var(--soft)">›</span></div>
+      </div>
+    </div>
+    <div class="tabbar"><div><i>☀︎</i>Today</div><div class="on"><i>✉︎</i>Inbox</div><div><i>☑︎</i>Tasks</div><div><i>✎</i>Notes</div><div><i>⋯</i>More</div></div>
+  </div></div>
+  <div class="info">
+    <h2><span class="letter">B</span>Captain's Brief</h2>
+    <div class="like">LIKE SHORTWAVE · GMAIL GEMINI SUMMARIES</div>
+    <p>The Captain reads your mail first. You open on a short brief, then cards for the people waiting on you, each with a one-line summary and suggested replies you can send with one tap. Everything else is bundled at the bottom.</p>
+    <ul>
+      <li>Answers "catch me up" without you asking; it refreshes as mail comes in.</li>
+      <li>Suggested replies use your writing style. Pitches never get suggested replies, as now.</li>
+      <li>One tap turns a message into a task, a calendar event or a bill reminder.</li>
+      <li>"Ask your inbox" is right in the brief instead of in a menu.</li>
+    </ul>
+    <div class="best">Best for: reading less. It's the most AI-led of the five. You can still switch to the full list, and the brief uses on-device models where it can.</div>
+  </div>
+</section>
+
+<!-- ============ C ============ -->
+<section>
+  <div class="phone"><div class="scr" style="background:var(--side)">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●● ▮</span></div>
+    <div class="nav"><span class="ic">✕</span><span style="flex:1;text-align:center;font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.1em;color:var(--soft)">4 OF 11 · ABOUT 3 MIN LEFT</span><span class="ic">≡</span></div>
+    <div style="height:4px;margin:10px 18px 0;border-radius:2px;background:rgba(31,42,54,.1)"><div style="width:36%;height:100%;border-radius:2px;background:var(--calm)"></div></div>
+    <div class="content" style="padding:16px 16px 0">
+      <div style="position:absolute;left:28px;right:28px;top:26px;height:430px;border-radius:18px;background:var(--paper2);opacity:.55;transform:rotate(-2deg)"></div>
+      <div class="card" style="position:relative;height:460px;border-radius:18px;padding:18px;box-shadow:0 10px 30px rgba(31,42,54,.15);display:flex;flex-direction:column">
+        <div style="display:flex;gap:10px;align-items:center"><div class="av" style="background:#5B6FB5">SL</div><div style="flex:1"><b>Sam Lee</b><div style="font-size:11.5px;color:var(--soft)">to you · 9:12 am</div></div><span class="tag">NEEDS YOU</span></div>
+        <div class="serif" style="font-size:20px;font-weight:600;margin:14px 0 8px">Contract draft for Thursday</div>
+        <div style="background:rgba(184,149,79,.14);border-radius:10px;padding:8px 10px;font-size:12px;margin-bottom:10px"><b style="color:#8A6B2E">⚓ In short:</b> wants section 4 checked before Thursday's signing.</div>
+        <div style="font-size:13px;line-height:1.55;color:#3A4552;flex:1;overflow:hidden">Hi — attached is the latest draft. Could you look over section 4 (payment terms) before we sign on Thursday? I think the 30-day window is fine but want a second pair of eyes. Thanks!</div>
+        <div class="card" style="padding:8px 10px;display:flex;gap:8px;align-items:center;font-size:12px"><span>📄</span><span style="flex:1">Contract_v3.pdf</span><span style="color:var(--soft)">240 KB</span></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:16px;padding:0 4px">
+        <div style="text-align:center;font-size:11px"><div style="width:54px;height:54px;border-radius:50%;background:var(--meet);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:4px">◷</div>Later</div>
+        <div style="text-align:center;font-size:11px"><div style="width:54px;height:54px;border-radius:50%;background:var(--warm);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:4px">☑︎</div>Task</div>
+        <div style="text-align:center;font-size:11px"><div style="width:54px;height:54px;border-radius:50%;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:4px">↩</div>Reply</div>
+        <div style="text-align:center;font-size:11px"><div style="width:54px;height:54px;border-radius:50%;background:var(--calm);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;margin-bottom:4px">✓</div>Done</div>
+      </div>
+      <div style="text-align:center;font-size:11px;color:var(--soft);margin-top:10px">Swipe right for Done · left for Later · up for Task</div>
+    </div>
+  </div></div>
+  <div class="info">
+    <h2><span class="letter">C</span>One at a Time</h2>
+    <div class="like">LIKE CARD-TRIAGE APPS · BUILT FOR ADHD</div>
+    <p>A focus mode for clearing the inbox. You see one email as a big card, with a one-line summary and four large buttons. Swipe it away and the next one appears. A progress bar and time estimate show how close you are to zero.</p>
+    <ul>
+      <li>No wall of mail, so it's easier to start: it's always just "this one".</li>
+      <li>Needs you comes first, then updates. Newsletters are skipped unless you ask for them.</li>
+      <li>A short celebration and streak when you reach zero; it ties into Keel's focus sessions.</li>
+      <li>The normal list is still there. Card mode starts from a "Clear my inbox" button, or can be the default.</li>
+    </ul>
+    <div class="best">Best for: the days the inbox feels like too much. It fits Keel's ADHD-first goal most closely, and works as a mode next to whichever list design you pick.</div>
+  </div>
+</section>
+
+<!-- ============ D ============ -->
+<section>
+  <div class="phone"><div class="scr">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●● ▮</span></div>
+    <div class="nav"><span class="ic">☰</span><span style="flex:1"></span><span class="ic">⌕</span><span class="ic">✎</span></div>
+    <div class="title">Inbox</div>
+    <div style="margin:0 16px 8px;display:flex;background:rgba(31,42,54,.08);border-radius:9px;padding:2px;font-size:12.5px;text-align:center">
+      <div style="flex:1;padding:6px;border-radius:7px;background:var(--paper2);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)">People</div><div style="flex:1;padding:6px">Reading</div><div style="flex:1;padding:6px">Admin</div>
+    </div>
+    <div class="content">
+      <div class="card" style="margin:2px 16px 6px;padding:10px 12px;display:flex;gap:10px;align-items:center;background:#FFF6E6;border-color:rgba(217,130,43,.35)">
+        <span style="font-size:18px">🛂</span><div style="flex:1;font-size:12.5px"><b>4 new senders</b> want in<div style="color:var(--soft);font-size:11.5px">Let them in or keep them out, forever</div></div><span class="pill p">Screen</span>
+      </div>
+      <div class="sh red">NEW FOR YOU</div>
+      <div class="row unread"><div class="av" style="background:#5B6FB5">SL</div><div class="m"><div class="l1"><span class="who">Sam Lee</span><span class="tm">9:12</span></div><div class="sub ell">Contract draft for Thursday</div></div></div>
+      <div class="row unread"><div class="av" style="background:#2F9E8C">JP</div><div class="m"><div class="l1"><span class="who">Jo Park</span><span class="tm">8:40</span></div><div class="sub ell">Are we still on for lunch?</div></div></div>
+      <div class="sh">PREVIOUSLY SEEN</div>
+      <div class="row" style="opacity:.75"><div class="av" style="background:#8A6B9E">AK</div><div class="m"><div class="l1"><span class="who">Alex Kim</span><span class="tm">Wed</span></div><div class="sub ell">Photos from Saturday</div></div></div>
+      <div class="row" style="opacity:.75"><div class="av" style="background:#B85C5C">ML</div><div class="m"><div class="l1"><span class="who">Morgan Lake</span><span class="tm">Tue</span></div><div class="sub ell">Re: Volunteer schedule</div></div></div>
+      <div class="sh">PEEK AT THE OTHER TRAYS</div>
+      <div style="display:flex;gap:8px;padding:2px 16px">
+        <div class="card" style="flex:1;padding:10px"><div class="mono">READING</div><div class="serif" style="font-size:15px;font-weight:600;margin-top:3px">9 newsletters</div><div style="font-size:11px;color:var(--soft)">Scroll them like a magazine</div></div>
+        <div class="card" style="flex:1;padding:10px"><div class="mono">ADMIN</div><div class="serif" style="font-size:15px;font-weight:600;margin-top:3px">📦 2 · 💳 3 · ✈︎ 1</div><div style="font-size:11px;color:var(--soft)">Deliveries, bills, trips</div></div>
+      </div>
+    </div>
+    <div class="tabbar"><div><i>☀︎</i>Today</div><div class="on"><i>✉︎</i>Inbox</div><div><i>☑︎</i>Tasks</div><div><i>✎</i>Notes</div><div><i>⋯</i>More</div></div>
+  </div></div>
+  <div class="info">
+    <h2><span class="letter">D</span>Three Trays</h2>
+    <div class="like">LIKE HEY'S SCREENER + SEPARATE FEED</div>
+    <p>Mail goes into three trays: People (real humans), Reading (newsletters, read like a magazine you scroll) and Admin (receipts, deliveries, bills, trips and account notices). New senders wait in the Screener until you let them in.</p>
+    <ul>
+      <li>Your People tray stays short and calm, with only humans you've said yes to.</li>
+      <li>Reading turns the newsletter digest into its own tray: full newsletters you scroll through, marked read as you go.</li>
+      <li>Admin brings Bills & money, Deliveries and Trips out of the menu: tracking, due dates and flight times at a glance.</li>
+      <li>The Screener is on screen whenever someone's waiting, instead of a small link.</li>
+    </ul>
+    <div class="best">Best for: people who want mail to feel calm and under control. It's the biggest change in how mail is sorted; your existing Updates / Newsletters / Pitches split maps onto the trays.</div>
+  </div>
+</section>
+
+<!-- ============ E ============ -->
+<section>
+  <div class="phone"><div class="scr">
+    <div class="status"><span>9:41</span><span class="island"></span><span>●●● ▮</span></div>
+    <div class="nav"><span class="ic">☰</span><span style="flex:1"></span><span class="ic">⌕</span><span class="ic">✎</span></div>
+    <div class="title">Inbox <small>SUN 20 DEC</small></div>
+    <div style="display:flex;gap:6px;padding:0 16px 8px"><span class="chip on">Now</span><span class="chip">Later<span class="n">6</span></span><span class="chip">Waiting<span class="n">4</span></span><span class="chip">Done</span></div>
+    <div class="content">
+      <div class="sh red">DO TODAY · 3 <span>~12 MIN</span></div>
+      <div class="row unread"><div style="width:18px;height:18px;border-radius:50%;border:1.6px solid rgba(31,42,54,.45);margin-top:2px;flex:none"></div><div class="m"><div class="l1"><span class="who">Reply to Jo Park</span><span class="tag">2 MIN</span></div><div class="pre ell">Lunch tomorrow at 12:30?</div></div></div>
+      <div class="row unread"><div style="width:18px;height:18px;border-radius:50%;border:1.6px solid rgba(31,42,54,.45);margin-top:2px;flex:none"></div><div class="m"><div class="l1"><span class="who">Review contract for Sam Lee</span><span class="tag">10 MIN</span></div><div class="pre ell">Section 4 · due Thu · 📄 Contract_v3.pdf</div></div></div>
+      <div class="row unread"><div style="width:18px;height:18px;border-radius:50%;border:1.6px solid rgba(31,42,54,.45);margin-top:2px;flex:none"></div><div class="m"><div class="l1"><span class="who">Confirm Dr. Rivera appt</span><span class="tag">1 MIN</span></div><div class="pre ell">Dec 22 at 10:00 · <span style="color:var(--meet)">＋ Add to calendar</span></div></div></div>
+      <div class="sh">COMING BACK</div>
+      <div class="row" style="opacity:.8"><span style="width:18px;color:var(--meet)">◷</span><div class="m"><div class="l1"><span class="who">Flight check-in opens</span><span class="tm">Tue 8am</span></div><div class="pre ell">Snoozed · Trip to Denver</div></div></div>
+      <div class="row" style="opacity:.8"><span style="width:18px;color:var(--meet)">◷</span><div class="m"><div class="l1"><span class="who">Electric bill · $84.20</span><span class="tm">Dec 27</span></div><div class="pre ell">Comes back the day before it's due</div></div></div>
+      <div class="sh">WAITING ON THEM</div>
+      <div class="row" style="opacity:.8"><span style="width:18px;color:var(--warm)">↩</span><div class="m"><div class="l1"><span class="who">Landlord · repair quote</span><span class="tm" style="color:var(--red)">5 days</span></div><div class="pre ell">No reply yet · <span style="color:var(--red)">Nudge</span></div></div></div>
+      <div style="margin:12px 16px 0;padding:9px 12px;border:1px dashed rgba(31,42,54,.25);border-radius:10px;font-size:12px;color:var(--soft);display:flex;gap:8px"><span>🌊</span><span style="flex:1">Below the waterline: 23 updates & newsletters</span><span>›</span></div>
+    </div>
+    <div class="tabbar"><div><i>☀︎</i>Today</div><div class="on"><i>✉︎</i>Inbox</div><div><i>☑︎</i>Tasks</div><div><i>✎</i>Notes</div><div><i>⋯</i>More</div></div>
+  </div></div>
+  <div class="info">
+    <h2><span class="letter">E</span>Mail as a To-Do List</h2>
+    <div class="like">LIKE SPARK'S SET ASIDE · AKIFLOW-STYLE</div>
+    <p>The inbox reads like a to-do list. Each email that needs you shows as an action ("Reply to Jo", "Review contract"), with a time estimate and a checkbox. Snoozed mail and mail you're waiting on get their own sections, so nothing slips.</p>
+    <ul>
+      <li>Now / Later / Waiting / Done replace the mailbox menu for daily use.</li>
+      <li>Do-today items can go straight to your Top 3 or the Today timeline.</li>
+      <li>Waiting on them shows how long it's been and offers a one-tap nudge (from Waiting on a reply).</li>
+      <li>Dates in mail become "Add to calendar" links right in the row.</li>
+    </ul>
+    <div class="best">Best for: people who live in Keel's Today and Tasks. It joins mail to the rest of the app most closely, and it's the most different from a normal mail app.</div>
+  </div>
+</section>
+
+<style>
+  .fm { max-width:1140px; margin:46px auto 0; padding:0 20px; }
+  .fm h2 { font-family:Georgia,serif; font-size:24px; margin:0 0 4px; }
+  .fm p { font-size:13.5px; color:var(--soft); margin:0 0 12px; line-height:1.5; }
+  .fm table { width:100%; border-collapse:collapse; background:var(--paper2); border-radius:12px; overflow:hidden; font-size:12px; }
+  .fm th { text-align:left; font:600 10px ui-monospace,Menlo,monospace; letter-spacing:.1em; color:var(--soft); padding:9px 10px; background:var(--side); position:sticky; top:0; }
+  .fm td { padding:6px 10px; border-top:1px solid var(--rule); vertical-align:top; line-height:1.35; }
+  .fm td:first-child { font-weight:600; width:200px; }
+  .fm tr.g td { background:var(--side); font:600 10.5px ui-monospace,Menlo,monospace; letter-spacing:.1em; color:var(--ink); }
+  .fm .up { color:var(--calm); font-weight:600; }
+</style>
+<div class="fm">
+  <h2>Every feature, and where it goes</h2>
+  <p>This is every inbox feature in the current code. None is removed in any design. <span class="up">Green</span> means it moves out of the ••• menu or a submenu onto the main screen, where it's easier to find. "Same" means it stays where it is today.</p>
+  <table>
+    <tr><th>Feature</th><th>A · Split</th><th>B · Brief</th><th>C · One at a time</th><th>D · Trays</th><th>E · To-do</th></tr>
+    <tr class="g"><td colspan="6">SORTING & VIEWS</td></tr>
+    <tr><td>Tabs: All, Priority, Updates, Newsletters, Sales & promos, Quick wins</td><td class="up">Chips on top</td><td>Bundles below brief</td><td>Card order (Priority first)</td><td>Mapped to People / Reading / Admin; All in sidebar</td><td>Now list + waterline</td></tr>
+    <tr><td>Needs you section</td><td class="up">Default chip</td><td class="up">Reply cards</td><td>First cards</td><td>"New for you"</td><td class="up">"Do today"</td></tr>
+    <tr><td>Waterline (updates below)</td><td>Below Needs you</td><td>Bundled for later</td><td>After Needs you</td><td>Reading / Admin trays</td><td>Waterline row</td></tr>
+    <tr><td>Pinned</td><td>Top of list</td><td>Above reply cards</td><td>First card</td><td>Top of People</td><td>Top of Now</td></tr>
+    <tr><td>Mailboxes: Inbox, Screener, Flagged, Snoozed, Awaiting reply, Sent, Archive</td><td>☰ menu</td><td>☰ menu</td><td>≡ menu</td><td>☰ menu; Screener banner</td><td class="up">Later = Snoozed, Waiting = Awaiting, Done = Archive</td></tr>
+    <tr><td>Account filter and colored account tags</td><td>☰ menu + chip</td><td>☰ menu</td><td>Tag on card</td><td>☰ menu</td><td>☰ menu</td></tr>
+    <tr><td>Bundles (archive a whole bundle)</td><td>In Updates chip</td><td class="up">Bundle rows</td><td>Bundle as one card</td><td>Admin tray</td><td>Below waterline</td></tr>
+    <tr><td>"Just arrived in Updates", Clear read</td><td>Updates chip</td><td>Bundle header</td><td>End screen</td><td>Tray header</td><td>Waterline</td></tr>
+    <tr><td>Show older mail</td><td>Same</td><td>Same</td><td>"Keep going"</td><td>Same</td><td>Same</td></tr>
+    <tr class="g"><td colspan="6">ACTIONS ON A MESSAGE</td></tr>
+    <tr><td>Swipe actions (Done, Trash, Task, Snooze, Pin, Read, Flag) + Swipe settings</td><td>Same, bigger</td><td>On cards + rows</td><td class="up">Big buttons + swipes</td><td>Same</td><td>Checkbox = Done; swipes</td></tr>
+    <tr><td>Snooze (presets + pick a date)</td><td>Swipe</td><td>Card button</td><td class="up">Later button</td><td>Swipe</td><td class="up">Later section</td></tr>
+    <tr><td>Make it a task</td><td>Swipe</td><td class="up">Card button</td><td class="up">Task button</td><td>Swipe</td><td class="up">Rows are tasks; send to Top 3</td></tr>
+    <tr><td>Long-press menu: Reply, Reply All, Forward, Open in New Window, Create Rule, Unsubscribe & archive all</td><td>Same</td><td>Same</td><td>••• on card</td><td>Same</td><td>Same</td></tr>
+    <tr><td>Bulk select: Archive, Read, Unread, Flag, Trash</td><td>Same</td><td>Same</td><td>n/a (list mode)</td><td>Same</td><td>Same</td></tr>
+    <tr><td>Mark all as read · Get me to zero (1 day / week / month)</td><td>••• menu</td><td>••• menu</td><td class="up">"Clear my inbox" start</td><td>••• menu</td><td>••• menu</td></tr>
+    <tr><td>Auto-advance after archive</td><td>Same</td><td>Same</td><td>Built in</td><td>Same</td><td>Same</td></tr>
+    <tr class="g"><td colspan="6">READING A MESSAGE (same reading screen in all five)</td></tr>
+    <tr><td>Reply / Reply All / Forward / Send, threads, pager</td><td colspan="5">Same reading screen. On iPad and Mac it opens beside the list or in a Logbook tab, never over it.</td></tr>
+    <tr><td>Keel-drafted reply in your voice</td><td>Same</td><td class="up">One-tap replies on cards</td><td class="up">Reply button drafts</td><td>Same</td><td>Same</td></tr>
+    <tr><td>Offer my times · Translate · Text the sender · About the sender · Mark sender VIP</td><td colspan="5">Same reading screen</td></tr>
+    <tr><td>Images blocked to stop tracking · Load images</td><td colspan="5">Same reading screen</td></tr>
+    <tr><td>Share with my team / shared email banner / review draft · Shared mailbox bar</td><td colspan="5">Same; the shared mailbox bar stays at the top of the list in every design</td></tr>
+    <tr><td>Open draft in Apple Mail · Edit · Delete draft</td><td colspan="5">Same</td></tr>
+    <tr class="g"><td colspan="6">TOOLS (today behind •••)</td></tr>
+    <tr><td>Catch me up</td><td class="up">Card</td><td class="up">The brief itself</td><td>Summary on each card</td><td>••• menu</td><td>••• menu</td></tr>
+    <tr><td>Clear 5 quick replies</td><td class="up">Card</td><td class="up">Reply cards</td><td>Quick-wins run</td><td>••• menu</td><td class="up">Tagged "2 min"</td></tr>
+    <tr><td>Waiting on a reply (follow-ups)</td><td class="up">Card</td><td>Brief mentions overdue</td><td>••• menu</td><td>••• menu</td><td class="up">Waiting section + Nudge</td></tr>
+    <tr><td>Screen new senders</td><td class="up">Card</td><td>Brief mentions</td><td>First cards</td><td class="up">Banner</td><td>Banner</td></tr>
+    <tr><td>Ask your inbox</td><td>Search bar</td><td class="up">In brief</td><td>••• menu</td><td>Search bar</td><td>Search bar</td></tr>
+    <tr><td>Search (all or this mailbox, filter chips, highlights, search all mail)</td><td colspan="5">Same in all five</td></tr>
+    <tr><td>Attachments · Scheduled to send · Read statuses</td><td colspan="5">••• menu under "Find" (same)</td></tr>
+    <tr><td>Newsletter digest</td><td>News chip</td><td class="up">Bundle row</td><td>Skipped unless asked</td><td class="up">Reading tray</td><td>Waterline</td></tr>
+    <tr><td>Bills & money · Deliveries · Trips</td><td>••• menu</td><td class="up">Brief + receipts bundle</td><td>••• menu</td><td class="up">Admin tray</td><td class="up">Coming back (bills, check-in)</td></tr>
+    <tr><td>Unsubscribe banner / review</td><td colspan="5">Same banner at the top of the list</td></tr>
+    <tr><td>Set up: VIPs, Rules, Snippets, Swipe actions, My writing style</td><td colspan="5">••• menu › Set up (same)</td></tr>
+    <tr><td>Compose · Connect your email</td><td>✎ button</td><td>✎ button</td><td>From list</td><td>✎ button</td><td>✎ button</td></tr>
+  </table>
+</div>
+
+<header style="padding-bottom:50px">
+  <p style="margin-top:30px"><b>On iPad and Mac</b> each design keeps the reading column we just built. Mail opens beside the list (or in a Logbook tab), never over it. A's chips, D's trays and E's sections become sidebar rows. B's brief sits above the list. C opens as a focused full-window mode.</p>
+  <p><b>Mixing:</b> C works as a mode inside any of the others, and B's brief can sit on top of A, D or E.</p>
+</header>
+</body>
+</html>
