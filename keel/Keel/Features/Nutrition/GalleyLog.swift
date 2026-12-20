@@ -116,9 +116,41 @@ struct GalleyLogBar: View {
     @State private var confirming: ConfirmSource?
     @State private var scanning = false
     @State private var snapping = false
+    /// Foods from the photo, waiting for the photo sheet to finish closing before the confirm card opens.
+    @State private var fromPhoto: [DetectedFood]?
     @FocusState private var focused: Bool
 
+    /// Predictions while you type one food: the built-in list at once, then products from the food database.
+    @State private var suggestions: [CatalogFood] = []
+    @State private var opening: String?
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            bar
+            // Shown while there's text, not only while the field has focus: tapping a row ends editing first.
+            if !text.isEmpty && !suggestions.isEmpty { suggestionList }
+        }
+        .task(id: text) { await predict() }
+        .onChange(of: dictation.text) { _, t in if dictation.listening { text = t } }
+        .fullScreenCover(isPresented: $scanning) { BarcodeReaderView() }
+        // The confirm card opens once the photo sheet has really closed (a fixed delay sometimes lost it, so nothing opened).
+        .sheet(isPresented: $snapping, onDismiss: {
+            if let found = fromPhoto, !found.isEmpty { confirming = .photo(found) }
+            fromPhoto = nil
+        }) {
+            NavigationStack {
+                MealScanView { items in
+                    fromPhoto = items.map { DetectedFood(food: $0.food, servings: $0.servings, confidence: 0.7) }
+                }
+            }
+        }
+        .sheet(item: $confirming) { src in
+            MealConfirmSheet(source: src)
+                .presentationDetents([.large])
+        }
+    }
+
+    private var bar: some View {
         HStack(spacing: 8) {
             TextField("", text: $text, prompt: Text(dictation.listening ? "Listening…" : "Describe, snap or scan a meal…").foregroundStyle(Color.white.opacity(0.6)), axis: .vertical)
                 .lineLimit(1...3)
@@ -140,22 +172,63 @@ struct GalleyLogBar: View {
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
         .background(DS.Palette.ink.opacity(0.96), in: .rect(cornerRadius: 24, style: .continuous))
         .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
-        .onChange(of: dictation.text) { _, t in if dictation.listening { text = t } }
-        .fullScreenCover(isPresented: $scanning) { BarcodeReaderView() }
-        .sheet(isPresented: $snapping) {
-            NavigationStack {
-                MealScanView { items in
-                    let found = items.map { DetectedFood(food: $0.food, servings: $0.servings, confidence: 0.7) }
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(450))     // the photo sheet closes first, then the confirm card opens
-                        confirming = .photo(found)
+    }
+
+    private var suggestionList: some View {
+        VStack(spacing: 0) {
+            ForEach(suggestions.prefix(6)) { f in
+                Button { choose(f) } label: {
+                    HStack(spacing: 10) {
+                        FoodThumb(food: f, size: 32)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(f.name).font(.subheadline).foregroundStyle(DS.Palette.ink).lineLimit(1)
+                            Text([f.brand.isEmpty ? nil : f.brand, f.serving, f.facts.calories == nil ? nil : "\(f.kcal) kcal"].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        if opening == f.id { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "plus.circle.fill").foregroundStyle(DS.Palette.accent) }
                     }
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Log \(f.name)")
+                if f.id != suggestions.prefix(6).last?.id { Divider().padding(.leading, 54) }
             }
         }
-        .sheet(item: $confirming) { src in
-            MealConfirmSheet(source: src)
-                .presentationDetents([.large])
+        .background(DS.Palette.elevated, in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(DS.Palette.ink.opacity(0.08)))
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func predict() async {
+        let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A whole meal ("2 eggs and toast") goes to the breakdown; predictions are for one food.
+        guard q.count >= 2, MealPhrase.parts(q).count == 1, !dictation.listening else {
+            if !suggestions.isEmpty { withAnimation(DS.spring) { suggestions = [] } }
+            return
+        }
+        let local = FoodCatalog.search(q, in: FoodCatalog.all, limit: 4)
+        withAnimation(DS.spring) { suggestions = local }
+        try? await Task.sleep(for: .milliseconds(200))
+        if Task.isCancelled { return }
+        let web = await FoodWebSearch.suggest(q)
+        if Task.isCancelled || text.trimmingCharacters(in: .whitespacesAndNewlines) != q { return }
+        let names = Set(local.map { $0.name.lowercased() })
+        withAnimation(DS.spring) { suggestions = local + web.filter { !names.contains($0.name.lowercased()) } }
+    }
+
+    /// A picked food goes to the same confirm card, with its real nutrition (looked up by barcode if needed).
+    private func choose(_ f: CatalogFood) {
+        opening = f.id
+        Task {
+            let full = await FoodWebSearch.complete(f)
+            opening = nil
+            focused = false
+            text = ""
+            suggestions = []
+            confirming = .food(full)
         }
     }
 
@@ -180,8 +253,13 @@ struct GalleyLogBar: View {
 enum ConfirmSource: Identifiable {
     case text(String)
     case photo([DetectedFood])
+    case food(CatalogFood)
     var id: String {
-        switch self { case .text(let t): "t:" + t; case .photo(let d): "p:" + d.map(\.id.uuidString).joined() }
+        switch self {
+        case .text(let t): "t:" + t
+        case .photo(let d): "p:" + d.map(\.id.uuidString).joined()
+        case .food(let f): "f:" + f.id
+        }
     }
 }
 
@@ -269,7 +347,7 @@ struct MealConfirmSheet: View {
 
     private var header: String {
         let how: String
-        switch source { case .text: how = "FROM WHAT YOU SAID"; case .photo: how = "FROM YOUR PHOTO" }
+        switch source { case .text: how = "FROM WHAT YOU SAID"; case .photo: how = "FROM YOUR PHOTO"; case .food: how = "FROM THE FOOD DATABASE" }
         return [how, cuisine.isEmpty ? nil : cuisine.uppercased(), Date().formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -376,6 +454,10 @@ struct MealConfirmSheet: View {
     private func start() async {
         defer { working = false }
         switch source {
+        case .food(let f):
+            title = f.brand.isEmpty ? f.name : "\(f.brand) \(f.name)"
+            rows = [Row(name: title, portion: f.serving, base: f.facts, confidence: f.facts.calories == nil ? 50 : 95)]
+            failed = f.facts.calories == nil
         case .photo(let found):
             title = found.count == 1 ? found[0].food.name : found.prefix(3).map(\.food.name).joined(separator: ", ")
             rows = found.map { Row(name: $0.food.name, portion: $0.food.serving, base: $0.food.facts.scaled($0.servings), confidence: Int($0.confidence * 100)) }

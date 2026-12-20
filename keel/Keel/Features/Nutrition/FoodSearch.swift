@@ -351,7 +351,9 @@ struct PlateItem: Identifiable, Hashable {
 @MainActor
 enum PlateLogger {
     /// Logs each item as its own entry (so you can delete one later), checked against your diet, and saved to Apple Health.
-    static func log(_ items: [PlateItem], meal: String, at date: Date, ctx: ModelContext) {
+    @discardableResult
+    static func log(_ items: [PlateItem], meal: String, at date: Date, ctx: ModelContext) -> [FoodEntry] {
+        var made: [FoodEntry] = []
         for item in items {
             let f = item.food
             let ingredients = f.ingredients.isEmpty ? f.name : f.ingredients
@@ -363,8 +365,10 @@ enum PlateLogger {
             e.barcode = f.barcode
             e.date = date
             MyFoods.remember(f)
+            made.append(e)
         }
         try? ctx.save()
+        return made
     }
 }
 
@@ -477,6 +481,10 @@ struct LogFoodView: View {
     @State private var estimating = false
     @State private var mine: [CatalogFood] = []
     @State private var pool: [CatalogFood] = FoodCatalog.all
+    /// What was just logged, shown at the top: if this screen can't close itself (it's a tab, or the review sheet
+    /// was still closing), you still see that it worked, and can log the next thing straight away.
+    @State private var justLogged: String?
+    @State private var leaveAfterReview = false
 
     init(startWithCamera: Bool = false) {
         let start = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
@@ -506,6 +514,18 @@ struct LogFoodView: View {
 
     var body: some View {
         List {
+            if let justLogged, query.isEmpty, plate.isEmpty {
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(DS.Palette.calm)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Logged").font(DS.Font.headline)
+                            Text(justLogged).font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
             if query.isEmpty {
                 Section {
                     FoodActionStrip {
@@ -648,7 +668,10 @@ struct LogFoodView: View {
             }
         }
         .sheet(isPresented: $scanning) { NavigationStack { FoodScanView() } }
-        .sheet(isPresented: $reviewing) {
+        .sheet(isPresented: $reviewing, onDismiss: {
+            // Logged from the review sheet: leave only once it has closed (closing both at once left this screen stuck).
+            if leaveAfterReview { leaveAfterReview = false; dismiss() }
+        }) {
             NavigationStack { PlateReview(plate: $plate, meal: $meal, when: $when) { logPlate() } }
                 .presentationDetents([.medium, .large])
         }
@@ -693,10 +716,31 @@ struct LogFoodView: View {
     }
 
     private func logPlate() {
-        PlateLogger.log(plate, meal: meal, at: when, ctx: ctx)
-        plate = []
-        reviewing = false
-        dismiss()
+        guard !plate.isEmpty else { return }
+        let items = plate
+        let made = PlateLogger.log(items, meal: meal, at: when, ctx: ctx)
+        let kcal = Int(items.reduce(0) { $0 + ($1.facts.calories ?? 0) }.rounded())
+        let names = items.map(\.food.name).joined(separator: ", ")
+        let summary = "\(meal.capitalized) · \(items.count) item\(items.count == 1 ? "" : "s") · \(kcal) kcal"
+        Haptics.success()
+        UndoCenter.shared.offer("Logged \(summary)", undo: { [ctx] in
+            made.forEach { NutritionLog.delete($0, ctx: ctx) }
+            try? ctx.save()
+        })
+        // A fresh screen for the next thing: nothing left over from this meal.
+        withAnimation(DS.spring) {
+            plate = []
+            query = ""
+            web = []
+            justLogged = summary + " — " + names
+        }
+        when = Date()
+        if reviewing {
+            leaveAfterReview = true
+            reviewing = false
+        } else {
+            dismiss()
+        }
     }
 
     private func estimate() async {

@@ -35,6 +35,7 @@ enum NutritionLog {
         Haptics.success()
         Task {
             await MicroFill.fill(e, ctx: ctx)          // vitamins & minerals for foods that came without them
+            guard !e.isDeleted, e.modelContext != nil else { return }      // undone straight away: nothing to save
             await NutritionHealth.save(e); try? ctx.save()
         }
     }

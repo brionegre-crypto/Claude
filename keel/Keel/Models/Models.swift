@@ -823,6 +823,15 @@ struct StoredAttachment: Codable {
     var pillsLeft: Int?                         // optional refill tracking
     var refillAt: Int = 7                       // warn when this many are left
     var createdAt: Date = Date()
+    // From the prescription label (scanned or typed); all optional.
+    var directions: String = ""                 // "Take 1 tablet by mouth twice daily"
+    var rxNumber: String = ""
+    var pharmacy: String = ""
+    var prescriber: String = ""
+    var rxcui: String = ""                      // RxNorm id, when matched to the drug database
+    var refillsLeft: Int?
+    var lastFilled: Date?
+    var asNeeded: Bool = false                  // PRN: no scheduled reminders
 
     init(name: String, dose: String = "", times: [Int] = [480]) {
         self.name = name

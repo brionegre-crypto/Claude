@@ -18,6 +18,7 @@ enum MicroFill {
     static func fill(_ e: FoodEntry, grams: Double? = nil, ctx: ModelContext) async {
         guard e.facts.micros?.isEmpty ?? true, (e.facts.calories ?? 0) > 5 else { return }
         guard let per = await lookup(e.name) else { return }
+        guard !e.isDeleted, e.modelContext != nil else { return }      // undone while the lookup was out
         let kcal = e.facts.calories ?? 0
         var k = kcal / max(per.kcal, 1)                       // hundreds of grams eaten, by calories
         if let g = grams, g > 0 {
