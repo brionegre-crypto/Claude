@@ -11,8 +11,10 @@ import UIKit
 final class CalendarService {
     static let shared = CalendarService()
     let store = EKEventStore()
-    private(set) var hasCalendarAccess = false
-    private(set) var hasReminderAccess = false
+    // Read from iOS straight away (they used to start as "no" until the first sync asked, so Today, the calendar and
+    // widgets opened empty for a moment).
+    private(set) var hasCalendarAccess = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    private(set) var hasReminderAccess = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
 
     func requestAccess() async {
         hasCalendarAccess = (try? await store.requestFullAccessToEvents()) ?? false
