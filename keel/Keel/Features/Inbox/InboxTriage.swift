@@ -104,7 +104,14 @@ struct InboxTriageView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $opened) { e in EmailDetailView(email: e) }
         }
+        // The app's Undo toast lives under this full-screen cover, so it's shown here too, just above the buttons.
+        .overlay(alignment: .bottom) { UndoToast().offset(y: -40) }
         .sheet(item: $reply) { ComposeView(draft: $0) }
+        .onChange(of: snoozing) { _, on in if !on { withAnimation(DS.spring) { drag = .zero } } }
+        // Archived or deleted from the full email: that card is finished, move on.
+        .onChange(of: opened) { _, now in
+            if now == nil, let e = current, e.isArchived { cleared += 1; next() }
+        }
         .confirmationDialog("Bring it back…", isPresented: $snoozing, titleVisibility: .visible) {
             ForEach(InboxView.snoozeOptions(), id: \.0) { option in
                 Button("\(option.0) · \(option.1.formatted(date: .abbreviated, time: .shortened))") {
@@ -205,11 +212,12 @@ struct InboxTriageView: View {
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(DS.Palette.warmth.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
             }
-            ScrollView {
-                Text(preview(e)).font(.callout).foregroundStyle(DS.Palette.ink.opacity(0.85))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollIndicators(.hidden)
+            Text(preview(e)).font(.callout).foregroundStyle(DS.Palette.ink.opacity(0.85))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .contentShape(Rectangle())
+                .onTapGesture { opened = e }
             HStack {
                 if e.hasAttachments {
                     Label("Attachments", systemImage: "paperclip").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
@@ -325,14 +333,20 @@ struct InboxTriageView: View {
         .onAppear {
             guard cleared > 0 else { return }
             Haptics.milestone()
-            if source.allSatisfy(\.isArchived) { Momentum.recordInboxZero() }
+            let open = FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isArchived })
+            if (try? ctx.fetchCount(open)) == 0 { Momentum.recordInboxZero() }
         }
     }
 
     // MARK: Building the queue
 
+    /// Matches the inbox's Needs you list (unread, from a real person, not you, not a machine), plus the stricter
+    /// "waiting on your reply" check, so the cards agree with what you just saw in the list.
     private func needsYou(_ e: EmailMessage) -> Bool {
-        !myAddresses.contains(e.from.lowercased()) && MailNoise.needsYou(e, myAddresses: myAddresses)
+        guard !myAddresses.contains(e.from.lowercased()) else { return false }
+        if MailNoise.needsYou(e, myAddresses: myAddresses) { return true }
+        return !e.isRead && !MailNoise.isMachineSender(e) && AutoDrafts.isRealPerson(e)
+            && e.receivedAt > Date().addingTimeInterval(-72 * 3600)
     }
 
     private func build() {
@@ -375,7 +389,9 @@ struct InboxTriageView: View {
 
     private func conversation(_ e: EmailMessage) -> [EmailMessage] {
         guard threaded, !e.threadId.isEmpty else { return [e] }
-        let group = source.filter { $0.threadId == e.threadId && $0.accountId == e.accountId && !$0.isArchived }
+        let tid = e.threadId, acc = e.accountId
+        let d = FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.threadId == tid && $0.accountId == acc && !$0.isArchived })
+        let group = (try? ctx.fetch(d)) ?? []
         return group.isEmpty ? [e] : group
     }
 
@@ -386,13 +402,23 @@ struct InboxTriageView: View {
         }
     }
 
+    /// Undo: show that card again.
+    private func back(to e: EmailMessage) {
+        guard let i = queue.firstIndex(where: { $0.id == e.id }), i < index else { return }
+        withAnimation(DS.spring) {
+            cleared = max(0, cleared - 1)
+            index = i
+            drag = .zero
+        }
+    }
+
     private func skip() {
         guard current != nil else { return }
         Haptics.tap()
         next()
     }
 
-    private func done(_ e: EmailMessage) {
+    private func done(_ e: EmailMessage, message: String? = nil) {
         if !e.isRead { InboxBrain.record(.ignored, sender: e.from, name: e.fromName, ctx: ctx) }
         let group = conversation(e)
         for m in group { m.isArchived = true; m.isRead = true; m.snoozedUntil = nil }
@@ -400,8 +426,8 @@ struct InboxTriageView: View {
         Haptics.success()
         let p = provider(for: e)
         let ids = group.map(\.providerMessageId)
-        UndoCenter.shared.offer(group.count > 1 ? "Archived conversation" : "Archived",
-                                undo: { withAnimation { for m in group { m.isArchived = false } } },
+        UndoCenter.shared.offer(message ?? (group.count > 1 ? "Archived conversation" : "Archived"),
+                                undo: { withAnimation { for m in group { m.isArchived = false } }; back(to: e) },
                                 commit: { Task { for id in ids { try? await p?.archive(id) } } })
         next()
     }
@@ -411,7 +437,8 @@ struct InboxTriageView: View {
         e.isArchived = true
         cleared += 1
         Haptics.tap()
-        UndoCenter.shared.notify("Back \(date.formatted(.relative(presentation: .named)))")
+        UndoCenter.shared.offer("Back \(date.formatted(.relative(presentation: .named)))",
+                                undo: { e.snoozedUntil = nil; e.isArchived = false; back(to: e) })
         next()
     }
 
@@ -421,8 +448,8 @@ struct InboxTriageView: View {
         t.sourceEmailId = e.id
         ctx.insert(t)
         try? CalendarService.shared.push(t)
-        UndoCenter.shared.notify("Task made · the email is linked to it")
-        done(e)
+        e.isRead = true
+        done(e, message: "Task made · email archived")
     }
 
     private func startReply(_ e: EmailMessage) {
