@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Combine
 import SwiftData
 #if !targetEnvironment(macCatalyst)
 import ActivityKit
@@ -36,26 +37,37 @@ final class ShutdownManager {
     /// The apps and sites you picked to block. Saved, so they're still blocked after Keel restarts (they used
     /// to be forgotten on every launch, so a later focus session blocked nothing).
     var selection: FamilyActivitySelection = ShutdownManager.savedSelection() {
-        didSet { if let d = try? JSONEncoder().encode(selection) { UserDefaults.standard.set(d, forKey: Self.selectionKey) } }
+        didSet {
+            if let d = try? JSONEncoder().encode(selection) {
+                UserDefaults.standard.set(d, forKey: Self.selectionKey)
+                // Kept in the App Group too: scheduled blocks (run by iOS while Keel is closed) always use the apps
+                // you picked last, and the list survives if Keel's own settings are ever reset.
+                ScheduledBlocks.group?.set(d, forKey: "focus.schedule.selection")
+            }
+        }
     }
     private static let selectionKey = "focus.block.selection"
     private static func savedSelection() -> FamilyActivitySelection {
-        guard let d = UserDefaults.standard.data(forKey: selectionKey), let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: d) else { return FamilyActivitySelection() }
+        let d = UserDefaults.standard.data(forKey: selectionKey) ?? ScheduledBlocks.group?.data(forKey: "focus.schedule.selection")
+        guard let d, let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: d) else { return FamilyActivitySelection() }
         return s
     }
     var hasBlockList: Bool { !selection.applicationTokens.isEmpty || !selection.categoryTokens.isEmpty || !selection.webDomainTokens.isEmpty }
     #else
     var hasBlockList: Bool { false }
     #endif
-    /// Screen Time permission, read from the system (it used to start as "no" on every launch until you opened
-    /// the app picker again, so focus skipped blocking).
+    /// Screen Time permission. iOS often reports "not decided" for a moment after Keel opens, even when you allowed
+    /// it long ago, and Keel used to take that as "not allowed": the Focus screen asked to connect again and a
+    /// Shield focus skipped blocking. Now Keel remembers that you allowed it, listens for the real answer from iOS,
+    /// and only forgets when iOS says it was actually turned off.
     private(set) var isAuthorized: Bool = {
         #if targetEnvironment(macCatalyst)
         false
         #else
-        AuthorizationCenter.shared.authorizationStatus == .approved
+        AuthorizationCenter.shared.authorizationStatus == .approved || UserDefaults.standard.bool(forKey: ShutdownManager.approvedKey)
         #endif
     }()
+    private static let approvedKey = "focus.screenTime.approved"
     private(set) var active: FocusSession?
     private(set) var level: Level = .soft
     var endsAt: Date? { active.map { $0.startedAt.addingTimeInterval(Double($0.plannedMinutes * 60)) } }
@@ -63,22 +75,77 @@ final class ShutdownManager {
     /// Why app blocking isn't available, if it isn't (shown in the Focus screen instead of failing silently).
     private(set) var blockingUnavailableReason: String?
 
+    #if !targetEnvironment(macCatalyst)
+    @ObservationIgnored private var statusWatch: AnyCancellable?
+    private init() {
+        // The real permission arrives from iOS a moment after launch, and again whenever it changes in Settings.
+        statusWatch = AuthorizationCenter.shared.$authorizationStatus
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in MainActor.assumeIsolated { self?.statusChanged(status) } }
+    }
+
+    private func statusChanged(_ status: AuthorizationStatus) {
+        switch status {
+        case .approved:
+            isAuthorized = true
+            blockingUnavailableReason = nil
+            UserDefaults.standard.set(true, forKey: Self.approvedKey)
+        case .denied:
+            isAuthorized = false
+            UserDefaults.standard.set(false, forKey: Self.approvedKey)
+        default:
+            break   // "not decided" right after launch: keep what Keel last knew
+        }
+    }
+    #else
+    private init() {}
+    #endif
+
+    /// Re-checks permission when Keel comes back to the screen (you may have changed it in Settings).
+    func refreshAuthorization() {
+        #if !targetEnvironment(macCatalyst)
+        statusChanged(AuthorizationCenter.shared.authorizationStatus)
+        #endif
+    }
+
     func authorize() async {
         #if targetEnvironment(macCatalyst)
         isAuthorized = false
         blockingUnavailableReason = "Blocking apps uses Screen Time on iPhone. On Mac, focus hides your inbox and holds Keel's alerts."
         #else
         // Already allowed: never ask again (Screen Time permission lasts until you turn it off in Settings).
-        if AuthorizationCenter.shared.authorizationStatus == .approved { isAuthorized = true; blockingUnavailableReason = nil; return }
-        do {
-            try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
-            isAuthorized = AuthorizationCenter.shared.authorizationStatus == .approved
-            blockingUnavailableReason = isAuthorized ? nil : "Screen Time permission wasn't granted. You can allow it in Settings → Screen Time."
-        } catch {
-            isAuthorized = false
-            // Simulator, or a TestFlight build before Apple approves the FamilyControls entitlement.
-            blockingUnavailableReason = "App blocking isn't available in this build yet. Soft focus still hides your inbox and holds Keel's alerts."
+        if AuthorizationCenter.shared.authorizationStatus == .approved { statusChanged(.approved); return }
+        for attempt in 0..<2 {
+            do {
+                // Asking again when it's already allowed shows nothing and just confirms it, so this also fixes the
+                // "not decided yet" moment after launch.
+                try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+                statusChanged(.approved)
+                return
+            } catch let error as FamilyControlsError {
+                switch error {
+                case .networkError where attempt == 0:
+                    try? await Task.sleep(for: .seconds(1)); continue          // a blip talking to Apple: try once more
+                case .networkError:
+                    blockingUnavailableReason = "Couldn't reach Apple to turn on app blocking. Check your connection and try again."
+                case .authorizationCanceled:
+                    blockingUnavailableReason = nil                               // you closed the prompt; nothing to warn about
+                case .restricted:
+                    blockingUnavailableReason = "Screen Time is restricted on this iPhone (by a parent or a work profile), so Keel can't block apps."
+                case .authorizationConflict:
+                    blockingUnavailableReason = "Another app is managing Screen Time on this iPhone. Turn it off there, then try again."
+                case .unavailable, .invalidAccountType:
+                    blockingUnavailableReason = "App blocking isn't available in this build yet. Soft focus still hides your inbox and holds Keel's alerts."
+                default:
+                    blockingUnavailableReason = "Screen Time permission wasn't granted. You can allow it in Settings → Screen Time."
+                }
+            } catch {
+                blockingUnavailableReason = "Screen Time permission wasn't granted. You can allow it in Settings → Screen Time."
+            }
+            break
         }
+        // Whatever the error, trust what iOS now says.
+        if AuthorizationCenter.shared.authorizationStatus == .approved { statusChanged(.approved) }
         #endif
     }
 
@@ -123,8 +190,11 @@ final class ShutdownManager {
         BreakReminders.schedule(skipUntil: Date().addingTimeInterval(Double(minutes * 60)))   // no breaks mid-focus
         self.level = level
         #if !targetEnvironment(macCatalyst)
-        isAuthorized = AuthorizationCenter.shared.authorizationStatus == .approved
-        if level != .soft, isAuthorized {
+        refreshAuthorization()
+        // Blocks whenever there's something to block. If iOS hasn't confirmed permission yet this moment, the
+        // shields are still written: iOS applies them when allowed and ignores them when not, so a slow answer
+        // from iOS never turns a Shield focus into an unblocked one.
+        if level != .soft, hasBlockList {
             store.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
             store.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)
             store.shield.webDomains = selection.webDomainTokens.isEmpty ? nil : selection.webDomainTokens

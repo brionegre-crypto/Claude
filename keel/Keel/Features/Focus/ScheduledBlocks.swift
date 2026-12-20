@@ -83,23 +83,77 @@ enum ScheduledBlocks {
         #endif
     }
 
+    #if !targetEnvironment(macCatalyst)
+    /// The same named store Keel's Focus helper uses (named stores are shared between Keel and its helper).
+    private static let scheduleStore = ManagedSettingsStore(named: .init("keel.schedule"))
+    #endif
+
+    private static func weeklyNames(_ schedules: [BlockSchedule]) -> [DeviceActivityName: (BlockSchedule, Int)] {
+        var out: [DeviceActivityName: (BlockSchedule, Int)] = [:]
+        for s in schedules where s.on && s.end > s.start {
+            for day in s.weekdays { out[DeviceActivityName("keel.\(s.id.uuidString).\(day)")] = (s, day) }
+        }
+        return out
+    }
+
+    private static func window(_ s: BlockSchedule, day: Int) -> DeviceActivitySchedule {
+        DeviceActivitySchedule(intervalStart: DateComponents(hour: s.start / 60, minute: s.start % 60, weekday: day),
+                               intervalEnd: DateComponents(hour: s.end / 60, minute: s.end % 60, weekday: day), repeats: true)
+    }
+
+    /// A schedule covers this minute.
+    private static func coversNow(_ schedules: [BlockSchedule]) -> Bool {
+        let c = Calendar.current.dateComponents([.weekday, .hour, .minute], from: Date())
+        let now = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        return schedules.contains { $0.on && $0.weekdays.contains(c.weekday ?? 0) && now >= $0.start && now < $0.end }
+    }
+
     /// One repeating window per weekday per schedule.
     static func apply(_ schedules: [BlockSchedule]) {
         #if !targetEnvironment(macCatalyst)
         let center = DeviceActivityCenter()
         // Only the weekly schedules are replaced here; one-off focus-block windows keep running.
         center.stopMonitoring(center.activities.filter { !$0.rawValue.hasPrefix("keel.block.") })
-        for s in schedules where s.on && s.end > s.start {
-            for day in s.weekdays {
-                let name = DeviceActivityName("keel.\(s.id.uuidString).\(day)")
-                let sched = DeviceActivitySchedule(
-                    intervalStart: DateComponents(hour: s.start / 60, minute: s.start % 60, weekday: day),
-                    intervalEnd: DateComponents(hour: s.end / 60, minute: s.end % 60, weekday: day), repeats: true)
-                try? center.startMonitoring(name, during: sched)
-            }
+        // Stopping a window that's running means iOS never tells the helper it ended, so its block used to stay on
+        // for good after you edited a schedule mid-window. Lift it here, then put it back below if a window still
+        // covers now.
+        scheduleStore.clearAllSettings()
+        for (name, v) in weeklyNames(schedules) {
+            try? center.startMonitoring(name, during: window(v.0, day: v.1))
         }
+        if coversNow(schedules) { shieldNow() }
         #endif
     }
+
+    /// Run when Keel comes back to the screen: puts back any weekly window iOS dropped (after an update or a restore),
+    /// without touching the ones that are running, and makes sure a window that covers now is really blocking.
+    static func ensureRunning() {
+        #if !targetEnvironment(macCatalyst)
+        guard available else { return }
+        let schedules = all
+        let center = DeviceActivityCenter()
+        let running = Set(center.activities)
+        let wanted = weeklyNames(schedules)
+        for (name, v) in wanted where !running.contains(name) {
+            try? center.startMonitoring(name, during: window(v.0, day: v.1))
+        }
+        // Windows that were deleted or switched off but are still registered.
+        let stale = running.filter { !$0.rawValue.hasPrefix("keel.block.") && wanted[$0] == nil }
+        if !stale.isEmpty { center.stopMonitoring(Array(stale)) }
+        if coversNow(schedules) { shieldNow() } else if !stale.isEmpty { scheduleStore.clearAllSettings() }
+        #endif
+    }
+
+    #if !targetEnvironment(macCatalyst)
+    private static func shieldNow() {
+        guard let d = group?.data(forKey: "focus.schedule.selection"),
+              let sel = try? JSONDecoder().decode(FamilyActivitySelection.self, from: d) else { return }
+        scheduleStore.shield.applications = sel.applicationTokens.isEmpty ? nil : sel.applicationTokens
+        scheduleStore.shield.applicationCategories = sel.categoryTokens.isEmpty ? nil : .specific(sel.categoryTokens)
+        scheduleStore.shield.webDomains = sel.webDomainTokens.isEmpty ? nil : sel.webDomainTokens
+        scheduleStore.application.denyAppRemoval = true
+    }
+    #endif
 }
 
 struct ScheduledBlocksView: View {
