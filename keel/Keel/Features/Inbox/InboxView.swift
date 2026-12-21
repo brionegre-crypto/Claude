@@ -145,6 +145,8 @@ struct InboxView: View {
         return (q.phrases + q.words + q.subject + q.from).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
     }
 
+    @AppStorage("inbox.header.show") private var showInboxHeader = true      // Inbox settings → Header
+
     private var inboxHorizonDetail: String {
         let unread = mailboxEmails.filter { !$0.isRead }
         let people = unread.filter { AutoDrafts.isRealPerson($0) }.count
@@ -498,10 +500,12 @@ struct InboxView: View {
                 }
             }
             if mailbox == .inbox && search.isEmpty && !selecting {
+                if showInboxHeader {
                 HorizonHeader(title: ChartNames.title("inbox", fallback: "Inbox"), detail: inboxHorizonDetail, compact: true)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 4, trailing: 12))
                     .selectionDisabled()
+                }
                 InboxTabBar(items: MailTabs.visibleItems, selected: $tabRaw, counts: tabBarCounts, hideCounts: calm)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))

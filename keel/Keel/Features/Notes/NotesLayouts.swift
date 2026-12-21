@@ -96,6 +96,33 @@ struct NotesLayoutHost: View {
     @AppStorage(ScreenDesign.notes.sectionsKey) private var sectionsRaw = ""
     @AppStorage(ScreenDesign.notes.lookKey) private var look = "app"
     @State private var skipped: Set<UUID> = []
+    /// Folders and sections, worked out once when the notes change (not for every card on every redraw).
+    @State private var cache = NotesCache()
+
+    private struct NotesCache {
+        var key = ""
+        var folders: [(String, [Note])] = []
+        var sections: [NotesSection: [Note]] = [:]
+    }
+
+    private var cacheKey: String {
+        let pinned = notes.reduce(0) { n, note in n + (note.isPinned ? 1 : 0) }
+        let edited = notes.first?.updatedAt.timeIntervalSince1970 ?? 0
+        let day = Calendar.current.component(.day, from: Date())
+        return "\(MailRevision.shared.notes)|\(notes.count)|\(edited)|\(pinned)|\(day)"
+    }
+
+    private func rebuild() {
+        let key = cacheKey
+        guard key != cache.key else { return }
+        var c = NotesCache()
+        c.key = key
+        c.folders = computeFolders()
+        for s in NotesSection.allCases { c.sections[s] = computeItems(s) }
+        cache = c
+    }
+
+    private func rebuildNow() { cache.key = ""; rebuild() }
 
     private var sections: [NotesSection] { ScreenDesign.onSections(sectionsRaw, off: [.databases, .untitled]) }
 
@@ -114,6 +141,8 @@ struct NotesLayoutHost: View {
             .padding(.horizontal, DS.Space.m)
         }
         .designBackground(look, harbour: layout == .harbour)
+        .onAppear { rebuild() }
+        .onChange(of: cacheKey) { _, _ in rebuild() }
     }
 
     // MARK: Sorting
@@ -122,7 +151,10 @@ struct NotesLayoutHost: View {
     private func name(_ n: Note) -> String { n.title.isEmpty ? "Untitled" : n.title }
     private func snippet(_ n: Note) -> String { n.isLocked ? "Locked" : NoteSnippet.text(n) }
 
-    private func items(_ s: NotesSection) -> [Note] {
+    private func items(_ s: NotesSection) -> [Note] { cache.key.isEmpty ? computeItems(s) : (cache.sections[s] ?? []) }
+    private var folders: [(String, [Note])] { cache.key.isEmpty ? computeFolders() : cache.folders }
+
+    private func computeItems(_ s: NotesSection) -> [Note] {
         let cal = Calendar.current
         switch s {
         case .pinned: return notes.filter(\.isPinned)
@@ -138,7 +170,7 @@ struct NotesLayoutHost: View {
         }
     }
 
-    private var folders: [(String, [Note])] {
+    private func computeFolders() -> [(String, [Note])] {
         var map: [String: [Note]] = [:]
         for n in notes { map[n.folder ?? "No folder", default: []].append(n) }
         return map.keys.sorted { a, b in a == "No folder" ? false : b == "No folder" ? true : a < b }.map { k in (k, map[k] ?? []) }
@@ -148,7 +180,7 @@ struct NotesLayoutHost: View {
 
     @ViewBuilder private func menu(_ n: Note) -> some View {
         Button { open(n) } label: { Label("Open", systemImage: "doc.text") }
-        Button { n.isPinned.toggle(); try? ctx.save(); Haptics.tap() } label: { Label(n.isPinned ? "Unpin" : "Pin", systemImage: "pin") }
+        Button { n.isPinned.toggle(); try? ctx.save(); rebuildNow(); Haptics.tap() } label: { Label(n.isPinned ? "Unpin" : "Pin", systemImage: "pin") }
     }
 
     private func icon(_ n: Note) -> some View {
@@ -408,7 +440,7 @@ struct NotesLayoutHost: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.Palette.elevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 HStack(spacing: 10) {
-                    lane("Pin", "pin", "1") { n.isPinned = true; try? ctx.save(); Haptics.tap() }
+                    lane("Pin", "pin", "1") { n.isPinned = true; try? ctx.save(); rebuildNow(); Haptics.tap() }
                     lane("Open", "doc.text", "2") { open(n) }
                     lane("Skip", "forward", "3") { skipped.insert(n.id) }
                 }

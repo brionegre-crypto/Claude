@@ -18,10 +18,16 @@ struct TodayView: View {
     @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.original.rawValue
     @AppStorage(ScreenDesign.today.lookKey) private var designLook = "app"
     private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .original }
-    private var designDay: HomeDay {
+    /// Worked out when tasks change or the minute turns, not on every redraw (it reads the calendar).
+    @State private var designDayCache: HomeDay?
+    private var designDayKey: String {
+        "\(designRaw)|\(MailRevision.shared.tasks)|\(tasks.count)|\(tasks.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(Date().timeIntervalSince1970 / 60))"
+    }
+    private func rebuildDesignDay() {
+        guard todayDesign != .original else { designDayCache = nil; return }
         let cal = Calendar.current
         let done = recentlyDone.filter { $0.completedAt.map { cal.isDateInToday($0) } ?? false }
-        return HomeDay(tasks: tasks, doneToday: done.count, done: Array(done.prefix(5)))
+        designDayCache = HomeDay(tasks: tasks, doneToday: done.count, done: Array(done.prefix(5)))
     }
     @Query(TodayView.topEmails) private var emails: [EmailMessage]     // top 60 by priority, not the whole mailbox
     /// Recently finished tasks, so cards on Today show what's already done (wherever you checked it off).
@@ -129,12 +135,16 @@ struct TodayView: View {
                     if Custom.todayShared { SharedToKeelCard() }    // anything you just shared to Keel, right at the top
                     if todayDesign != .original {
                         greeting
+                        if let designDay = designDayCache {
                         TodayLayoutHost(layout: todayDesign, day: designDay, startFocus: { t in
                             if let t { NowTimer.start(t, ctx: ctx); try? ctx.save() }
                             AppRouter.shared.showFocus = true
                         }, cards: AnyView(VStack(alignment: .leading, spacing: DS.Space.l) {
                             ForEach((calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }) { card($0) }
                         }))
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                        }
                     } else {
                     greeting
                         .inlineTip(OpenWaterTip())                  // each tip shows once, at most one new tip a day; takes no room until it shows
@@ -177,6 +187,7 @@ struct TodayView: View {
                 .padding(DS.Space.m)
             }
             .premiumBackground(DS.Palette.accent)
+            .task(id: designDayKey) { rebuildDesignDay() }
             .designBackground(todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour)
             .scrollEdgeEffectStyle(.hard, for: .top)          // content no longer smears under the top buttons
             .refreshable { await SyncEngine.shared.refreshNow() }

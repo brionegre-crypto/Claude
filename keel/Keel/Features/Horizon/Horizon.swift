@@ -467,9 +467,11 @@ struct VoyageView: View {
 // MARK: - Chart Table header: today's passage plotted on chart paper
 
 struct ChartCourseHeader: View {
+    static let courseKey = "header.courseLine"      // the day's course drawn under the title (Inbox settings, Today settings)
     let title: String
     var detail: String?
     var compact = false
+    @AppStorage(ChartCourseHeader.courseKey) private var showCourse = true
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 300)) { ctx in
@@ -482,12 +484,15 @@ struct ChartCourseHeader: View {
                 RoundedRectangle(cornerRadius: 20, style: .continuous).fill(DS.Palette.elevated)
                 ChartContours(ink: DS.Palette.ink.opacity(0.08), grid: DS.Palette.inkSoft.opacity(0.07))
                     .clipShape(.rect(cornerRadius: 20, style: .continuous))
-                // The day's course: dotted ahead, solid chart-red behind you, a fix where you are now.
-                GeometryReader { g in
+                // The day's course: dotted ahead, solid chart-red behind you, a fix where you are now. It keeps to its own
+                // strip under the words (it used to cross "16 need you · 754 can wait").
+                if showCourse { GeometryReader { g in
                     let w = g.size.width, h = g.size.height
+                    let band = compact ? 22.0 : 30.0                       // height of the strip at the bottom
+                    let top = h - band - 6
                     let course = Path { p in
-                        p.move(to: CGPoint(x: 16, y: h * 0.8))
-                        p.addCurve(to: CGPoint(x: w - 16, y: h * 0.42), control1: CGPoint(x: w * 0.35, y: h * 0.35), control2: CGPoint(x: w * 0.6, y: h * 0.95))
+                        p.move(to: CGPoint(x: 16, y: top + band * 0.85))
+                        p.addCurve(to: CGPoint(x: w - 16, y: top + band * 0.2), control1: CGPoint(x: w * 0.35, y: top), control2: CGPoint(x: w * 0.6, y: top + band))
                     }
                     course.stroke(DS.Palette.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [2, 4]))
                     course.trimmedPath(from: 0, to: sailed).stroke(Color(red: 0.75, green: 0.22, blue: 0.17), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
@@ -495,7 +500,7 @@ struct ChartCourseHeader: View {
                         Circle().fill(Color(red: 0.75, green: 0.22, blue: 0.17)).frame(width: 9, height: 9).position(fix)
                         Circle().stroke(Color(red: 0.75, green: 0.22, blue: 0.17).opacity(0.35), lineWidth: 1).frame(width: 20, height: 20).position(fix)
                     }
-                }
+                } }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased() + " · " + now.formatted(date: .omitted, time: .shortened)
                          + " · DAY \(cal.ordinality(of: .day, in: .year, for: now) ?? 0)")
@@ -507,7 +512,7 @@ struct ChartCourseHeader: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(DS.Palette.ink.opacity(0.16), lineWidth: 0.6))
         }
-        .frame(height: compact ? 112 : 150)
+        .frame(height: showCourse ? (compact ? 128 : 168) : (compact ? 100 : 130))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title). \(detail ?? HorizonSky.daylightLeft())")
     }

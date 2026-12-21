@@ -1228,6 +1228,8 @@ struct InboxDesignSettings: View {
     @AppStorage(InboxDesign.lookKey) private var look = "app"
     @AppStorage(InboxDesign.densityKey) private var density = "standard"
     @AppStorage("inbox.toolCards") private var showToolCards = true
+    @AppStorage("inbox.header.show") private var showHeader = true
+    @AppStorage(ChartCourseHeader.courseKey) private var courseLine = true
     @State private var list: [(InboxWidget, Bool)] = []
 
     var body: some View {
@@ -1260,9 +1262,11 @@ struct InboxDesignSettings: View {
                 Text("Every layout uses these. The Split Inbox shows Tool cards (below); the other layouts show the rest.")
             }
 
-            Section("Split Inbox") {
+            Section {
+                Toggle("Header (date, title, what needs you)", isOn: $showHeader)
+                if showHeader { Toggle("Course line under the title", isOn: $courseLine) }
                 Toggle("Tool cards under Needs you", isOn: $showToolCards)
-            }
+            } header: { Text("Split Inbox") } footer: { Text("The course line is the Chart Table's red route through the day. It shows on the other pages' headers too.") }
 
             Section("Look") {
                 Picker("Look", selection: $look) {

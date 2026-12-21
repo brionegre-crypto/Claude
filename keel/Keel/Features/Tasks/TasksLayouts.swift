@@ -177,7 +177,25 @@ struct TasksLayoutHost: View {
     @State private var newTitle = ""
     @State private var toast: String?
 
-    private var slice: TasksSlice { TasksSlice(open: openTasks, done: doneTasks) }
+    /// Sorted once when your tasks change (or the day turns), not on every redraw.
+    @State private var cachedSlice: TasksSlice?
+    @State private var cachedKey = ""
+    @State private var revision = 0                  // bumped by every action here, so the screen shows it at once
+    private var sliceKey: String {
+        let edited = openTasks.reduce(0.0) { m, t in max(m, t.updatedAt.timeIntervalSince1970) }
+        let done = doneTasks.first?.completedAt?.timeIntervalSince1970 ?? 0
+        return "\(revision)|\(MailRevision.shared.tasks)|\(openTasks.count)|\(doneTasks.count)|\(edited)|\(done)|\(Calendar.current.component(.day, from: Date()))"
+    }
+    private var slice: TasksSlice {
+        if let cachedSlice, cachedKey == sliceKey { return cachedSlice }
+        return TasksSlice(open: openTasks, done: doneTasks)
+    }
+    private func rebuildSlice() {
+        let key = sliceKey
+        guard key != cachedKey else { return }
+        cachedSlice = TasksSlice(open: openTasks, done: doneTasks)
+        cachedKey = key
+    }
     private var sections: [TasksSection] { ScreenDesign.onSections(sectionsRaw, off: [.someday, .lowBattery]) }
 
     var body: some View {
@@ -191,6 +209,8 @@ struct TasksLayoutHost: View {
             .padding(.horizontal, DS.Space.m)
         }
         .designBackground(look, harbour: layout == .harbour)
+        .onAppear { rebuildSlice() }
+        .onChange(of: sliceKey) { _, _ in rebuildSlice() }
         .navigationDestination(item: $opened) { t in TaskDetailView(task: t) }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -205,17 +225,20 @@ struct TasksLayoutHost: View {
     private func done(_ t: TaskItem) {
         let rolled = TaskActions.setDone(t, !t.isDone)
         try? ctx.save()
+        revision += 1
         Haptics.success()
         if let rolled { say("Repeats — next: \(rolled.formatted(.relative(presentation: .named)))") }
     }
     private func move(_ t: TaskItem, days: Int) {
         let d = Calendar.current.date(byAdding: .day, value: days, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         TaskActions.reschedule(t, to: d)
+        t.updatedAt = Date()
         try? ctx.save()
+        revision += 1
         Haptics.tap()
         say(days == 0 ? "Moved to today" : days == 1 ? "Moved to tomorrow" : "Moved")
     }
-    private func park(_ t: TaskItem) { t.isSomeday = true; t.updatedAt = Date(); try? ctx.save(); Haptics.tap(); say("Parked for someday") }
+    private func park(_ t: TaskItem) { t.isSomeday = true; t.updatedAt = Date(); try? ctx.save(); revision += 1; Haptics.tap(); say("Parked for someday") }
     private func focus(_ t: TaskItem) { NowTimer.start(t, ctx: ctx); try? ctx.save(); AppRouter.shared.showFocus = true; Haptics.tap() }
     private func say(_ s: String) {
         withAnimation { toast = s }
@@ -229,7 +252,7 @@ struct TasksLayoutHost: View {
         Button { move(t, days: 0) } label: { Label("Today", systemImage: "sun.max") }
         Button { move(t, days: 1) } label: { Label("Tomorrow", systemImage: "arrow.right") }
         Button { park(t) } label: { Label("Someday", systemImage: "moon.zzz") }
-        Button { t.isPinned.toggle(); try? ctx.save() } label: { Label(t.isPinned ? "Unpin" : "Pin", systemImage: "pin") }
+        Button { t.isPinned.toggle(); t.updatedAt = Date(); try? ctx.save(); revision += 1 } label: { Label(t.isPinned ? "Unpin" : "Pin", systemImage: "pin") }
     }
 
     // MARK: Shared pieces
@@ -243,6 +266,7 @@ struct TasksLayoutHost: View {
                     guard !newTitle.trimmingCharacters(in: .whitespaces).isEmpty else { return }
                     QuickAdd.create(newTitle, in: ctx, defaultDue: Calendar.current.startOfDay(for: Date()))
                     newTitle = ""
+                    revision += 1
                     Haptics.tap()
                 }
         }
@@ -414,6 +438,7 @@ struct TasksLayoutHost: View {
                             t.updatedAt = Date()
                         }
                         try? ctx.save()
+                        revision += 1
                         Haptics.tap()
                         return true
                     }

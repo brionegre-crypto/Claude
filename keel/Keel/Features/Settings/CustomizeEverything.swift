@@ -143,6 +143,7 @@ struct TodayCustomizeView: View {
     @AppStorage(DayWrap.minuteKey) private var wrapMinute = 18 * 60
     @AppStorage(HomeHero.showKey) private var showHero = true
     @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
+    @AppStorage(ChartCourseHeader.courseKey) private var courseLine = true
     @Environment(\.modelContext) private var ctx
 
     var body: some View {
@@ -156,6 +157,7 @@ struct TodayCustomizeView: View {
                     Toggle("Your look's header at the top", isOn: $showHero)
                     if showHero { Toggle("Cards above the header", isOn: $cardsFirst) }
                 }
+                Toggle("Course line on page headers", isOn: $courseLine)
             } header: { Text("Cards") }
             Section("At the top") {
                 Toggle("Weather line", isOn: $weather)
