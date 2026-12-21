@@ -170,7 +170,7 @@ struct HomeView: View {
             .sheet(isPresented: $editing) { if style == "harbor" { HarborTilesEditor() } else { HomeModulesEditor() } }
             .sheet(isPresented: $customisingDesign) {
                 NavigationStack {
-                    TodayDesignSettings()
+                    TodayCustomizeView()
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { customisingDesign = false } } }
                 }
             }
@@ -196,7 +196,7 @@ struct HomeView: View {
             .accessibilityHint("Hold for Edit Today")
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { AppRouter.shared.showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+            PageSettingsButton(page: .today)       // tap: Today's settings; hold: all of Keel's
         }
     }
 

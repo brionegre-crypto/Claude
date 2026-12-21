@@ -407,7 +407,6 @@ struct TasksView: View {
                         } label: { Label("Page layout: \(page.title)", systemImage: "rectangle.3.group") }
                         .pickerStyle(.menu)
                         ScreenLayoutPicker<TasksLayout>(raw: $designRaw, current: tasksDesign)
-                        NavigationLink { LazyView(TasksDesignSettings()) } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
                         Section("Go to") {
                             NavigationLink { LazyView(ProjectsView()) } label: { Label("Projects", systemImage: "folder") }
                             NavigationLink { LazyView(PromisesView()) } label: { Label("Promises", systemImage: "hand.raised.fingers.spread") }
@@ -417,7 +416,7 @@ struct TasksView: View {
                             withAnimation { selecting.toggle(); selectedTasks = [] }
                         }
                         Button("Print this list", systemImage: "printer") { printList() }
-                        NavigationLink { LazyView(TasksCustomizeView()) } label: { Label("Customize Tasks…", systemImage: "slider.horizontal.3") }
+                        NavigationLink { LazyView(TasksCustomizeView()) } label: { Label("Tasks settings: layout, sections, list…", systemImage: "slider.horizontal.3") }
                         NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
                         Button("Delete completed tasks…", systemImage: "trash.slash") {
                             doneCount = (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0

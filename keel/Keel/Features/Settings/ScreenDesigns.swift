@@ -92,25 +92,28 @@ struct DesignCard<Content: View>: View {
     }
 }
 
-/// One settings page per screen: the layouts, the sections (on, off, order) and the look.
-struct ScreenDesignSettings<L: DesignOption, S: DesignOption>: View {
-    let screenName: String
+/// The layout, sections and look for one screen, as Form/List sections. Used on its own page (Customise → …)
+/// and at the top of each page's own settings (the gear on that page).
+struct ScreenDesignControls<L: DesignOption, S: DesignOption>: View {
     let design: ScreenDesign
     let original: L
     var sectionsOff: Set<S> = []
     var sectionsFooter = "The layouts made of cards use these, in this order."
+    var showReset = false
+    var screenName = ""
 
     @AppStorage private var layoutRaw: String
     @AppStorage private var sectionsRaw: String
     @AppStorage private var look: String
     @State private var list: [(S, Bool)] = []
 
-    init(screenName: String, design: ScreenDesign, original: L, sectionsOff: Set<S> = [], sectionsFooter: String? = nil) {
-        self.screenName = screenName
+    init(design: ScreenDesign, original: L, sectionsOff: Set<S> = [], sectionsFooter: String? = nil, showReset: Bool = false, screenName: String = "") {
         self.design = design
         self.original = original
         self.sectionsOff = sectionsOff
         if let sectionsFooter { self.sectionsFooter = sectionsFooter }
+        self.showReset = showReset
+        self.screenName = screenName
         _layoutRaw = AppStorage(wrappedValue: original.rawValue, design.layoutKey)
         _sectionsRaw = AppStorage(wrappedValue: "", design.sectionsKey)
         _look = AppStorage(wrappedValue: "app", design.lookKey)
@@ -121,7 +124,7 @@ struct ScreenDesignSettings<L: DesignOption, S: DesignOption>: View {
     }
 
     var body: some View {
-        List {
+        Group {
             Section {
                 ForEach(Array(L.allCases)) { l in
                     Button { layoutRaw = l.rawValue; Haptics.tap() } label: {
@@ -146,7 +149,13 @@ struct ScreenDesignSettings<L: DesignOption, S: DesignOption>: View {
                     }
                 }
                 .onMove { from, to in list.move(fromOffsets: from, toOffset: to); save() }
-            } header: { Text("Sections · tap Edit to reorder") } footer: { Text(sectionsFooter) }
+            } header: {
+                HStack {
+                    Text("Sections")
+                    Spacer()
+                    EditButton().font(.caption.weight(.semibold)).textCase(nil)      // shows the handles to reorder
+                }
+            } footer: { Text(sectionsFooter) }
 
             Section("Look") {
                 Picker("Look", selection: $look) {
@@ -155,19 +164,44 @@ struct ScreenDesignSettings<L: DesignOption, S: DesignOption>: View {
                 NauticalNamesToggle()
             }
 
-            Section {
-                Button("Reset to the original \(screenName)", role: .destructive) {
-                    layoutRaw = original.rawValue; sectionsRaw = ""; look = "app"
-                    list = ScreenDesign.sections("", off: sectionsOff)
+            if showReset {
+                Section {
+                    Button("Reset to the original \(screenName)", role: .destructive) {
+                        layoutRaw = original.rawValue; sectionsRaw = ""; look = "app"
+                        list = ScreenDesign.sections("", off: sectionsOff)
+                    }
                 }
             }
         }
-        .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }
-        .navigationTitle("Customise \(screenName)")
         .onAppear { list = ScreenDesign.sections(sectionsRaw, off: sectionsOff) }
     }
 
     private func save() { sectionsRaw = ScreenDesign.encode(list) }
+}
+
+/// One settings page per screen: the layouts, the sections (on, off, order) and the look.
+struct ScreenDesignSettings<L: DesignOption, S: DesignOption>: View {
+    let screenName: String
+    let design: ScreenDesign
+    let original: L
+    var sectionsOff: Set<S> = []
+    var sectionsFooter: String? = nil
+
+    init(screenName: String, design: ScreenDesign, original: L, sectionsOff: Set<S> = [], sectionsFooter: String? = nil) {
+        self.screenName = screenName
+        self.design = design
+        self.original = original
+        self.sectionsOff = sectionsOff
+        self.sectionsFooter = sectionsFooter
+    }
+
+    var body: some View {
+        List {
+            ScreenDesignControls<L, S>(design: design, original: original, sectionsOff: sectionsOff, sectionsFooter: sectionsFooter,
+                                       showReset: true, screenName: screenName)
+        }
+        .navigationTitle("Customise \(screenName)")
+    }
 }
 
 /// A layout picker for a screen's own menu.

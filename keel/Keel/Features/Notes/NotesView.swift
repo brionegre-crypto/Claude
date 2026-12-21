@@ -279,14 +279,13 @@ struct NotesView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Section("Layout") {
-                            NavigationLink { LazyView(NotesCustomizeView()) } label: { Label("Customize Notes…", systemImage: "slider.horizontal.3") }
+                            NavigationLink { LazyView(NotesCustomizeView()) } label: { Label("Notes settings: layout, sections, library…", systemImage: "slider.horizontal.3") }
                             Picker("Layout", selection: $layoutRaw) {
                                 Label("Houses", systemImage: "house").tag(Layout.houses.rawValue)
                                 Label("Cards", systemImage: "square.grid.2x2").tag(Layout.cards.rawValue)
                                 Label("Page tree", systemImage: "list.bullet.indent").tag(Layout.tree.rawValue)
                             }
                             ScreenLayoutPicker<NotesLayout>(raw: $notesDesignRaw, current: notesDesign)
-                            NavigationLink { LazyView(NotesDesignSettings()) } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
                         }
                         Section("Create") {
                             Button("New page", systemImage: "doc") { newPage() }

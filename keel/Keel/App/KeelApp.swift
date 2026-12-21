@@ -682,6 +682,19 @@ enum KeelQuickActions {
 struct SettingsButton: ViewModifier {
     var help: HelpArea? = nil
     @State private var account = KeelAccount.shared
+    @State private var showPage = false
+    @State private var openAllAfter = false
+    /// The page's own settings, for the main pages.
+    private var page: PageSettingsKind? {
+        switch help {
+        case .today: .today
+        case .inbox: .inbox
+        case .calendar: .calendar
+        case .tasks: .tasks
+        case .notes: .notes
+        default: nil
+        }
+    }
     @State private var showHelp = false
     @State private var showTour = false
     func body(content: Content) -> some View {
@@ -690,6 +703,10 @@ struct SettingsButton: ViewModifier {
                 // Every main screen: what it does and how, plus the tour of Keel.
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // Mac has no gear in the toolbar, so the page's settings live here too.
+                        if ProcessInfo.processInfo.isMacCatalystApp, let page {
+                            Button("\(page.name) settings…", systemImage: "slider.horizontal.3") { showPage = true }
+                        }
                         Button("How do I… (\(help.title))", systemImage: "questionmark.circle") { showHelp = true }
                         Button("Take the tour", systemImage: "map") { showTour = true }
                     } label: { Image(systemName: "questionmark.circle") }
@@ -700,6 +717,9 @@ struct SettingsButton: ViewModifier {
             // Mac: Settings lives in the sidebar, and one more toolbar button pushed the others into a "…" overflow
             // that covered the search field.
             if !ProcessInfo.processInfo.isMacCatalystApp { ToolbarItem(placement: .topBarTrailing) {
+                if let page {
+                    PageSettingsButton(page: page)       // tap: this page's settings; hold: all of Keel's
+                } else {
                 Button { AppRouter.shared.showSettings = true } label: {
                     Image(systemName: "gearshape")
                         .overlay(alignment: .topTrailing) {
@@ -707,9 +727,15 @@ struct SettingsButton: ViewModifier {
                         }
                 }
                 .accessibilityLabel(account.isSignedIn ? "Settings" : "Settings. Sign in to sync your devices")
+                }
             } }
         }
         .fullScreenCover(isPresented: $showTour) { WelcomeTour() }
+        .sheet(isPresented: $showPage, onDismiss: {
+            if openAllAfter { openAllAfter = false; AppRouter.shared.showSettings = true }
+        }) {
+            if let page { PageSettingsSheet(page: page) { openAllAfter = true; showPage = false } }
+        }
         .sheet(isPresented: $showHelp) {
             NavigationStack {
                 HelpCenterView(area: help)

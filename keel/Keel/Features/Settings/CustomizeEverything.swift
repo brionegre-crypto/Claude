@@ -83,15 +83,12 @@ struct CustomizeHubView: View {
     var body: some View {
         List {
             Section {
-                link("Today", "sun.max.fill", .orange) { TodayCustomizeView() }
-                link("Today layout & sections", "square.grid.3x2", .orange) { TodayDesignSettings() }
-                link("Inbox layout & widgets", "rectangle.3.group", .blue) { InboxDesignSettings() }
-                link("Tasks layout & sections", "checklist", .green) { TasksDesignSettings() }
-                link("Notes layout & sections", "doc.text", .yellow) { NotesDesignSettings() }
+                link("Today: layout, sections and cards", "sun.max.fill", .orange) { TodayCustomizeView() }
+                link("Inbox: layout and widgets", "rectangle.3.group", .blue) { InboxDesignSettings(showMailLinks: true) }
                 link("Inbox & mail", "envelope.fill", .blue) { MailSettings() }
                 link("Calendar", "calendar", .red) { CalendarCustomizeView() }
-                link("Tasks", "checklist", .green) { TasksCustomizeView() }
-                link("Notes", "note.text", .yellow) { NotesCustomizeView() }
+                link("Tasks: layout, sections and list", "checklist", .green) { TasksCustomizeView() }
+                link("Notes: layout, sections and library", "note.text", .yellow) { NotesCustomizeView() }
                 link("Focus", "moon.fill", .indigo) { FocusCustomizeView() }
                 link("Body", "water.waves", .teal) { BodyCustomizeView() }
                 link("Compass", "square.grid.2x2.fill", .purple) { CompassCustomizeView() }
@@ -144,14 +141,22 @@ struct TodayCustomizeView: View {
     @AppStorage(Prefs.calm) private var calm = false
     @AppStorage(DayWrap.onKey) private var wrap = true
     @AppStorage(DayWrap.minuteKey) private var wrapMinute = 18 * 60
+    @AppStorage(HomeHero.showKey) private var showHero = true
+    @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
     @Environment(\.modelContext) private var ctx
 
     var body: some View {
         Form {
+            ScreenDesignControls<TodayLayout, TodaySection>(design: .today, original: .original,
+                sectionsFooter: "Every new layout uses these. “Your Today cards” are the cards below (Cards and their order), so they come along to any layout.")
             Section {
                 NavigationLink { LazyView(TodayEditor()) } label: { Label("Cards and their order", systemImage: "rectangle.stack") }
                 Toggle("Calm mode (fewer cards, softer colors)", isOn: $calm)
-            }
+                if PaletteCache.look.isNautical {
+                    Toggle("Your look's header at the top", isOn: $showHero)
+                    if showHero { Toggle("Cards above the header", isOn: $cardsFirst) }
+                }
+            } header: { Text("Cards") }
             Section("At the top") {
                 Toggle("Weather line", isOn: $weather)
                 Toggle("Daily affirmation", isOn: $affirmation)
@@ -205,9 +210,21 @@ struct TasksCustomizeView: View {
     @AppStorage(Custom.taskShowListKey) private var list = true
     @AppStorage(Custom.taskEveningKey) private var evening = true
     @AppStorage(MorningRollover.onKey) private var rollover = false
+    @AppStorage("tasks.layout.focus") private var focusLayout = true
+    @AppStorage("tasks.board") private var boardMode = false
+    @AppStorage(TasksPage.key) private var pageRaw = TasksPage.todayFirst.rawValue
 
     var body: some View {
         Form {
+            ScreenDesignControls<TasksLayout, TasksSection>(design: .tasks, original: .original, sectionsOff: [.someday, .lowBattery],
+                sectionsFooter: "Widget board, Front page and Harbour use these, in this order. The original list is set up below.")
+            Section {
+                Picker("Page", selection: $pageRaw) {
+                    ForEach(TasksPage.allCases) { p in Label(p.title, systemImage: p.icon).tag(p.rawValue) }
+                }
+                Toggle("“One thing now” on Today", isOn: $focusLayout)
+                Toggle("Show lists as a board", isOn: $boardMode)
+            } header: { Text("Original list") } footer: { Text("These apply when the layout above is Original list.") }
             Section {
                 Picker("Sort within each day", selection: $sort) {
                     Text("Smart (what to do first)").tag("smart")
@@ -240,9 +257,17 @@ struct CalendarCustomizeView: View {
     @AppStorage(Custom.eventMinutesKey) private var eventMinutes = 60
     @AppStorage(Custom.dimPastKey) private var dimPast = true
     @AppStorage(MeetingBuffers.key) private var buffer = 0
+    @AppStorage("calendar.mode") private var modeRaw = CalendarMode.glance.rawValue
+    @AppStorage("calendar.showTasks") private var showTasks = true
 
     var body: some View {
         Form {
+            Section {
+                Picker("Opens on", selection: $modeRaw) {
+                    ForEach(CalendarMode.allCases) { m in Text(m.rawValue).tag(m.rawValue) }
+                }
+                Toggle("Show tasks on the calendar", isOn: $showTasks)
+            } header: { Text("View") }
             Section {
                 Picker("Hour height", selection: $density) {
                     Text("Compact").tag(0.75); Text("Regular").tag(1.0); Text("Roomy").tag(1.3)
@@ -328,7 +353,7 @@ struct BodyCustomizeView: View {
 }
 
 struct NotesCustomizeView: View {
-    @AppStorage("notes.layout") private var layout = "Cards"
+    @AppStorage("notes.layout") private var layout = "Houses"
     @AppStorage(Custom.notesJumpKey) private var jump = true
     @AppStorage(Custom.notesFavoritesKey) private var favorites = true
     @AppStorage(Custom.notesRecentKey) private var recent = 8
@@ -343,12 +368,14 @@ struct NotesCustomizeView: View {
 
     var body: some View {
         Form {
+            ScreenDesignControls<NotesLayout, NotesSection>(design: .notes, original: .original, sectionsOff: [.databases, .untitled],
+                sectionsFooter: "Widget board, Front page and Harbour use these, in this order. The original library is set up below.")
             Section {
-                Picker("Library", selection: $layout) { Text("Folder cards").tag("Cards"); Text("Page tree").tag("Page tree") }
+                Picker("Library", selection: $layout) { Text("Houses").tag("Houses"); Text("Folder cards").tag("Cards"); Text("Page tree").tag("Page tree") }
                 Toggle("Jump back in", isOn: $jump)
                 if jump { Stepper("Recent pages: \(recent)", value: $recent, in: 3...16) }
                 Toggle("Favorites", isOn: $favorites)
-            } header: { Text("Notes home") }
+            } header: { Text("Original library") } footer: { Text("These apply when the layout above is Original.") }
             Section {
                 Picker("Line spacing", selection: $spacing) { Text("Normal").tag(0.0); Text("Airy").tag(4.0); Text("Spacious").tag(8.0) }
             } header: { Text("Pages") } footer: { Text("Page width and the bars while reading are in each page's ⋯ menu.") }

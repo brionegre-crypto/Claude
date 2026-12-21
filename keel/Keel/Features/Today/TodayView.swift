@@ -169,7 +169,7 @@ struct TodayView: View {
                         Label("Customize Today", systemImage: "slider.horizontal.3").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                     .frame(maxWidth: .infinity)
-                    NavigationLink { LazyView(TodayDesignSettings()) } label: {
+                    NavigationLink { LazyView(TodayCustomizeView()) } label: {
                         Label("Layout: \(todayDesign.title)", systemImage: "square.grid.3x2").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                     .frame(maxWidth: .infinity)
@@ -217,7 +217,7 @@ struct TodayView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { dayMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { AppRouter.shared.showSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
+                    PageSettingsButton(page: .today)       // tap: Today's settings; hold: all of Keel's
                 }
             }
             .sheet(isPresented: $showBrainDump) { BrainDumpView() }

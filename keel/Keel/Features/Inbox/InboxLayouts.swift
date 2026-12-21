@@ -1222,6 +1222,7 @@ struct InboxPersonView: View {
 
 /// Inbox → ⋯ → Customise this inbox (and Settings → Customize Keel → Inbox layout).
 struct InboxDesignSettings: View {
+    var showMailLinks = false                       // on the Inbox's own settings (its gear): mail settings too
     @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.split.rawValue
     @AppStorage(InboxDesign.widgetsKey) private var widgetsRaw = ""
     @AppStorage(InboxDesign.lookKey) private var look = "app"
@@ -1270,6 +1271,13 @@ struct InboxDesignSettings: View {
                 Picker("Rows", selection: $density) {
                     Text("Roomy").tag("roomy"); Text("Standard").tag("standard"); Text("Dense").tag("dense")
                 }.pickerStyle(.segmented)
+            }
+
+            if showMailLinks {
+                Section("Mail") {
+                    NavigationLink { LazyView(MailSettings()) } label: { Label("Accounts, sync, signatures and sending", systemImage: "envelope") }
+                    NavigationLink { LazyView(InboxTabsSettings()) } label: { Label("Inbox tabs", systemImage: "rectangle.split.3x1") }
+                }
             }
 
             Section {

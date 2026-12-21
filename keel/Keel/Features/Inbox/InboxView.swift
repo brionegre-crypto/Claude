@@ -376,7 +376,7 @@ struct InboxView: View {
             .sheet(item: $compose) { ComposeView(draft: $0) }
             .sheet(isPresented: $customising) {
                 NavigationStack {
-                    InboxDesignSettings()
+                    InboxDesignSettings(showMailLinks: true)
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { customising = false } } }
                 }
             }
