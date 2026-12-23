@@ -106,8 +106,8 @@ targets:
           UIApplicationSupportsMultipleScenes: true     # several Keel windows on Mac and iPad
         UIRequiresFullScreen: true
         NSSupportsLiveActivities: true
-        NSHealthUpdateUsageDescription: Keel saves the strength workouts you log in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine) and the water and drinks you log and your meditation and breathing minutes, removing them if you delete them in Keel.
-        NSHealthShareUsageDescription: Keel reads your sleep, heart rate, heart rate variability, breathing rate, blood oxygen, wrist temperature, workouts and cardio fitness to work out your daily recovery, effort and sleep scores on this iPhone, plus your sleep to suggest today's energy, steps, exercise and mindful minutes to tick off habits, and food other apps logged plus your weight for your nutrition totals and protein goal.
+        NSHealthUpdateUsageDescription: Keel saves the strength, interval and rucking workouts you do in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine) and the water and drinks you log and your meditation and breathing minutes, removing them if you delete them in Keel.
+        NSHealthShareUsageDescription: Keel reads your sleep, heart rate, heart rate variability, breathing rate, blood oxygen, wrist temperature, workouts, cardio fitness and, if you choose, ECGs to show and to work out your daily recovery, effort and sleep scores on this iPhone, plus your sleep to suggest today's energy, steps, exercise and mindful minutes to tick off habits, and food other apps logged plus your weight for your nutrition totals and protein goal.
         NSPhotoLibraryUsageDescription: Keel reads your recent screenshots on this iPhone to suggest tasks, and lets you add photos to notes.
         NSLocationAlwaysAndWhenInUseUsageDescription: With Always, Keel starts your arrival routines the moment you get to a place (like praying when you get home), even when Keel is closed.
         NSLocationWhenInUseUsageDescription: Keel uses your location for today's weather, time-to-leave alerts for events, and finding places for location reminders.
@@ -371,6 +371,7 @@ targets:
       path: KeelWatch/KeelWatch.entitlements
       properties:
         com.apple.security.application-groups: [group.com.briangreenejr.keel]
+        com.apple.developer.healthkit: true       # live workouts
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.watchkitapp
@@ -386,7 +387,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.briangreenejr.keel
-        WKBackgroundModes: [alarm]                # smart alarm session (Apple's value is "alarm"); runs in the half hour before your wake time
+        WKBackgroundModes: [alarm, workout-processing]   # smart alarm (runs in the half hour before your wake time) and live workouts
+        NSHealthShareUsageDescription: Keel shows your heart rate, calories and distance during a workout, and uses your age to work out your heart-rate zones.
+        NSHealthUpdateUsageDescription: Keel saves the workouts you record on your Apple Watch to Health.
 
   KeelWatchWidgets:
     type: app-extension

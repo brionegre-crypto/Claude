@@ -60,9 +60,10 @@ enum Importer {
                     ?? detector?.firstMatch(in: dueText, range: NSRange(dueText.startIndex..., in: dueText))?.date
             }
             switch v(priority).lowercased() {
-            case "1", "4", "high", "p1", "urgent", "5": task.priority = .high
-            case "2", "3", "medium", "p2", "normal": task.priority = .medium
-            case "low", "p3": task.priority = .low
+            // Numbers run both ways in different apps, but 1 is the most common "top". 4 is often "none", so it's left alone.
+            case "1", "high", "p1", "urgent", "5": task.priority = .high
+            case "2", "medium", "p2": task.priority = .medium
+            case "3", "low", "p3": task.priority = .low
             default: break
             }
             let l = v(list); if !l.isEmpty { task.listName = l }

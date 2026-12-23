@@ -160,4 +160,171 @@ final class NewFeatureTests: XCTestCase {
         n.aliases = []
         XCTAssertNil(n.props[Note.aliasKey])
     }
+
+    // MARK: Exercises, training and recovery
+
+    func testExerciseSteps() async {
+        let bench = await ExerciseSteps.shared.steps(for: "bench-press")
+        XCTAssertFalse(bench.isEmpty, "the steps file is in the app")
+        XCTAssertGreaterThan(ExerciseLibrary.all.count, 1300)
+        XCTAssertLessThan(ExerciseLibrary.core.count, ExerciseLibrary.all.count)
+    }
+
+    func testPersonalRecords() {
+        func s(_ day: Double, _ sets: [LiftSet]) -> StrengthSession {
+            StrengthSession(name: "x", start: Date(timeIntervalSince1970: day * 86_400), exercises: [LoggedExercise(exerciseId: "bench-press", sets: sets)])
+        }
+        let r = ExerciseRecord.all(in: [s(2, [LiftSet(reps: 3, weight: 100, done: true)]),
+                                        s(1, [LiftSet(reps: 10, weight: 80, done: true), LiftSet(reps: 5, weight: 200, done: true, warmup: true), LiftSet(reps: 1, weight: 300)])])
+        XCTAssertEqual(r.count, 1)
+        XCTAssertEqual(r[0].heaviest, 100)
+        XCTAssertEqual(r[0].mostReps, 10)
+        XCTAssertEqual(r[0].bestSetVolume, 800)
+        XCTAssertEqual(r[0].oneRepMax, 110, accuracy: 0.01)
+        XCTAssertEqual(r[0].times, 2)
+    }
+
+    // Workouts saved before notes existed still open.
+    func testOldWorkoutsDecode() throws {
+        let old = #"[{"id":"6B29FC40-CA47-1067-B31D-00DD010662DA","name":"Push","start":0,"exercises":[]}]"#
+        let s = try JSONDecoder().decode([StrengthSession].self, from: Data(old.utf8))
+        XCTAssertNil(s[0].note)
+    }
+
+    func testIntervalPhases() {
+        let p = IntervalPlan(name: "x", warmup: 60, work: 20, rest: 10, rounds: 3, cooldown: 30)
+        XCTAssertEqual(p.phases.map(\.kind), [.warmup, .work, .rest, .work, .rest, .work, .cooldown])
+        XCTAssertEqual(p.total, 170)
+        XCTAssertEqual(p.phase(at: 60)?.kind, .work)
+        XCTAssertNil(p.phase(at: 170))
+        for b in IntervalPlan.builtIn { XCTAssertLessThan(b.phases.count, 40, b.name) }
+    }
+
+    func testRecoveryTime() {
+        XCTAssertLessThan(RecoveryTime.hours(strain: 30, tide: 50), 14)
+        XCTAssertGreaterThan(RecoveryTime.hours(strain: 70, tide: 20), RecoveryTime.hours(strain: 70, tide: 80))
+        XCTAssertLessThanOrEqual(RecoveryTime.hours(strain: 100, tide: 10), 72)
+        XCTAssertNil(RecoveryTime.readyAt(days: [], sessions: [], tide: 60))
+    }
+
+    func testSleepConsistency() {
+        let cal = Calendar.current, start = cal.startOfDay(for: Date())
+        func night(_ i: Int, _ shift: Double) -> BodyDay {
+            var d = BodyDay(day: cal.date(byAdding: .day, value: -i, to: start)!)
+            d.asleep = 450
+            d.wake = cal.date(bySettingHour: 7, minute: 0, second: 0, of: d.day)!.addingTimeInterval(shift * 60)
+            d.bedtime = cal.date(bySettingHour: 23, minute: 40, second: 0, of: cal.date(byAdding: .day, value: -1, to: d.day)!)!.addingTimeInterval(shift * 60)
+            return d
+        }
+        XCTAssertEqual(SleepConsistency.result((0..<8).reversed().map { night($0, 0) })?.score, 100)
+        // 40 minutes either way crosses midnight and still counts as 40, not 23 hours.
+        let r = SleepConsistency.result((0..<8).reversed().map { night($0, $0 % 2 == 0 ? 40 : -40) })
+        XCTAssertEqual(r?.bedSpread, 40)
+        XCTAssertNil(SleepConsistency.result([night(0, 0)]))
+    }
+
+    func testWeekPlanProgress() {
+        let week = WeekPlan.week(), key = BodyMath.dayKey(week.start)
+        var d = BodyDay(day: week.start); d.asleep = 480; d.need = 8; d.workouts = [BodyWorkout(name: "Strength", start: week.start, minutes: 45, kcal: nil, swell: 40)]
+        func p(_ k: WeekTarget.Kind, _ goal: Int, _ habit: String? = nil) -> WeekPlan.Progress {
+            WeekPlan.progress(WeekTarget(kind: k, goal: goal, habit: habit), in: week, days: [d], strengthStarts: [week.start], journal: [key: ["Alcohol"]])
+        }
+        XCTAssertEqual(p(.sleepNights, 5).done, 1)
+        XCTAssertEqual(p(.workoutMinutes, 45).met, true)
+        XCTAssertEqual(p(.strength, 2).done, 1, "logged in Keel and on the Watch is one workout")
+        XCTAssertTrue(p(.avoid, 1, "Alcohol").met)
+        XCTAssertFalse(p(.avoid, 0, "Alcohol").met)
+    }
+
+    func testPreferredDevice() {
+        let a = Calendar.current.startOfDay(for: Date()), b = a.addingTimeInterval(-86_400)
+        var raw = BodyRaw()
+        raw.hr = [.init(start: a, end: a, value: 60, source: "Watch"), .init(start: a, end: a, value: 90, source: "Ring"), .init(start: b, end: b, value: 70, source: "Ring")]
+        XCTAssertEqual(raw.preferring("Watch").hr.map(\.value), [60, 70])
+        XCTAssertEqual(raw.preferring(nil).hr.count, 3)
+        XCTAssertEqual(raw.preferring("Gone").hr.count, 3)
+    }
+
+    // MARK: Bringing tasks in
+
+    func testTodoistImport() {
+        let csv = """
+        TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE
+        section,Shopping,,,,,,,,
+        task,Buy milk @errands,Two pints,1,1,,,2030-05-01,en,
+        task,Ordinary,,4,1,,,every mon at 9am,en,
+        task,Small step,,4,2,,,,en,
+        note,A comment,,,,,,,,
+        """
+        let r = TaskImport.read(csv, fileName: "Groceries [2203].csv")
+        XCTAssertEqual(r.source, .todoist)
+        XCTAssertEqual(r.tasks.map(\.title), ["Buy milk", "Ordinary"])
+        XCTAssertEqual(r.tasks[0].priority, .high)
+        XCTAssertEqual(r.tasks[0].tags, ["errands"])
+        XCTAssertEqual(r.tasks[0].list, "Groceries")
+        XCTAssertEqual(r.tasks[1].priority, TaskPriority.none, "Todoist's 4 is an ordinary task")
+        XCTAssertEqual(r.tasks[1].repeats?.weekdays, [2])
+        XCTAssertEqual(r.tasks[1].due.map { Calendar.current.component(.hour, from: $0) }, 9)
+        XCTAssertEqual(r.tasks[1].steps, ["Small step"])
+    }
+
+    func testTickTickImport() {
+        let csv = """
+        "Date: 2026-01-01+0000"
+        "Version: 7.1"
+        "Folder Name","List Name","Title","Kind","Tags","Content","Is Check list","Start Date","Due Date","Reminder","Repeat","Priority","Status","taskId","parentId"
+        "","Home","Fix tap","CHECKLIST","diy","▪Buy washer\n▫Fit it","Y","","2030-05-01T09:00:00+0000","","FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH","5","0","1",""
+        "","Home","Call shop","TEXT","","","N","","","","","0","0","2","1"
+        "","Home","Old","TEXT","","","N","","","","","0","2","3",""
+        """
+        let r = TaskImport.read(csv)
+        XCTAssertEqual(r.source, .tickTick)
+        XCTAssertEqual(r.tasks.map(\.title), ["Fix tap", "Old"])
+        XCTAssertEqual(r.tasks[0].steps, ["Buy washer", "Fit it", "Call shop"])
+        XCTAssertEqual(r.tasks[0].doneSteps, [0])
+        XCTAssertEqual(r.tasks[0].repeats, Recurrence(frequency: .weekly, interval: 2, weekdays: [2, 5]))
+        XCTAssertTrue(r.tasks[1].done)
+    }
+
+    func testPastedList() {
+        let r = TaskImport.read("Home:\n- [ ] Paint door\n\t- [x] Buy brush\n- [x] Mow lawn\nCall Sam, then email").tasks
+        XCTAssertEqual(r.map(\.title), ["Paint door", "Mow lawn", "Call Sam, then email"])
+        XCTAssertEqual(r[0].list, "Home")
+        XCTAssertEqual(r[0].doneSteps, [0])
+        XCTAssertTrue(r[1].done)
+    }
+
+    func testRepeatWords() {
+        XCTAssertEqual(TaskImport.repeatRule("every other week")?.interval, 2)
+        XCTAssertEqual(TaskImport.repeatRule("every weekday"), .weekdaysOnly)
+        XCTAssertEqual(TaskImport.repeatRule("every! 3 days")?.fromCompletion, true)
+        XCTAssertEqual(TaskImport.repeatRule("every month")?.frequency, .monthly)
+        XCTAssertNil(TaskImport.repeatRule("tomorrow"))
+    }
+
+    // MARK: Budget
+
+    func testBudgetNumbers() {
+        XCTAssertEqual(Budget.number("$1,234.50"), 1234.5)
+        XCTAssertEqual(Budget.number("1.234,50"), 1234.5)
+        XCTAssertEqual(Budget.number("1,234"), 1234)
+        XCTAssertEqual(Budget.number("12,5"), 12.5)
+        XCTAssertEqual(Budget.number("(20.00)"), -20)
+        XCTAssertNil(Budget.number(""))
+    }
+
+    func testBankStatement() {
+        let cats = BudgetCategory.starters
+        let one = [["Date", "Description", "Amount"], ["05/01/2026", "STARBUCKS #1234", "-4.50"], ["05/02/2026", "PAYROLL", "2000"], ["05/03/2026", "TRADER JOE'S", "-32.10"]]
+        let a = Budget.statement(one, categories: cats, learned: [:])
+        XCTAssertEqual(a.map(\.amount), [4.5, 32.1])
+        XCTAssertEqual(a.map(\.category), ["eating", "groceries"])
+        let two = [["Date", "Details", "Debit", "Credit"], ["2026-05-01", "Vegas hotel", "90.00", ""], ["2026-05-02", "Refund", "", "10.00"]]
+        let b = Budget.statement(two, categories: cats, learned: ["vegas hotel": "fun"])
+        XCTAssertEqual(b.map(\.amount), [90])
+        XCTAssertEqual(b[0].category, "fun")
+        XCTAssertEqual(Budget.category(for: "Vegas hotel", in: cats, learned: [:]), "other", "gas isn't in Vegas")
+        XCTAssertTrue(Budget.fresh(a, existing: a).isEmpty)
+        XCTAssertEqual(Budget.fresh(a + a, existing: a).count, 2)
+    }
 }

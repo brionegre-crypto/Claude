@@ -271,6 +271,8 @@ struct BodyView: View {
         case .goals: BodyGoalsCard(days: engine.days)
         case .drinks: DrinksCard()
         case .experiments: BodyExperimentsCard()
+        case .weekPlan: if isToday { WeekPlanCard(days: engine.days) }
+        case .recoveryTime: if isToday { RecoveryTimeCard(days: engine.days, tide: t?.tide) }
         }
     }
 
@@ -280,6 +282,7 @@ struct BodyView: View {
             anchorCard
             if isToday { SleepPlannerCard(days: engine.days) }   // when to wind down, lights out, and the wake alarm
             BodyMetricsGrid(day: t, days: engine.days, metrics: [.sleep, .efficiency, .deep, .rem], title: "Sleep metrics")
+            SleepConsistencyCard(days: engine.days)
             SleepScheduleCard(days: engine.days)
             SleepDebtCard(days: engine.days, base: need).metricInfo("sleepDebt")
             tideCard
@@ -302,7 +305,9 @@ struct BodyView: View {
                 if extras.zoneMinutes.reduce(0, +) > 0 { ZonesCard(minutes: extras.zoneMinutes).metricInfo("zones") }
                 WorkoutPickCard(tide: t?.tide, swell: t?.swell ?? 0)
             }
+            if isToday { RecoveryTimeCard(days: engine.days, tide: t?.tide) }
             CardioLoadCard(days: engine.days).metricInfo("cardioLoad")
+            MuscularLoadCard()
             MuscleRadarCard(days: engine.days)
             BodyMetricsGrid(day: t, days: engine.days, metrics: [.vo2, .rhr], title: "Fitness")
         } else if BodyHealth.available {
@@ -311,6 +316,9 @@ struct BodyView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             NavigationLink { LazyView(TrainingPlanView()) } label: { linkTile("Training plan", "sparkles", BodyStyle.swell) }
             NavigationLink { LazyView(StrengthHomeView()) } label: { linkTile("Strength", "dumbbell.fill", BodyStyle.swell) }
+            NavigationLink { LazyView(TrainingCalendarView()) } label: { linkTile("Training calendar", "calendar", BodyStyle.swell) }
+            NavigationLink { LazyView(PersonalRecordsView()) } label: { linkTile("Personal records", "trophy.fill", .orange) }
+            NavigationLink { LazyView(IntervalsView()) } label: { linkTile("Intervals", "stopwatch.fill", BodyStyle.swell) }
             NavigationLink { LazyView(BodyMapView()) } label: { linkTile("Recovery map", "figure.stand", .green) }
             NavigationLink { LazyView(CardioChartsView()) } label: { linkTile("Cardio", "heart.circle.fill", .pink) }
             NavigationLink { LazyView(WorkoutHistoryView()) } label: { linkTile("Workouts", "figure.run", BodyStyle.swell) }
@@ -591,7 +599,7 @@ struct BodyView: View {
             Text("What did you do yesterday? Keel learns which habits raise or lower your Tide the next morning.")
                 .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             FlowLayout(spacing: 8) {
-                ForEach(BodyEngine.journalTags, id: \.self) { tag in
+                ForEach(JournalTags.shown, id: \.self) { tag in
                     let on = logged.contains(tag)
                     Button { engine.toggle(tag, on: yesterday); journalTick += 1; Haptics.tap() } label: {
                         Text(tag).font(DS.Font.caption).padding(.horizontal, 10).padding(.vertical, 6)
@@ -602,6 +610,7 @@ struct BodyView: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            NavigationLink { LazyView(JournalTagsView()) } label: { Label("Add your own habits", systemImage: "plus.circle").font(DS.Font.caption) }
             if impact.isEmpty {
                 Text("Log a few days (at least 3 with and 3 without a habit) to see its effect.").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
             } else {
@@ -619,6 +628,7 @@ struct BodyView: View {
 
     private var settingsCard: some View {
         card("Settings", "slider.horizontal.3", DS.Palette.inkSoft) {
+            NavigationLink { LazyView(BodySourceView()) } label: { Label("Which device counts", systemImage: "applewatch").font(DS.Font.body) }
             Stepper("Sleep you need: \(need.formatted(.number.precision(.fractionLength(0...2)))) h", value: $need, in: 6...10, step: 0.25)
                 .onChange(of: need) { Task { await engine.refresh(force: true) } }
             Stepper(maxHR == 0 ? "Max heart rate: automatic" : "Max heart rate: \(maxHR)", value: $maxHR, in: 0...220, step: 1)
@@ -701,7 +711,7 @@ struct BodyView: View {
 /// The cards on Body → Today, in the order you choose, any of them hidden (Customize Body).
 enum BodyPageCard: String, CaseIterable, Identifiable {
     case move, food, illness, advice, stressNow, recoveryPlan, lifeEvents, energyBank, metrics, timeline, ask, stress, nap,
-         workout, week, monthly, drivers, goals, drinks, experiments
+         workout, week, monthly, drivers, goals, drinks, experiments, weekPlan, recoveryTime
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -710,6 +720,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .energyBank: "Energy bank"; case .metrics: "Your numbers"; case .timeline: "Today's timeline"; case .ask: "Ask about my body"
         case .stress: "Stress through the day"; case .nap: "Nap advisor"; case .workout: "Today's workout"; case .week: "This week"
         case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"; case .experiments: "Experiments"
+        case .weekPlan: "This week's plan"; case .recoveryTime: "Recovery time"
         }
     }
     var icon: String {
@@ -718,6 +729,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .recoveryPlan: "calendar.badge.checkmark"; case .lifeEvents: "airplane"; case .energyBank: "battery.75"; case .metrics: "square.grid.2x2"
         case .timeline: "clock"; case .ask: "sparkles"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
         case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"; case .experiments: "flask.fill"
+        case .weekPlan: "calendar.badge.checkmark"; case .recoveryTime: "clock.arrow.circlepath"
         }
     }
 

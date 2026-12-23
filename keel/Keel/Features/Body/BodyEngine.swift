@@ -54,9 +54,9 @@ struct BodyDay: Codable, Hashable, Identifiable {
 // MARK: - Raw samples (read in one go, then split into days)
 
 struct BodyRaw {
-    struct Q { var start: Date; var end: Date; var value: Double }
-    struct S { var start: Date; var end: Date; var value: Int; var source: String }
-    struct W { var start: Date; var end: Date; var name: String; var kcal: Double? }
+    struct Q { var start: Date; var end: Date; var value: Double; var source = "" }
+    struct S { var start: Date; var end: Date; var value: Int; var source: String; var name = "" }
+    struct W { var start: Date; var end: Date; var name: String; var kcal: Double?; var source = "" }
     var hr: [Q] = [], hrv: [Q] = [], rhr: [Q] = [], resp: [Q] = [], spo2: [Q] = [], temp: [Q] = [], vo2: [Q] = []
     var sleep: [S] = []
     var workouts: [W] = []
@@ -103,7 +103,7 @@ enum BodyHealth {
     private static func quantities(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, _ p: NSPredicate) async -> [BodyRaw.Q] {
         let d = HKSampleQueryDescriptor(predicates: [.quantitySample(type: HKQuantityType(id), predicate: p)],
                                         sortDescriptors: [SortDescriptor(\.startDate)])
-        return ((try? await d.result(for: store)) ?? []).map { BodyRaw.Q(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: unit)) }
+        return ((try? await d.result(for: store)) ?? []).map { BodyRaw.Q(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: unit), source: $0.sourceRevision.source.name) }
     }
 
     static func read(from start: Date, to end: Date) async -> BodyRaw {
@@ -119,17 +119,21 @@ enum BodyHealth {
         async let vo2 = quantities(.vo2Max, HKUnit(from: "ml/kg*min"), HKQuery.predicateForSamples(withStart: start.addingTimeInterval(-120 * 86_400), end: end))
         r.hr = await hr; r.hrv = await hrv; r.rhr = await rhr; r.resp = await resp; r.spo2 = await spo2; r.temp = await temp; r.vo2 = await vo2
         let sd = HKSampleQueryDescriptor(predicates: [.categorySample(type: HKCategoryType(.sleepAnalysis), predicate: p)], sortDescriptors: [SortDescriptor(\.startDate)])
-        r.sleep = ((try? await sd.result(for: store)) ?? []).map { .init(start: $0.startDate, end: $0.endDate, value: $0.value, source: $0.sourceRevision.source.bundleIdentifier) }
+        r.sleep = ((try? await sd.result(for: store)) ?? []).map { .init(start: $0.startDate, end: $0.endDate, value: $0.value, source: $0.sourceRevision.source.bundleIdentifier, name: $0.sourceRevision.source.name) }
         let wd = HKSampleQueryDescriptor(predicates: [.workout(p)], sortDescriptors: [SortDescriptor(\.startDate)])
         r.workouts = ((try? await wd.result(for: store)) ?? []).map { w in
             let kcal = w.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie())
-            return .init(start: w.startDate, end: w.endDate, name: BodyMath.workoutName(w.workoutActivityType.rawValue), kcal: kcal)
+            return .init(start: w.startDate, end: w.endDate, name: BodyMath.workoutName(w.workoutActivityType.rawValue), kcal: kcal, source: w.sourceRevision.source.name)
         }
-        return r
+        return r.preferring(UserDefaults.standard.string(forKey: BodyPrefs.sourceKey))
     }
 }
 
 enum BodyPrefs {
+    static let sourceKey = "body.source"            // the device that wins when you wear several; empty = automatic
+    /// How much of your sleep need to aim for: 1 to feel your best, 0.85 for a normal day, 0.7 to get by.
+    static let sleepShareKey = "body.sleepShare"
+    static var sleepShare: Double { let v = UserDefaults.standard.double(forKey: sleepShareKey); return v >= 0.5 && v <= 1 ? v : 1 }
     static let needKey = "body.sleepNeed"           // hours, default 8
     static let maxHRKey = "body.maxHR"              // 0 = automatic
     static let morningKey = "body.morningAlert"     // default on
@@ -342,12 +346,12 @@ enum BodyMath {
     }
 
     /// Tonight: how much sleep you need and when to go to bed to wake at your usual time.
-    static func tonight(_ days: [BodyDay], base: Double, now: Date = Date()) -> (need: Double, bedtime: Date, wake: Date) {
+    static func tonight(_ days: [BodyDay], base: Double, now: Date = Date(), share: Double = BodyPrefs.sleepShare) -> (need: Double, bedtime: Date, wake: Date) {
         let cal = Calendar.current
         let today = days.last { cal.isDate($0.day, inSameDayAs: now) }
         let recent = days.suffix(4).filter(\.hasSleep)
         let debt = min(2, recent.reduce(0) { $0 + max(0, base - $1.asleep / 60) })
-        let need = base + effortExtra(today?.swell ?? 0) + debt / 3
+        let need = (base + effortExtra(today?.swell ?? 0) + debt / 3) * share
         let wakes = days.suffix(7).compactMap(\.wake).map { d -> Int in let c = cal.dateComponents([.hour, .minute], from: d); return (c.hour ?? 7) * 60 + (c.minute ?? 0) }.sorted()
         let wakeMin = wakes.isEmpty ? 7 * 60 : wakes[wakes.count / 2]
         // After midnight (before 4 AM), "tonight" means the wake-up later this morning.
@@ -426,14 +430,14 @@ final class BodyEngine {
     }
 
     /// Reads Health (60 days the first time, then just the last few) and recomputes the scores.
-    func refresh(force: Bool = false) async {
+    func refresh(force: Bool = false, full: Bool = false) async {
         guard connected, BodyHealth.available, !loading, !KeelRuntime.isTesting else { return }
         guard force || Throttle.due("body.refresh", every: 15 * 60) else { return }
         loading = true
         defer { loading = false }
         let cal = Calendar.current
         let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date()
-        let firstTime = days.count < 20
+        let firstTime = full || days.count < 20
         let start = cal.date(byAdding: .day, value: firstTime ? -60 : -3, to: cal.startOfDay(for: Date())) ?? Date()
         let base = BodyPrefs.sleepNeed
         // The heavy part (thousands of heart-rate samples) runs in the background.
@@ -455,6 +459,11 @@ final class BodyEngine {
         Drinks.scheduleWaterNudge()
         WeeklyBodyReport.schedule(days: all)
         await morningAlertIfDue()
+    }
+
+    /// Reads everything again (after you pick a different device).
+    func reread() async {
+        await refresh(force: true, full: true)
     }
 
     /// The small summary widgets, the Watch and Focus Forecast read.
@@ -519,7 +528,7 @@ final class BodyEngine {
         guard at > Date() else { return }
         let c = UNMutableNotificationContent()
         c.title = "Time to wind down"
-        c.body = String(format: "You need about %.1f hours tonight. Lights out by %@ to wake at %@.", tn.need,
+        c.body = String(format: "Aim for about %.1f hours tonight. Lights out by %@ to wake at %@.", tn.need,
                         tn.bedtime.formatted(date: .omitted, time: .shortened), tn.wake.formatted(date: .omitted, time: .shortened))
         c.sound = .default
         c.userInfo = ["deeplink": "com.keel.app://tool/body"]
@@ -529,7 +538,7 @@ final class BodyEngine {
 
     // MARK: Habit journal
 
-    static let journalTags = ["Caffeine after 2 PM", "Alcohol", "Screens in bed", "Late meal", "Took my meds", "Worked out",
+    nonisolated static let builtInJournalTags = ["Caffeine after 2 PM", "Alcohol", "Screens in bed", "Late meal", "Took my meds", "Worked out",
                               "Stressful day", "Napped", "Meditated", "Read before bed", "Sugar late", "Drank enough water",
                               "Sick", "Traveled",
                               // More behaviors, for a fuller picture of what moves your Tide.

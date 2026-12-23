@@ -322,7 +322,7 @@ struct BoostStrengthPicker: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: strength) { _, _ in FocusSound.shared.applyStrength() }
-                Text("Boost pulses 16 times a second, an idea from focus-music research for ADHD. Early science, and Keel's version hasn't been studied: if it doesn't help you, brown noise is a fine choice.")
+                Text("Boost pulses 16 times a second under the music. Pick the strength that feels right, or choose brown noise for something steadier.")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
         }

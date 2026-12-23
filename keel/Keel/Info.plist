@@ -64,9 +64,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Keel uses Face ID to unlock the app and your locked notes.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Keel reads your sleep, heart rate, heart rate variability, breathing rate, blood oxygen, wrist temperature, workouts and cardio fitness to work out your daily recovery, effort and sleep scores on this iPhone, plus your sleep to suggest today's energy, steps, exercise and mindful minutes to tick off habits, and food other apps logged plus your weight for your nutrition totals and protein goal.</string>
+	<string>Keel reads your sleep, heart rate, heart rate variability, breathing rate, blood oxygen, wrist temperature, workouts, cardio fitness and, if you choose, ECGs to show and to work out your daily recovery, effort and sleep scores on this iPhone, plus your sleep to suggest today's energy, steps, exercise and mindful minutes to tick off habits, and food other apps logged plus your weight for your nutrition totals and protein goal.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Keel saves the strength workouts you log in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine) and the water and drinks you log and your meditation and breathing minutes, removing them if you delete them in Keel.</string>
+	<string>Keel saves the strength, interval and rucking workouts you do in Keel to Health, and, when you turn it on, the meals you log (calories, protein, carbs, fat, fiber, sugar, sodium and caffeine) and the water and drinks you log and your meditation and breathing minutes, removing them if you delete them in Keel.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>With Always, Keel starts your arrival routines the moment you get to a place (like praying when you get home), even when Keel is closed.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

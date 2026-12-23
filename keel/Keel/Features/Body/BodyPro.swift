@@ -68,7 +68,7 @@ enum WorkoutBuilder {
         if !targets.isEmpty { why.append("Focus: \(targets.map { $0.name.lowercased() }.joined(separator: ", ")), the fresh muscles with the fewest sets this week.") }
         if let cycle { why.append(cycle) }
         var picked: [Exercise] = []
-        let pool = ExerciseLibrary.all.filter { kit.allows.contains($0.equipment) && $0.isLoad }
+        let pool = ExerciseLibrary.core.filter { kit.allows.contains($0.equipment) && $0.isLoad }
         for m in targets {
             // Prefer moves that hit this muscle first and don't load a tired one.
             let options = pool.filter { $0.primary.first == m && !$0.primary.contains(where: { tired.contains($0) }) && !picked.contains($0) }
@@ -225,19 +225,23 @@ enum StrengthHealth {
     static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     static func save(_ s: StrengthSession) {
-        guard on, BodyHealth.available, !KeelRuntime.isTesting else { return }
-        let start = s.start, end = s.end ?? Date()
+        guard on else { return }
+        // About 5 kcal a minute for weight training, as a conservative estimate.
+        saveWorkout(.traditionalStrengthTraining, start: s.start, end: s.end ?? Date(), kcalPerMinute: 5)
+    }
+
+    static func saveWorkout(_ type: HKWorkoutActivityType, start: Date, end: Date, kcalPerMinute: Double) {
+        guard BodyHealth.available, !KeelRuntime.isTesting else { return }
         Task {
             let store = BodyHealth.store
             try? await store.requestAuthorization(toShare: [HKObjectType.workoutType(), HKQuantityType(.activeEnergyBurned)], read: [])
             let config = HKWorkoutConfiguration()
-            config.activityType = .traditionalStrengthTraining
+            config.activityType = type
             let b = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
             do {
                 try await b.beginCollection(at: start)
-                // About 5 kcal a minute for weight training, as a conservative estimate.
                 let kcal = HKQuantitySample(type: HKQuantityType(.activeEnergyBurned),
-                                            quantity: HKQuantity(unit: .kilocalorie(), doubleValue: max(1, end.timeIntervalSince(start) / 60) * 5),
+                                            quantity: HKQuantity(unit: .kilocalorie(), doubleValue: max(1, end.timeIntervalSince(start) / 60) * kcalPerMinute),
                                             start: start, end: end)
                 try await b.addSamples([kcal])
                 try await b.endCollection(at: end)

@@ -101,6 +101,13 @@ struct HealthTilesSection: View {
             Tile(id: "map", title: "Recovery map", icon: "figure.stand", color: BodyStyle.swell, dest: { AnyView(BodyMapView()) }),
             Tile(id: "cardio", title: "Cardio & load", icon: "heart.circle.fill", color: .pink, dest: { AnyView(CardioChartsView()) }),
             Tile(id: "workouts", title: "Workouts", icon: "figure.run", color: BodyStyle.swell, dest: { AnyView(WorkoutHistoryView()) }),
+            Tile(id: "calendar", title: "Training calendar", icon: "calendar", color: BodyStyle.swell, dest: { AnyView(TrainingCalendarView()) }),
+            Tile(id: "prs", title: "Personal records", icon: "trophy.fill", color: .orange, dest: { AnyView(PersonalRecordsView()) }),
+            Tile(id: "intervals", title: "Intervals", icon: "stopwatch.fill", color: BodyStyle.swell, dest: { AnyView(IntervalsView()) }),
+            Tile(id: "ruck", title: "Rucking", icon: "backpack.fill", color: BodyStyle.swell, dest: { AnyView(RuckView()) }),
+            Tile(id: "weekplan", title: "Weekly plan", icon: "calendar.badge.checkmark", color: BodyStyle.tide, dest: { AnyView(WeekPlanView()) }),
+            Tile(id: "ecg", title: "ECG", icon: "waveform.path.ecg", color: .red, dest: { AnyView(ECGView()) }),
+            Tile(id: "devices", title: "Your devices", icon: "applewatch", color: .gray, dest: { AnyView(BodySourceView()) }),
             Tile(id: "metrics", title: "All Health metrics", icon: "heart.text.clipboard", color: .red, dest: { AnyView(HealthMetricsView()) }),
             Tile(id: "trends", title: "90-day trends", icon: "chart.xyaxis.line", color: .purple, dest: { AnyView(BodyTrendsView()) }),
             Tile(id: "guides", title: "Metric guides", icon: "book.pages", color: .indigo, dest: { AnyView(MetricGuideIndex()) }),
@@ -179,6 +186,9 @@ enum BodyHubs {
             (tool("b.cardio", "Cardio & load", "heart.circle.fill") { CardioChartsView() }, "Cardio & load"),
             (tool("b.workouts", "Workouts", "figure.run") { WorkoutHistoryView() }, "Workouts"),
             (tool("b.recovery", "Recovery", "figure.stand") { BodyMapView() }, "Recovery"),
+            (tool("b.calendar", "Calendar", "calendar") { TrainingCalendarView() }, "Calendar"),
+            (tool("b.prs", "Records", "trophy.fill") { PersonalRecordsView() }, "Records"),
+            (tool("b.intervals", "Intervals", "stopwatch.fill") { IntervalsView() }, "Intervals"),
         ]))
     }
 

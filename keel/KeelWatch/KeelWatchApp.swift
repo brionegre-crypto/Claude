@@ -181,6 +181,7 @@ struct WatchRoot: View {
                 if let b = store.payload.body {
                     link("Body", "water.waves", Color(red: 0.16, green: 0.62, blue: 0.80), b.tide.map { "Tide \($0)%" }) { WatchBodyPage(scores: b) }
                 }
+                link("Workout", "figure.run", .green, WatchWorkout.shared.state == .running ? "Live" : nil) { WorkoutPage(scores: todayScores) }
                 Section {
                     link("Today", "checklist", accent, "\(store.payload.tasks.count)") { TasksPage() }
                     link("Calendar", "calendar", .red, store.payload.events.first(where: { $0.end > Date() }).map { $0.start.formatted(date: .omitted, time: .shortened) }) { AgendaPage() }
@@ -226,6 +227,9 @@ struct WatchRoot: View {
             .navigationTitle("Keel")
         }
     }
+
+    /// Yesterday's scores would throw off today's Swell.
+    private var todayScores: BodyScores? { store.payload.body.flatMap { Calendar.current.isDateInToday($0.day) ? $0 : nil } }
 
     private func link<D: View>(_ title: String, _ icon: String, _ color: Color, _ badge: String?, @ViewBuilder _ dest: () -> D) -> some View {
         NavigationLink { dest() } label: {

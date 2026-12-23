@@ -99,9 +99,10 @@ struct SleepPlannerCard: View {
     @AppStorage("sleep.planner.wake") private var wakeMin = -1
     @AppStorage(BodyPrefs.needKey) private var base = 8.0
     @AppStorage(SmartWake.key) private var alarmOn = false
+    @AppStorage(BodyPrefs.sleepShareKey) private var share = 1.0
 
     var body: some View {
-        let plan = BodyMath.tonight(days, base: base)
+        let plan = BodyMath.tonight(days, base: base, share: share)
         let cal = Calendar.current
         let planned = cal.dateComponents([.hour, .minute], from: plan.wake)
         let wakeMinutes = wakeMin >= 0 ? wakeMin : (planned.hour ?? 7) * 60 + (planned.minute ?? 0)
@@ -113,12 +114,17 @@ struct SleepPlannerCard: View {
             Label("Sleep planner", systemImage: "bed.double.fill").font(DS.Font.headline).foregroundStyle(BodyStyle.anchor)
             DatePicker("Up by", selection: Binding(get: { wake }, set: { let c = cal.dateComponents([.hour, .minute], from: $0); wakeMin = (c.hour ?? 7) * 60 + (c.minute ?? 0) }),
                        displayedComponents: .hourAndMinute)
+            Picker("Aim for", selection: $share) {
+                Text("My best").tag(1.0); Text("A normal day").tag(0.85); Text("Just get by").tag(0.7)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: share) { BodyEngine.shared.share(); BodyEngine.shared.scheduleWindDown() }
             HStack(spacing: 0) {
                 step("Wind down", windDown, "moon.haze")
                 step("Lights out", lightsOut, "lightbulb.slash")
                 step("Up", wake, "sun.max")
             }
-            Text(String(format: "You need about %.1f h tonight (your base, yesterday's Swell and any sleep debt).", plan.need))
+            Text(String(format: "Aim for about %.1f h: %.0f%% of what you need tonight (your base, today's Swell and any sleep debt).", plan.need, share * 100))
                 .font(.caption2).foregroundStyle(DS.Palette.inkSoft)
             Toggle("Wake me at \(wake.formatted(date: .omitted, time: .shortened))", isOn: $alarmOn)
                 .font(DS.Font.caption)

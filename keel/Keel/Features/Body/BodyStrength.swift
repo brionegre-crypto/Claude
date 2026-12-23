@@ -793,13 +793,18 @@ enum ExerciseLibrary {
     Turkish Sit-up|Kettlebell|abs|shoulders
     """
 
-    static let all: [Exercise] = raw.split(separator: "\n").compactMap { line in
+    /// The everyday moves. Built workouts and suggestions pick from these.
+    static let core: [Exercise] = parse(raw)
+    /// Everything you can search and log.
+    static let all: [Exercise] = core + parse(ExerciseMore.raw)
+
+    private static func parse(_ text: String) -> [Exercise] { text.split(separator: "\n").compactMap { line in
         let p = line.trimmingCharacters(in: .whitespaces).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         guard p.count == 4 else { return nil }
         func muscles(_ s: String) -> [Muscle] { s.split(separator: ",").compactMap { Muscle(rawValue: String($0)) } }
         let id = p[0].lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "'", with: "")
         return Exercise(id: id, name: p[0], equipment: p[1], primary: muscles(p[2]), secondary: muscles(p[3]))
-    }
+    } }
 
     static func exercise(_ id: String) -> Exercise? { byId[id] ?? StrengthStore.custom.first { $0.id == id } }
     private static let byId: [String: Exercise] = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -829,6 +834,8 @@ struct StrengthSession: Codable, Hashable, Identifiable {
     var start = Date()
     var end: Date?
     var exercises: [LoggedExercise] = []
+    var note: String?                   // how it went, in your words
+    var feeling: Int?                   // 1 awful … 5 great
 
     var workingSets: [(LoggedExercise, LiftSet)] { exercises.flatMap { e in e.sets.filter { $0.done && !$0.warmup }.map { (e, $0) } } }
     var volume: Double { workingSets.reduce(0) { $0 + Double($1.1.reps) * $1.1.weight } }
@@ -1068,6 +1075,12 @@ struct StrengthHomeView: View {
                 }
                 .onDelete { idx in routines.remove(atOffsets: idx); StrengthStore.routines = routines }
             } header: { Text("Start") }
+            Section {
+                NavigationLink { LazyView(PersonalRecordsView()) } label: { Label("Personal records", systemImage: "trophy.fill") }
+                NavigationLink { LazyView(TrainingCalendarView()) } label: { Label("Training calendar", systemImage: "calendar") }
+                NavigationLink { LazyView(IntervalsView()) } label: { Label("Intervals", systemImage: "stopwatch.fill") }
+                NavigationLink { LazyView(RuckView()) } label: { Label("Rucking", systemImage: "backpack.fill") }
+            }
             Section("This week") {
                 let perMuscle = StrengthStore.setsPerMuscle(in: sessions)
                 if perMuscle.isEmpty {
@@ -1099,7 +1112,7 @@ struct StrengthHomeView: View {
             Section("History") {
                 if sessions.isEmpty { Text("No workouts yet.").foregroundStyle(DS.Palette.inkSoft) }
                 ForEach(sessions.sorted { $0.start > $1.start }.prefix(30)) { s in
-                    VStack(alignment: .leading, spacing: 2) {
+                    NavigationLink { LazyView(StrengthSessionView(session: s)) } label: { VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(s.name).font(.headline)
                             Spacer()
@@ -1107,7 +1120,8 @@ struct StrengthHomeView: View {
                         }
                         Text("\(s.start.formatted(date: .abbreviated, time: .shortened)) · \(s.minutes) min · \(s.setCount) sets · \(StrengthStore.format(s.volume)) total")
                             .font(.caption).foregroundStyle(DS.Palette.inkSoft)
-                    }
+                        if let n = s.note, !n.isEmpty { Text(n).font(.caption).lineLimit(2) }
+                    } }
                 }
                 .onDelete { idx in
                     let sorted = sessions.sorted { $0.start > $1.start }
@@ -1156,6 +1170,7 @@ struct ActiveWorkoutView: View {
     @State private var summary: StrengthSession?
     @State private var saveRoutine = false
     @State private var routineName = ""
+    @State private var howTo: Exercise?
 
     var body: some View {
         List {
@@ -1233,9 +1248,11 @@ struct ActiveWorkoutView: View {
                             }
                         }
                         .font(.caption).buttonStyle(.borderless)
+                        TextField("Note", text: $e.note, axis: .vertical).font(.caption)
                     } header: {
                         HStack {
                             Text(ex.name)
+                            Button("How to do \(ex.name)", systemImage: "info.circle") { howTo = ex }.labelStyle(.iconOnly)
                             Spacer()
                             if let best = StrengthStore.bests()[ex.id] { Text("Best \(ex.bodyweight ? "\(Int(best)) reps" : StrengthStore.format(best))").font(.caption2) }
                         }
@@ -1254,6 +1271,7 @@ struct ActiveWorkoutView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Discard", role: .destructive) { Kit.cancel(["strength.rest"]); done(nil) } }
             ToolbarItem(placement: .confirmationAction) { Button("Finish") { finish() }.fontWeight(.semibold) }
         }
+        .sheet(item: $howTo) { ex in NavigationStack { ExerciseHistoryView(exercise: ex).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { howTo = nil } } } } }
         .sheet(isPresented: $adding) {
             ExercisePicker { ex in
                 let last = StrengthStore.last(ex.id)
@@ -1271,6 +1289,8 @@ struct ActiveWorkoutView: View {
                         LabeledContent("Volume", value: StrengthStore.format(s.volume))
                         LabeledContent("Muscular strain", value: "\(StrengthStore.strain(s)) / 100")
                     }
+                    WorkoutReflection(feeling: Binding(get: { session.feeling }, set: { session.feeling = $0 }),
+                                      note: Binding(get: { session.note ?? "" }, set: { session.note = $0.isEmpty ? nil : $0 }))
                     let prs = StrengthStore.records(in: s)
                     if !prs.isEmpty {
                         Section("New personal records") {
@@ -1288,7 +1308,7 @@ struct ActiveWorkoutView: View {
                     }
                 }
                 .navigationTitle("Nice work")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { summary = nil; done(s) } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { summary = nil; done(session) } } }
             }
             .presentationDetents([.medium, .large])
             .interactiveDismissDisabled()
@@ -1312,6 +1332,8 @@ struct ExercisePicker: View {
     @State private var search = ""
     @State private var muscle: Muscle?
     @State private var category = "All"
+    @State private var equipment = "Any"
+    @State private var info: Exercise?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1328,27 +1350,42 @@ struct ExercisePicker: View {
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                if category == "All" || category == "Strength" {
+                    Picker("Equipment", selection: $equipment) {
+                        ForEach(["Any", "Bodyweight", "Dumbbell", "Barbell", "Kettlebell", "Cable", "Machine", "Band", "Other"], id: \.self) { Text($0) }
+                    }
+                }
                 ForEach(results) { ex in
-                    Button { pick(ex) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ex.name).foregroundStyle(DS.Palette.ink)
-                            Text("\(ex.equipment) · \(ex.primary.map(\.name).joined(separator: ", "))").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                    HStack {
+                        Button { pick(ex) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ex.name).foregroundStyle(DS.Palette.ink)
+                                Text("\(ex.equipment) · \(ex.primary.map(\.name).joined(separator: ", "))").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
+                        Button("How to do \(ex.name)", systemImage: "info.circle") { info = ex }.labelStyle(.iconOnly).buttonStyle(.borderless)
                     }
                 }
             }
             .searchable(text: $search, prompt: "\(ExerciseLibrary.all.count) exercises")
             .navigationTitle("Add exercise")
+            .navigationDestination(item: $info) { ExerciseHistoryView(exercise: $0) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 
     private var results: [Exercise] {
-        (ExerciseLibrary.all + StrengthStore.custom).filter { ex in
-            (category == "All" || ex.category == category)
-                && (muscle == nil || ex.primary.contains(muscle!) || ex.secondary.contains(muscle!))
-                && (search.isEmpty || ex.name.localizedCaseInsensitiveContains(search) || ex.equipment.localizedCaseInsensitiveContains(search))
+        // Every word you type has to match, in any order: "cable curl" finds "Curl, rope (Cable)".
+        let words = search.split(separator: " ").map(String.init)
+        return (ExerciseLibrary.all + StrengthStore.custom).filter { ex in
+            if category != "All", ex.category != category { return false }
+            if equipment != "Any", ex.category == "Strength", ex.equipment != equipment { return false }
+            if let m = muscle, !ex.primary.contains(m), !ex.secondary.contains(m) { return false }
+            let text = ex.name + " " + ex.equipment
+            return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
         }
     }
 
@@ -1361,6 +1398,7 @@ struct ExercisePicker: View {
 
 struct ExerciseHistoryView: View {
     let exercise: Exercise
+    @State private var steps: [String] = []
     var body: some View {
         let points: [BodyPoint] = StrengthStore.sessions.sorted { $0.start < $1.start }.compactMap { s in
             let best = s.exercises.filter { $0.exerciseId == exercise.id }.flatMap { $0.sets.filter { $0.done && !$0.warmup } }.map(StrengthStore.e1RM).max()
@@ -1380,6 +1418,16 @@ struct ExerciseHistoryView: View {
                     Text("Do this exercise a couple of times to see your progress.").foregroundStyle(DS.Palette.inkSoft)
                 }
             }
+            if !steps.isEmpty {
+                Section("How to do it") {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(i + 1)").font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(BodyStyle.swell).frame(width: 18, alignment: .trailing)
+                            Text(s).font(.callout)
+                        }
+                    }
+                }
+            }
             Section("Works") {
                 Text(exercise.primary.map(\.name).joined(separator: ", ")).font(.callout.weight(.semibold))
                 if !exercise.secondary.isEmpty { Text("Also: " + exercise.secondary.map(\.name).joined(separator: ", ")).font(.caption) }
@@ -1392,5 +1440,6 @@ struct ExerciseHistoryView: View {
             }
         }
         .navigationTitle(exercise.name)
+        .task { steps = await ExerciseSteps.shared.steps(for: exercise.id) }
     }
 }

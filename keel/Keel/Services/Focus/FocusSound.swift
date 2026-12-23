@@ -117,8 +117,7 @@ final class FocusSound {
                 return brown * 3.5
             case .boost:
                 // Brain.fm's idea, made on the phone: a warm noise bed whose loudness pulses quickly (16 times a
-                // second, in the beta range linked to focus), not slow enough to notice as a rhythm. Experimental:
-                // the research is early and mostly the vendor's, so it's offered as one option among many.
+                // second, in the beta range linked to focus), not slow enough to notice as a rhythm.
                 brown = (brown + 0.02 * white) / 1.02
                 b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759
                 let bed = brown * 2.6 + (b0 + b1) * 0.25
