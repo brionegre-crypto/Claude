@@ -369,7 +369,7 @@ enum StarterSetup {
     /// [[links]] that point nowhere, with the closest real page title when there is one.
     static func brokenLinks(_ notes: [Note]) -> [LinkFix] {
         let titles = notes.filter { !$0.isTemplate }.map(\.title).filter { !$0.isEmpty }
-        let lower = Set(titles.map { $0.lowercased() })
+        let lower = Set(titles.map { $0.lowercased() } + notes.flatMap { n in n.aliases.map { $0.lowercased() } })
         var out: [LinkFix] = []
         for n in notes where !n.isTemplate && !n.isLocked {
             for t in NoteLinksSection.linkTitles(in: n.plainText) where !lower.contains(t.lowercased()) {
@@ -514,10 +514,12 @@ struct BrainHealthView: View {
         let dupes = Dictionary(grouping: pages.filter { !$0.title.isEmpty }, by: { $0.title.lowercased().trimmingCharacters(in: .whitespaces) }).values.filter { $0.count > 1 }
         let empty = pages.filter { $0.plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.isDatabase && $0.createdAt < Date().addingTimeInterval(-86_400) }
         let texts = LinkIndex.texts(Array(notes))
-        let orphans = pages.filter { n in
-            n.updatedAt < Date().addingTimeInterval(-30 * 86_400) && n.parentId == nil && n.folder == nil &&
-            NoteLinksSection.linkTitles(in: n.plainText).isEmpty &&
-            !texts.lower.values.contains { $0.contains("[[\(n.title.lowercased())]]") }
+        let monthAgo = Date().addingTimeInterval(-30 * 86_400)
+        let orphans = pages.filter { n -> Bool in
+            guard n.updatedAt < monthAgo, n.parentId == nil, n.folder == nil,
+                  NoteLinksSection.linkTitles(in: n.plainText).isEmpty else { return false }
+            let wikis = n.names.map { "[[\($0.lowercased())]]" }
+            return !texts.lower.values.contains(where: { t in wikis.contains(where: { t.contains($0) }) })
         }.prefix(20)
         let broken = StarterSetup.brokenLinks(Array(notes))
         List {
@@ -583,9 +585,14 @@ struct LocalGraphView: View {
 
     var body: some View {
         let texts = LinkIndex.texts(Array(notes))
-        let out = NoteLinksSection.linkTitles(in: note.plainText).compactMap { t in notes.first { $0.title.caseInsensitiveCompare(t) == .orderedSame } }
+        let out = NoteLinksSection.linkTitles(in: note.plainText).compactMap { t in Note.named(t, in: Array(notes)) }
             + notes.filter { n in (texts.raw[note.id] ?? "").contains(RichText.pageURL(n.id)) }
-        let back = notes.filter { n in n.id != note.id && ((texts.raw[n.id] ?? "").contains(RichText.pageURL(note.id)) || (texts.lower[n.id] ?? "").contains("[[\(note.title.lowercased())]]")) }
+        let wikis = note.names.map { "[[\($0.lowercased())]]" }
+        let back = notes.filter { n in
+            guard n.id != note.id else { return false }
+            let text = texts.lower[n.id] ?? ""
+            return (texts.raw[n.id] ?? "").contains(RichText.pageURL(note.id)) || wikis.contains(where: { text.contains($0) })
+        }
         let rel = showRelated ? BrainIndex.shared.related(to: "note:\(note.id.uuidString)", kinds: ["note"], limit: 6).compactMap { h in notes.first { $0.id.uuidString == h.id } } : []
         var seen = Set<UUID>([note.id])
         let nodes: [GraphNode] = (out.map { GraphNode(note: $0, color: .blue) } + back.map { GraphNode(note: $0, color: .green) } + rel.map { GraphNode(note: $0, color: .purple) })

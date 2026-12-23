@@ -451,6 +451,7 @@ struct QuickOpenView: View {
             if t == q { return (n, 0) }
             if t.hasPrefix(q) { return (n, 1) }
             if t.contains(q) { return (n, 2) }
+            if n.props[Note.aliasKey] != nil, n.aliases.contains(where: { $0.lowercased().contains(q) }) { return (n, 2) }
             if Self.fuzzy(q, t) { return (n, 3) }
             if (n.folder ?? "").lowercased().contains(q) { return (n, 4) }
             return nil
@@ -524,8 +525,9 @@ struct UnlinkedMentions: View {
 
     /// Turns the first plain mention into a [[link]].
     private func link(in other: Note, title: String) {
-        for i in other.blocks.indices {
-            if let r = other.blocks[i].text.range(of: title, options: [.caseInsensitive]) {
+        for name in [title] + note.aliases where !name.isEmpty {
+            for i in other.blocks.indices {
+                guard let r = other.blocks[i].text.range(of: name, options: [.caseInsensitive]) else { continue }
                 let original = String(other.blocks[i].text[r])
                 other.blocks[i].text.replaceSubrange(r, with: "[[\(original)]]")
                 other.updatedAt = Date()
@@ -709,6 +711,7 @@ enum DBFormula {
                 switch p.kind {
                 case .checkbox: value = raw == "1" ? "1" : "0"
                 case .multiSelect, .relation: value = String(raw.split(separator: ",").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count)
+                case .rollup: value = Double(DBRollup.evaluate(p, row: row).replacingOccurrences(of: "%", with: "")).map { String($0) } ?? "0"
                 default: value = Double(raw.replacingOccurrences(of: ",", with: "")).map { String($0) } ?? "0"
                 }
             }

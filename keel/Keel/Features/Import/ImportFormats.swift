@@ -18,6 +18,7 @@ struct ImportedPage: Codable {
     var isDatabase = false
     var schema: [DBProperty] = []
     var props: [String: String] = [:]       // database row values, by property name
+    var aliases: [String] = []              // other names for the page
     var imagePaths: [UUID: String] = [:]    // image block → file in the import
     var imageData: [UUID: Data] = [:]       // image block → bytes we already have
     var coverPath: String? = nil
@@ -483,6 +484,9 @@ enum ImportParsers {
         var p = ImportedPage(key: key(path), title: r.title ?? fallback, blocks: r.blocks)
         p.imagePaths = r.images
         p.dir = dir
+        if let names = r.frontMatter.first(where: { ["aliases", "alias"].contains($0.0.lowercased()) })?.1 {
+            p.aliases = Note.splitAliases(names.filter { !"[]\"'".contains($0) })
+        }
         if !r.frontMatter.isEmpty { p.blocks.insert(propertiesCallout(r.frontMatter), at: 0) }
         return p
     }

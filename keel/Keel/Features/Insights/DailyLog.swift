@@ -39,10 +39,10 @@ enum DailyLog {
         events = all
     }
 
-    static func logBreath(seconds: Int, at date: Date = Date(), source: String = "iPhone") {
+    static func logBreath(seconds: Int, at date: Date = Date(), source: String = "iPhone", pattern: String = "Box") {
         guard seconds >= 20 else { return }
         let mins = max(1, Int((Double(seconds) / 60).rounded()))
-        add(LogEvent(date: date, kind: .breathe, title: "Breathed for \(mins) min", detail: "Box breathing", source: source))
+        add(LogEvent(date: date, kind: .breathe, title: "Breathed for \(mins) min", detail: "\(pattern) breathing", source: source))
     }
 
     static func logRoutine(_ name: String, steps: Int, minutes: Int, at date: Date = Date(), source: String = "iPhone") {
@@ -246,13 +246,17 @@ struct DayLogView: View {
 /// Box breathing on iPhone. Every session goes into today's log.
 struct BreatheView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var expanded = false
+    @AppStorage("breathe.pattern") private var patternId = "box"
+    @AppStorage("breathe.minutes") private var minutes = 1
+    @State private var size = 0.0
     @State private var phase = "Ready"
     @State private var round = 0
-    @State private var rounds = 4
     @State private var running = false
     @State private var startedAt: Date?
     @State private var logged = false
+
+    private var pattern: BreathPattern { BreathPattern.find(patternId) }
+    private var rounds: Int { pattern.rounds(minutes: minutes) }
 
     var body: some View {
         NavigationStack {
@@ -261,15 +265,18 @@ struct BreatheView: View {
                 ZStack {
                     Circle().fill(Color.mint.opacity(0.15)).frame(width: 260, height: 260)
                     Circle().fill(Color.mint.opacity(0.55).gradient)
-                        .frame(width: expanded ? 250 : 100, height: expanded ? 250 : 100)
-                    Text(phase).font(DS.Font.title).foregroundStyle(DS.Palette.ink)
+                        .frame(width: 100 + 150 * size, height: 100 + 150 * size)
+                    Text(phase).font(DS.Font.title).multilineTextAlignment(.center).foregroundStyle(DS.Palette.ink)
                 }
                 .accessibilityElement().accessibilityLabel(phase)
-                Text(round > 0 ? "Round \(round) of \(rounds)" : "In 4 · hold 4 · out 4 · hold 4")
+                Text(running ? "Round \(round) of \(rounds)" : pattern.about)
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 if !running {
-                    Picker("Length", selection: $rounds) {
-                        Text("1 min").tag(4); Text("2 min").tag(8); Text("4 min").tag(16)
+                    Picker("Pattern", selection: $patternId) {
+                        ForEach(BreathPattern.all) { Text($0.title).tag($0.id) }
+                    }
+                    Picker("Length", selection: $minutes) {
+                        Text("1 min").tag(1); Text("2 min").tag(2); Text("4 min").tag(4)
                     }
                     .pickerStyle(.segmented).frame(maxWidth: 260)
                     Button { running = true } label: {
@@ -286,18 +293,16 @@ struct BreatheView: View {
             .task(id: running) {
                 guard running else { return }
                 startedAt = Date(); logged = false
-                for r in 1...rounds {
+                let plan = pattern, count = rounds
+                for r in 1...count {
                     round = r
-                    phase = "Breathe in"; Haptics.tap()
-                    withAnimation(.easeInOut(duration: 4)) { expanded = true }
-                    try? await Task.sleep(for: .seconds(4)); if Task.isCancelled { break }
-                    phase = "Hold"
-                    try? await Task.sleep(for: .seconds(4)); if Task.isCancelled { break }
-                    phase = "Breathe out"; Haptics.tap()
-                    withAnimation(.easeInOut(duration: 4)) { expanded = false }
-                    try? await Task.sleep(for: .seconds(4)); if Task.isCancelled { break }
-                    phase = "Hold"
-                    try? await Task.sleep(for: .seconds(4)); if Task.isCancelled { break }
+                    for step in plan.steps {
+                        phase = step.label
+                        if step.size != size { Haptics.tap() }
+                        withAnimation(.easeInOut(duration: step.seconds)) { size = step.size }
+                        try? await Task.sleep(for: .seconds(step.seconds))
+                        if Task.isCancelled { return }            // closed early: onDisappear logs what was done
+                    }
                 }
                 phase = "Well done"
                 Haptics.success()
@@ -311,6 +316,8 @@ struct BreatheView: View {
     private func logSession() {
         guard let s = startedAt, !logged else { return }
         logged = true
-        DailyLog.logBreath(seconds: Int(Date().timeIntervalSince(s)), at: s)
+        let seconds = Int(Date().timeIntervalSince(s))
+        DailyLog.logBreath(seconds: seconds, at: s, pattern: pattern.title)
+        MindfulLog.saveToHealth(seconds: seconds, at: s)
     }
 }

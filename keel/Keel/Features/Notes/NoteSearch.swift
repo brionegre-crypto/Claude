@@ -194,6 +194,7 @@ enum NoteSearchIndex {
             for (key, value) in n.props where UUID(uuidString: key) != nil && !value.isEmpty {
                 add(&parts, .field, nil, value)
             }
+            if let a = n.props[Note.aliasKey] { add(&parts, .field, nil, a) }
         }
         let e = Entry(stamp: n.updatedAt, titleFolded: NoteText.fold(n.title), parts: parts, hasOpenTodos: todos)
         entries[n.id] = e
@@ -226,6 +227,7 @@ enum NoteSearchIndex {
                 if b.kind == .bookmark, let url = b.refId, !url.isEmpty { lines.append((.text, b.id, url)) }
             }
             for (key, value) in n.props where UUID(uuidString: key) != nil && !value.isEmpty { lines.append((.field, nil, value)) }
+            if let a = n.props[Note.aliasKey] { lines.append((.field, nil, a)) }
         }
         return Raw(id: n.id, stamp: n.updatedAt, title: n.title, todos: todos, lines: lines)
     }

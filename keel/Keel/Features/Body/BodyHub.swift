@@ -116,6 +116,7 @@ struct HealthTilesSection: View {
             Tile(id: "weight", title: "Weight", icon: "scalemass.fill", color: .blue, dest: { AnyView(WeightView(x: extras)) }),
             Tile(id: "fasting", title: "Fasting", icon: "timer", color: .orange, dest: { AnyView(FastingView()) }),
             Tile(id: "sleepSounds", title: "Sleep sounds", icon: "moon.zzz.fill", color: BodyStyle.anchor, dest: { AnyView(SleepSoundsView()) }),
+            Tile(id: "meditate", title: "Meditate", icon: "figure.mind.and.body", color: .teal, dest: { AnyView(MeditateView()) }),
             Tile(id: "breathe", title: "Breathe", icon: "wind", color: .teal, dest: { AnyView(BreatheView()) }),
             Tile(id: "ask", title: "Ask about my body", icon: "sparkles", color: .indigo, dest: { AnyView(AskBodyView()) }),
             Tile(id: "plan", title: "Training plan", icon: "calendar.badge.plus", color: BodyStyle.swell, dest: { AnyView(TrainingPlanView()) }),

@@ -9,6 +9,7 @@ enum NotesDatabase {
     static let views: [(id: String, title: String, icon: String)] = [
         ("table", "Table", "tablecells"), ("board", "Board", "rectangle.split.3x1"), ("calendar", "Calendar", "calendar"),
         ("gallery", "Gallery", "square.grid.2x2"), ("list", "List", "list.bullet"), ("timeline", "Timeline", "chart.bar.xaxis"),
+        ("chart", "Chart", "chart.bar.fill"), ("form", "Form", "list.bullet.rectangle"),
     ]
 
     @discardableResult
@@ -85,10 +86,14 @@ struct DatabaseView: View {
             case "gallery": gallery
             case "list": list
             case "timeline": timeline
+            case "chart": DatabaseChart(db: db, rows: rows)
+            case "form": DatabaseForm(db: db)
             default: table
             }
-            Button { open(NotesDatabase.newRow(in: db, ctx: ctx)) } label: { Label("New", systemImage: "plus") }
-                .font(DS.Font.caption).buttonStyle(.bordered)
+            if db.dbView != "form" {
+                Button { open(NotesDatabase.newRow(in: db, ctx: ctx)) } label: { Label("New", systemImage: "plus") }
+                    .font(DS.Font.caption).buttonStyle(.bordered)
+            }
         }
         .padding(.vertical, DS.Space.s)
         .sheet(isPresented: $editingSchema) { SchemaEditor(db: db) }
@@ -218,7 +223,7 @@ struct DatabaseView: View {
                     Image(uiImage: img).resizable().scaledToFill().frame(height: 70).clipped().clipShape(.rect(cornerRadius: 6))
                 }
                 Text("\(r.icon.map { $0 + " " } ?? "")\(r.title.isEmpty ? "Untitled" : r.title)").font(DS.Font.body).foregroundStyle(DS.Palette.ink).lineLimit(2)
-                ForEach(db.schema.filter { $0.id != groupProp?.id && (!(r.props[$0.id] ?? "").isEmpty || $0.kind == .formula) }.prefix(2)) { p in
+                ForEach(db.schema.filter { $0.id != groupProp?.id && (!(r.props[$0.id] ?? "").isEmpty || $0.kind == .formula || $0.kind == .rollup) }.prefix(2)) { p in
                     Text(PropertyValueEditor.display(p, row: r, schema: db.schema)).font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
                 }
             }
@@ -261,7 +266,7 @@ struct DatabaseView: View {
                         Text(r.icon ?? "📄")
                         Text(r.title.isEmpty ? "Untitled" : r.title).foregroundStyle(DS.Palette.ink)
                         Spacer()
-                        ForEach(db.schema.filter { !(r.props[$0.id] ?? "").isEmpty || $0.kind == .formula }.prefix(2)) { p in
+                        ForEach(db.schema.filter { !(r.props[$0.id] ?? "").isEmpty || $0.kind == .formula || $0.kind == .rollup }.prefix(2)) { p in
                             Text(PropertyValueEditor.display(p, row: r, schema: db.schema)).font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
                         }
                     }
@@ -408,6 +413,7 @@ struct PropertyValueEditor: View {
     static func display(_ p: DBProperty, row: Note, schema: [DBProperty]) -> String {
         switch p.kind {
         case .formula: return p.options.first.map { DBFormula.evaluate($0, row: row, schema: schema) } ?? ""
+        case .rollup: return DBRollup.evaluate(p, row: row)
         case .relation: return DBRelation.titles(row.props[p.id] ?? "", ctx: row.modelContext).joined(separator: ", ")
         default: return display(p, row.props[p.id] ?? "")
         }
@@ -459,6 +465,8 @@ struct PropertyValueEditor: View {
         case .formula:
             Text(property.options.first.map { DBFormula.evaluate($0, row: row, schema: schemaOf(row)) } ?? "")
                 .font(DS.Font.caption.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft)
+        case .rollup:
+            Text(DBRollup.evaluate(property, row: row)).font(DS.Font.caption.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
         case .number:
             TextField("Empty", text: value).keyboardType(.decimalPad).font(DS.Font.caption)
         case .url:
@@ -515,7 +523,7 @@ struct DatabaseRowProperties: View {
         switch k {
         case .text: "text.alignleft"; case .number: "number"; case .select: "chevron.down.circle"; case .multiSelect: "list.bullet"
         case .status: "circle.dotted"; case .date: "calendar"; case .checkbox: "checkmark.square"; case .url: "link"; case .person: "person"
-        case .relation: "arrow.up.right"; case .formula: "function"; case .ai: "sparkles"
+        case .relation: "arrow.up.right"; case .formula: "function"; case .rollup: "sum"; case .ai: "sparkles"
         }
     }
 }
@@ -543,6 +551,7 @@ struct SchemaEditor: View {
                                 ForEach(databases) { d in Text(d.title.isEmpty ? "Untitled" : d.title).tag(d.id.uuidString) }
                             }
                         }
+                        if p.kind == .rollup { RollupEditor(property: $p, db: db, databases: databases) }
                         if p.kind == .ai {
                             TextField("What to fill, e.g. one-line summary, or category: work/home/admin", text: Binding(get: { p.options.first ?? "" }, set: { p.options = [$0] }), axis: .vertical)
                             DBAutofillButton(property: p, db: db)
@@ -584,7 +593,7 @@ struct SchemaEditor: View {
         switch k {
         case .text: "Text"; case .number: "Number"; case .select: "Select"; case .multiSelect: "Multi-select"
         case .status: "Status"; case .date: "Date"; case .checkbox: "Checkbox"; case .url: "URL"; case .person: "Person"
-        case .relation: "Relation"; case .formula: "Formula"; case .ai: "AI autofill"
+        case .relation: "Relation"; case .formula: "Formula"; case .rollup: "Rollup"; case .ai: "AI autofill"
         }
     }
 }

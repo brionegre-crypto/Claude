@@ -472,6 +472,9 @@ struct BrainMapView: View {
         let index = Dictionary(uniqueKeysWithValues: notes.enumerated().map { ($1.id, $0) })
         let byTitle = Dictionary(notes.enumerated().compactMap { i, n in n.title.isEmpty ? nil : (n.title.lowercased(), i) }, uniquingKeysWith: { a, _ in a })
 
+        var byAlias: [String: Int] = [:]
+        for (i, n) in notes.enumerated() where n.props[Note.aliasKey] != nil { for a in n.aliases { byAlias[a.lowercased()] = i } }
+
         // Folders by size become lobes; the cerebellum holds databases.
         let folderCounts = Dictionary(grouping: notes.compactMap(\.folder), by: { $0 }).mapValues(\.count)
         let topFolders = folderCounts.sorted { $0.value > $1.value }.map(\.key).prefix(4)
@@ -495,7 +498,7 @@ struct BrainMapView: View {
             if let p = n.parentId, let j = index[p] { add(j, strong: false) }
             guard !n.isLocked else { continue }
             let text = n.plainText
-            for t in NoteLinksSection.linkTitles(in: text) { if let j = byTitle[t.lowercased()] { add(j, strong: true) } }
+            for t in NoteLinksSection.linkTitles(in: text) { if let j = byTitle[t.lowercased()] ?? byAlias[t.lowercased()] { add(j, strong: true) } }
             for b in n.blocks where b.kind == .page { if let r = b.refId, let id = UUID(uuidString: r), let j = index[id] { add(j, strong: true) } }
             if text.contains("://note/") {
                 for (id, j) in index where text.contains(id.uuidString) { add(j, strong: true) }

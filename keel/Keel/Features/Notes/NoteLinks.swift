@@ -30,7 +30,7 @@ struct NoteLinksSection: View {
                     if !outgoing.isEmpty {
                         Text("LINKS").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                         ForEach(outgoing, id: \.self) { title in
-                            if let target = notes.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
+                            if let target = Note.named(title, in: notes) {
                                 NavigationLink { LazyView(NoteEditor(note: target)) } label: { Label(target.title, systemImage: "arrow.up.right.square") }
                             } else {
                                 Button {
@@ -54,7 +54,7 @@ struct NoteLinksSection: View {
         }
         // Worked out after the page appears, from the background index, and again only when pages change:
         // typing in this page no longer re-reads the whole library on every redraw.
-        .task(id: note.id) {
+        .task(id: "\(note.id)|\(note.props[Note.aliasKey] ?? "")") {
             notes = (try? ctx.fetch(FetchDescriptor<Note>())) ?? []
             await refresh()
         }
@@ -71,24 +71,25 @@ struct NoteLinksSection: View {
         let snap = await LinkIndex.snapshot(for: notes)
         let url = RichText.pageURL(note.id)
         let id = note.id
-        let title = note.title.trimmingCharacters(in: .whitespaces)
+        let names = note.names
         // Searching every page's text runs in the background too.
-        let (back, ment) = await Task.detached(priority: .userInitiated) { Self.find(id: id, title: title, url: url, in: snap) }.value
+        let (back, ment) = await Task.detached(priority: .userInitiated) { Self.find(id: id, names: names, url: url, in: snap) }.value
         let byId = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         backlinks = back.compactMap { byId[$0] }.sorted { $0.updatedAt > $1.updatedAt }
         mentions = Array(ment.compactMap { byId[$0] }.sorted { $0.updatedAt > $1.updatedAt }.prefix(10))
         outgoing = Self.linkTitles(in: snap.raw[id] ?? note.plainText)
     }
 
-    nonisolated static func find(id: UUID, title: String, url: String, in snap: LinkIndex.Snapshot) -> (back: [UUID], ment: [UUID]) {
+    nonisolated static func find(id: UUID, names: [String], url: String, in snap: LinkIndex.Snapshot) -> (back: [UUID], ment: [UUID]) {
         let idString = id.uuidString
-        let lowTitle = title.lowercased(), wiki = "[[\(lowTitle)]]"
+        let low = names.map { $0.lowercased() }
+        let wikis = low.map { "[[\($0)]]" }, plain = low.filter { $0.count >= 3 }
         var back: [UUID] = [], ment: [UUID] = []
-        for (other, low) in snap.lower where other != id && !snap.skip.contains(other) {
+        for (other, text) in snap.lower where other != id && !snap.skip.contains(other) {
             let raw = snap.raw[other] ?? ""
-            let linked = raw.contains(url) || (!lowTitle.isEmpty && low.contains(wiki)) || (snap.embeds[other]?.contains(idString) ?? false)
+            let linked = raw.contains(url) || wikis.contains(where: { text.contains($0) }) || (snap.embeds[other]?.contains(idString) ?? false)
             if linked { back.append(other) }
-            else if title.count >= 3, low.contains(lowTitle) { ment.append(other) }
+            else if plain.contains(where: { text.contains($0) }) { ment.append(other) }
         }
         return (back, ment)
     }

@@ -391,7 +391,7 @@ enum BrainState: String, CaseIterable, Identifiable {
         } else {
             return [Pick(id: "dayLog", why: "Everything you did today"),
                     Pick(id: "journal", why: "One minute, then rest"),
-                    Pick(id: "breathe", why: "Wind down before bed")]
+                    Pick(id: "meditate", why: "Wind down before bed")]
         }
     }
 }
@@ -473,7 +473,8 @@ enum HubCatalog {
         ]),
         HubGroup(id: "calm", title: "Calm down", subtitle: "When it's all a bit much", icon: "wind", color: .teal, tools: [
             t("sos", "I'm overwhelmed", "lifepreserver.fill", "sos panic anxious stressed too much help") { OverwhelmedView() },
-            t("breathe", "Breathe", "wind", "breathing calm relax anxiety box") { BreatheView() },
+            t("breathe", "Breathe", "wind", "breathing calm relax anxiety box 478 sigh") { BreatheView() },
+            t("meditate", "Meditate", "figure.mind.and.body", "meditation guided mindfulness headspace body scan sleep story wind down calm focus") { MeditateView() },
             t("dread", "Dread radar", "tortoise.fill", "avoiding procrastinating stuck scared") { DreadRadarView() },
             t("dopamine", "Dopamine menu", "dice.fill", "boost bored reward motivation") { DopamineMenuView() },
             t("rest", "Rest mode", "leaf.fill", "sick ill tired rest recovery pause habits light day wellbeing period travel") { RestModeView() },

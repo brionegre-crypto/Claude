@@ -123,6 +123,7 @@ struct FocusRoomView: View {
                     } label: { Label("Check-ins", systemImage: "hand.wave") }
                 }
                 .font(DS.Font.caption)
+                BoostStrengthPicker(sound: sound)
 
                 if let p = FocusTogether.partner {
                     Label("\(p.name) is focusing\(p.what.isEmpty ? "" : " on “\(p.what)”") until \(p.until.formatted(date: .omitted, time: .shortened)). Join them:", systemImage: "person.2.wave.2.fill")

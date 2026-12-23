@@ -91,4 +91,73 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(GmailProvider.addedIds(page), ["m1", "m2", "m3"])
         XCTAssertEqual(GmailProvider.addedIds([:]), [])
     }
+
+    // The flashcard scheduler gives the same numbers as the reference project's own test.
+    func testFSRSMatchesReference() {
+        var m: FSRS.Memory?
+        for (grade, days) in [(1, 0.0), (3, 0), (3, 1), (3, 3), (3, 8), (3, 21)] { m = FSRS.next(m, days: days, grade: grade) }
+        XCTAssertEqual(m?.stability ?? 0, 53.62691, accuracy: 0.0001)
+        XCTAssertEqual(m?.difficulty ?? 0, 6.3574867, accuracy: 0.0001)
+        XCTAssertEqual(FSRS.recall(days: 10, stability: 10), 0.9, accuracy: 0.0001)
+    }
+
+    // Cards reviewed before the new scheduler keep the interval and due date they had reached.
+    func testOldFlashcardsCarryOver() {
+        let old = Flashcards.read("2.5|12.0|1000000000")
+        XCTAssertEqual(old.memory?.stability ?? 0, 12, accuracy: 0.001)
+        XCTAssertEqual(old.due.timeIntervalSince1970, 1_000_000_000, accuracy: 1)
+        XCTAssertEqual(old.last?.timeIntervalSince1970 ?? 0, 1_000_000_000 - 12 * 86_400, accuracy: 1)
+        XCTAssertNil(Flashcards.read(nil).memory)
+    }
+
+    // Every session, at every length: lines in order, never on top of each other, all said before the end.
+    func testMeditationTiming() {
+        for m in Meditation.all {
+            for minutes in m.minutes {
+                let total = Double(minutes * 60), cues = m.cues(seconds: total)
+                XCTAssertGreaterThanOrEqual(cues.count, 3, "\(m.id) \(minutes)")
+                XCTAssertEqual(cues.last?.text, m.lines.last?.text)
+                for (a, b) in zip(cues, cues.dropFirst()) { XCTAssertGreaterThan(b.time, a.time + Meditation.spoken(a.text), "\(m.id) \(minutes)") }
+                if let last = cues.last { XCTAssertLessThan(last.time + Meditation.spoken(last.text), total) }
+            }
+        }
+    }
+
+    func testBreathPatterns() {
+        XCTAssertEqual(BreathPattern.find("box").rounds(minutes: 1), 4)
+        XCTAssertEqual(BreathPattern.find("even").rounds(minutes: 1), 6)
+        XCTAssertEqual(BreathPattern.find("no such one").id, "box")
+    }
+
+    func testRollups() {
+        XCTAssertEqual(DBRollup.calculate(.sum, ["10", "2.5", ""]), "12.50")
+        XCTAssertEqual(DBRollup.calculate(.average, ["10", "20"]), "15")
+        XCTAssertEqual(DBRollup.calculate(.count, ["", "a"]), "2")
+        XCTAssertEqual(DBRollup.calculate(.done, ["1", "Done", "", "In progress"]), "50%")
+        XCTAssertEqual(DBRollup.calculate(.max, []), "")
+        XCTAssertEqual(DBRollup.calculate(.list, ["a", "b", "a"]), "a, b")
+    }
+
+    func testDatabaseChartBars() {
+        let status = DBProperty(name: "Status", kind: .status, options: ["Not started", "Done"])
+        let cost = DBProperty(name: "Cost", kind: .number)
+        let rows = [("Done", "5"), ("Done", "7"), ("Not started", "1"), ("", "2")].map { s, c -> Note in
+            let n = Note(title: "row")
+            if !s.isEmpty { n.props[status.id] = s }
+            n.props[cost.id] = c
+            return n
+        }
+        XCTAssertEqual(DBChart.bars(rows, by: status, sum: nil), [.init(id: "Not started", value: 1), .init(id: "Done", value: 2), .init(id: "Empty", value: 1)])
+        XCTAssertEqual(DBChart.bars(rows, by: status, sum: cost).map(\.value), [1, 12, 2])
+    }
+
+    func testPageAliases() {
+        let n = Note(title: "JavaScript")
+        n.aliases = ["JS, ECMAScript", "js"]
+        XCTAssertEqual(n.aliases, ["JS", "ECMAScript"])
+        XCTAssertTrue(Note.named("ecmascript", in: [Note(title: "Other"), n]) === n)
+        XCTAssertNil(Note.named("Java", in: [n]))
+        n.aliases = []
+        XCTAssertNil(n.props[Note.aliasKey])
+    }
 }

@@ -83,6 +83,7 @@ struct NoteEditor: View {
     @State private var recording = false
     @State private var commentTarget: CommentTarget?
     @State private var showFindReplace = false
+    @State private var showAliases = false
     @State private var showOutline = false
     @State private var pickBlock: BlockPickTarget?
     @State private var scrollTarget: UUID?
@@ -331,6 +332,7 @@ struct NoteEditor: View {
             if editedSinceStamp { note.updatedAt = Date(); editedSinceStamp = false }
             if note.isLocked { PageCrypto.encrypt(note) }
         }       // locked pages are stored encrypted whenever they're closed
+        .sheet(isPresented: $showAliases) { AliasEditor(note: note) }
         .sheet(isPresented: $showFindReplace) { FindReplaceSheet(note: note) { scrollTarget = $0 } }
         .background {
             Group {
@@ -1463,6 +1465,7 @@ struct NoteEditor: View {
             Button("Select all blocks", systemImage: "checklist.checked") { startSelecting(nil); blockSelection = Set(note.blocks.map(\.id)) }
             Button("Select all text", systemImage: "selection.pin.in.out") { buffer.flush?(); showAllText = true }
             Button("Find & replace", systemImage: "magnifyingglass") { showFindReplace = true }
+            Button("Other names", systemImage: "character.cursor.ibeam") { showAliases = true }
             Button("Comments", systemImage: "text.bubble") { commentTarget = CommentTarget(blockId: nil) }
             Button(reordering ? "Done reordering" : "Reorder blocks", systemImage: "arrow.up.arrow.down") { withAnimation { reordering.toggle() } }
             Button("Move to…", systemImage: "folder") { movingPage = true }

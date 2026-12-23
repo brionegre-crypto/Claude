@@ -373,7 +373,7 @@ struct SleepSoundsView: View {
     @State private var stopper: Task<Void, Never>?
     var body: some View {
         Form {
-            Picker("Sound", selection: $sound) { ForEach(FocusSound.Kind.allCases.filter { $0 != .off && $0 != .boost }) { Text($0.label).tag($0.rawValue) } }
+            Picker("Sound", selection: $sound) { ForEach(FocusSound.Kind.restful) { Text($0.label).tag($0.rawValue) } }
             Picker("Stop after", selection: $minutes) { ForEach([15, 30, 45, 60, 90], id: \.self) { Text("\($0) min").tag($0) } }
             Section {
                 if let e = endsAt {
@@ -390,7 +390,7 @@ struct SleepSoundsView: View {
         FocusSound.shared.play(FocusSound.Kind(rawValue: sound) ?? .rain)
         endsAt = Date().addingTimeInterval(Double(minutes * 60))
         stopper?.cancel()
-        stopper = Task { @MainActor in try? await Task.sleep(for: .seconds(Double(minutes * 60))); if !Task.isCancelled { stop() } }
+        stopper = Task { @MainActor in try? await Task.sleep(for: .seconds(Double(minutes * 60))); if !Task.isCancelled { FocusSound.shared.fadeOut(over: 20); endsAt = nil } }
     }
     private func stop() { stopper?.cancel(); FocusSound.shared.stop(); endsAt = nil }
 }

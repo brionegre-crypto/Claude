@@ -308,6 +308,7 @@ struct FocusCustomizeView: View {
                     ForEach(ShutdownManager.Level.allCases) { Text($0.title).tag($0.rawValue) }
                 }
                 Picker("Focus sound", selection: $sound) { ForEach(FocusSound.Kind.allCases) { Text($0.label).tag($0.rawValue) } }
+                BoostStrengthPicker(sound: sound)
                 Toggle("Ask “how did it go?” afterwards", isOn: $reflect)
             } header: { Text("Every session") } footer: { Text("Your answers show in Focus history, with when your sessions tend to go best.") }
             Section {

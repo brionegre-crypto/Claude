@@ -100,10 +100,7 @@ struct FocusView: View {
             .onChange(of: sound) { _, new in
                 if shutdown.active != nil { FocusSound.shared.play(FocusSound.Kind(rawValue: new) ?? .off) }
             }
-            if sound == FocusSound.Kind.boost.rawValue {
-                Text("Boost pulses a warm noise quickly, an idea from focus-music research for ADHD. Early science: if it doesn't help you, brown noise is a fine choice.")
-                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.center)
-            }
+            BoostStrengthPicker(sound: sound)
             FocusMusicPicker()
             if let t = preselected {
                 Text(t.title).font(DS.Font.title).multilineTextAlignment(.center)
@@ -308,6 +305,26 @@ struct ShutdownRitualView: View {
             Text(title).font(DS.Font.title)
             Text(subtitle).foregroundStyle(DS.Palette.inkSoft)
             content()
+        }
+    }
+}
+
+/// Shown under the sound picker when a Boost sound is chosen: how strong its pulse is.
+struct BoostStrengthPicker: View {
+    let sound: String
+    @AppStorage(FocusSound.Strength.key) private var strength = 1
+
+    var body: some View {
+        if FocusSound.Kind(rawValue: sound)?.isBoost ?? false {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Boost strength", selection: $strength) {
+                    ForEach(FocusSound.Strength.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: strength) { _, _ in FocusSound.shared.applyStrength() }
+                Text("Boost pulses 16 times a second, an idea from focus-music research for ADHD. Early science, and Keel's version hasn't been studied: if it doesn't help you, brown noise is a fine choice.")
+                    .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            }
         }
     }
 }

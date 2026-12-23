@@ -24,7 +24,7 @@ final class SettingsSync {
         "settingsSync.", "sync.", "account.adopted", "account.welcome", "kitlocal.", "throttle.", "push.", "keychain.", "mac.", "body.connected", "body.alerted", "body.refresh", "reminders.bridge", "store.split", "calendar.hidden",
         "mail.notified", "mail.retriage", "scanners.", "trips.backfilled", "appointments.scanned",
         "savepoints.", "timer.", "backup.", "mirror.", "briefing.text", "briefing.polishedAt",
-        "health.connected", "nutrition.health.sync", "printableRect", "paperRect", "autopilot.notified",
+        "health.connected", "meditate.health", "nutrition.health.sync", "printableRect", "paperRect", "autopilot.notified",
         "notes.autofile.last", "notes.autofile.seen", "spaces.seen", "batch.revealed",
         // Device-only: calendar ids differ per device; these are about this device's screen, alarms or files.
         "calendar.roles", "focus.live.", "alarms.asked", "tasks.timeZone", "md.mirror.", "health.metrics.asked",

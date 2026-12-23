@@ -789,24 +789,47 @@ enum Flashcards {
             }
         }
     }
-    /// Stored on the page: "ease|intervalDays|dueTimestamp".
-    static func state(_ c: Flashcard) -> (ease: Double, interval: Double, due: Date) {
-        let p = (c.note.props["fc.\(c.id.uuidString)"] ?? "").split(separator: "|").compactMap { Double($0) }
-        return p.count == 3 ? (p[0], p[1], Date(timeIntervalSince1970: p[2])) : (2.5, 0, .distantPast)
+    /// Stored on the page: "difficulty|stability|lastReview|due". Cards reviewed before FSRS hold
+    /// "ease|intervalDays|due" and carry on from the interval they had reached.
+    static func state(_ c: Flashcard) -> (memory: FSRS.Memory?, last: Date?, due: Date) { read(c.note.props["fc.\(c.id.uuidString)"]) }
+
+    static func read(_ raw: String?) -> (memory: FSRS.Memory?, last: Date?, due: Date) {
+        let p = (raw ?? "").split(separator: "|").compactMap { Double($0) }
+        if p.count == 4 { return (FSRS.Memory(difficulty: p[0], stability: p[1]), Date(timeIntervalSince1970: p[2]), Date(timeIntervalSince1970: p[3])) }
+        guard p.count == 3 else { return (nil, nil, .distantPast) }
+        let due = Date(timeIntervalSince1970: p[2])
+        guard p[1] > 0 else { return (nil, nil, due) }
+        // Ease ran from 1.3 (hard) to about 2.8 (easy); difficulty runs from 10 (hard) to 1 (easy).
+        let difficulty = min(10, max(1, 5 + (2.5 - p[0]) * 4))
+        return (FSRS.Memory(difficulty: difficulty, stability: p[1]), due.addingTimeInterval(-p[1] * 86_400), due)
     }
     static func due(_ notes: [Note]) -> [Flashcard] { cards(notes).filter { state($0).due <= Date() } }
 
-    /// SM-2: 0 again, 1 hard, 2 good, 3 easy.
+    /// What a grade would do: 0 again, 1 hard, 2 good, 3 easy.
+    static func outcome(_ c: Flashcard, _ g: Int, now: Date = Date()) -> (memory: FSRS.Memory, due: Date) {
+        let s = state(c)
+        let days = s.last.map { max(0, Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: $0), to: Calendar.current.startOfDay(for: now)).day ?? 0) } ?? 0
+        let m = FSRS.next(s.memory, days: Double(days), grade: g + 1)
+        let wait = g == 0 ? 10 * 60 : FSRS.interval(stability: m.stability) * 86_400
+        return (m, now.addingTimeInterval(wait))
+    }
+
     static func grade(_ c: Flashcard, _ g: Int) {
-        var (ease, interval, _) = state(c)
-        switch g {
-        case 0: interval = 0; ease = max(1.3, ease - 0.2)
-        case 1: interval = max(1, interval * 1.2); ease = max(1.3, ease - 0.15)
-        case 2: interval = interval == 0 ? 1 : (interval < 2 ? 3 : interval * ease)
-        default: interval = interval == 0 ? 3 : interval * ease * 1.3; ease += 0.15
-        }
-        let due = g == 0 ? Date().addingTimeInterval(10 * 60) : Date().addingTimeInterval(interval * 86_400)
-        c.note.props["fc.\(c.id.uuidString)"] = "\(ease)|\(interval)|\(due.timeIntervalSince1970)"
+        let now = Date()
+        let o = outcome(c, g, now: now)
+        c.note.props["fc.\(c.id.uuidString)"] = "\(o.memory.difficulty)|\(o.memory.stability)|\(now.timeIntervalSince1970)|\(o.due.timeIntervalSince1970)"
+    }
+
+    /// "10 min", "3 days", "2 months": shown under each button, so you know when you'll see the card again.
+    static func wait(_ c: Flashcard, _ g: Int) -> String {
+        let now = Date()
+        let seconds = outcome(c, g, now: now).due.timeIntervalSince(now)
+        if seconds < 86_400 { return "\(Int((seconds / 60).rounded())) min" }
+        let days = Int((seconds / 86_400).rounded())
+        if days < 31 { return days == 1 ? "1 day" : "\(days) days" }
+        let months = Int((Double(days) / 30.4).rounded())
+        if months < 12 { return months == 1 ? "1 month" : "\(months) months" }
+        return String(format: "%.1f years", Double(days) / 365)
     }
 
     /// AI writes question :: answer cards from a page.
@@ -844,7 +867,12 @@ struct FlashcardReviewView: View {
                 if showAnswer {
                     HStack {
                         ForEach(Array(["Again", "Hard", "Good", "Easy"].enumerated()), id: \.offset) { i, label in
-                            Button(label) { Flashcards.grade(c, i); next() }
+                            Button { Flashcards.grade(c, i); next() } label: {
+                                VStack(spacing: 1) {
+                                    Text(label)
+                                    Text(Flashcards.wait(c, i)).font(.caption2).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                            }
                                 .buttonStyle(.bordered).tint([Color.red, .orange, DS.Palette.calm, .blue][i]).frame(maxWidth: .infinity)
                         }
                     }

@@ -274,6 +274,7 @@ struct DBProperty: Codable, Identifiable, Hashable {
     enum Kind: String, Codable, CaseIterable {
         case text, number, select, multiSelect, status, date, checkbox, url, person
         case relation, formula              // relation: options[0] = target database id; formula: options[0] = expression
+        case rollup                         // options = [relation property, property in the linked database, calculation]
         case ai                             // filled by AI for every row; options[0] = the instruction
         /// Unknown kinds (from a newer Keel on another device) read as text instead of failing the whole page.
         init(from decoder: Decoder) throws {
@@ -307,7 +308,7 @@ struct DBProperty: Codable, Identifiable, Hashable {
     // Databases: a database is a page whose child pages are its rows.
     var isDatabase: Bool = false
     var schema: [DBProperty] = []
-    var dbView: String = "table"                // table | board | calendar | gallery | list
+    var dbView: String = "table"                // table | board | calendar | gallery | list | timeline | chart | form
     var dbGroupBy: String?                      // property id for board columns
     var dbSortBy: String?                       // property id, or "title" / "created"
     var dbSortAscending: Bool = true

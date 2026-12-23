@@ -88,6 +88,7 @@ enum ImportEngine {
             ctx.insert(n)
             idFor[p.key] = n.id
             if titleIndex[p.title.lowercased()] == nil { titleIndex[p.title.lowercased()] = n.id }
+            for a in p.aliases where titleIndex[a.lowercased()] == nil { titleIndex[a.lowercased()] = n.id }
             notes.append((p, n))
             record.noteIds.append(n.id)
             if i % 40 == 0 {
@@ -105,6 +106,7 @@ enum ImportEngine {
                 n.parentId = pid
                 if let schema = schemaFor[pid] { n.props = values(p.props, schema: schema) }
             }
+            if !p.aliases.isEmpty { n.aliases = p.aliases }
             var blocks = p.blocks.compactMap { b -> NoteBlock? in
                 var b = b
                 if b.kind == .page {
