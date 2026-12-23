@@ -265,7 +265,7 @@ struct DescribeMealView: View {
                 if let photo {
                     Image(uiImage: photo).resizable().scaledToFill().frame(height: 160).clipShape(.rect(cornerRadius: 12))
                 }
-            } footer: { Text("Keel recognises the food in your photo on this iPhone, then you can fix the description before checking it.") }
+            } footer: { Text(MealVision.canSharpen ? "\(MealVision.sharpenName) reads the food and portions in your photo, then you can fix the description before checking it." : "Keel recognises the food in your photo on this iPhone, then you can fix the description before checking it.") }
             Section {
                 TextField("What did you eat?", text: $text, axis: .vertical).lineLimit(2...5)
                 Picker("Meal", selection: $meal) {
@@ -302,8 +302,8 @@ struct DescribeMealView: View {
                 busy = true
                 if let data = try? await photoItem.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                     photo = img
-                    let labels = await FoodPhoto.labels(img)
-                    if !labels.isEmpty { text = labels.joined(separator: ", ") }
+                    let named = await FoodPhoto.describe(img)
+                    if !named.isEmpty { text = named }
                 }
                 busy = false
                 if !text.isEmpty { await check() }
@@ -329,6 +329,20 @@ enum FoodPhoto {
     private static let generic: Set<String> = ["food", "meal", "dish", "plate", "table", "tableware", "dining", "cuisine", "produce", "dinnerware",
                                                "kitchen", "restaurant", "bowl", "cup", "drink", "beverage", "utensil", "fork", "spoon", "structure",
                                                "people", "adult", "hand", "indoor", "outdoor", "container", "wood", "textile"]
+
+    /// The meal in words, from the best reader available: your AI key or Keel server, then Apple Intelligence's
+    /// photo reading, then the basic labels. Like "1 cup white rice, 6 oz grilled chicken breast, 1 cup broccoli".
+    @MainActor
+    static func describe(_ image: UIImage) async -> String {
+        let upright = MealVision.resized(image, maxSide: 1600)
+        var items: [DetectedFood] = []
+        if MealVision.canSharpen { items = (try? await MealVision.withAI(upright)) ?? [] }
+        if items.isEmpty, MealVision.appleCanSee { items = await MealVision.withApple(upright) }
+        if !items.isEmpty {
+            return items.map { "\($0.food.serving) \($0.food.name.lowercased())" }.joined(separator: ", ")
+        }
+        return await labels(upright).joined(separator: ", ")
+    }
 
     /// The most likely foods in the photo, best first, like ["pizza", "salad"].
     static func labels(_ image: UIImage) async -> [String] {

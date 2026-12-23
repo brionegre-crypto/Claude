@@ -896,10 +896,20 @@ enum MealVision {
     static func onDevice(_ image: UIImage) async -> [DetectedFood] {
         guard let cg = image.cgImage else { return [] }
         let labels: [(String, Double)] = await Task.detached(priority: .userInitiated) {
-            let req = VNClassifyImageRequest()
-            try? VNImageRequestHandler(cgImage: cg, orientation: .up).perform([req])
-            return (req.results ?? []).filter { $0.confidence > 0.3 }   // low-confidence labels were the wrong guesses.sorted { $0.confidence > $1.confidence }.prefix(12)
-                .map { ($0.identifier.replacingOccurrences(of: "_", with: " "), Double($0.confidence)) }
+            // The whole photo, then the middle where the plate usually is: a table full of other things drowns the food otherwise.
+            var best: [String: Double] = [:]
+            let w = CGFloat(cg.width), h = CGFloat(cg.height)
+            let middle = cg.cropping(to: CGRect(x: w * 0.15, y: h * 0.15, width: w * 0.7, height: h * 0.7))
+            for img in [cg, middle].compactMap({ $0 }) {
+                let req = VNClassifyImageRequest()
+                try? VNImageRequestHandler(cgImage: img, orientation: .up).perform([req])
+                for o in req.results ?? [] where o.confidence > 0.2 {
+                    let name = o.identifier.replacingOccurrences(of: "_", with: " ")
+                    best[name] = max(best[name] ?? 0, Double(o.confidence))
+                }
+            }
+            let ranked: [(String, Double)] = best.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }
+            return Array(ranked.prefix(15))
         }.value
         var out: [DetectedFood] = []
         for (label, conf) in labels where !generic.contains(label) {
@@ -939,10 +949,17 @@ enum MealVision {
     }
 
     static let plateInstructions = """
-        You are a careful dietitian looking at one meal photo. List only foods and drinks you can actually see; never guess \
-        dishes that aren't there. Name each one specifically (the cooking method matters: fried vs grilled). Judge the portion \
-        from the plate, bowl, cup, hand or utensils (a dinner plate is about 27 cm across). Count visible oil, butter, cheese \
-        and sauces as their own items. Give realistic numbers for that portion. Use a low confidence when unsure.
+        You are an expert dietitian reading one meal photo for a food log. First work out what the meal is as a whole \
+        (the dish, the cuisine, home-cooked or restaurant, packaged or fresh), then list each separate food and drink you \
+        can actually see. Be specific: say "chicken tikka masala", "brown rice", "fried egg", "glazed donut", "iced latte", \
+        never vague words like "food", "meat", "dish" or "vegetables". Read any visible packaging, brand or menu text and \
+        use it. Name the cooking method (fried, grilled, roasted, steamed). Mixed dishes like a burrito, sandwich, pasta, \
+        curry or salad are one item named by the dish, unless parts are clearly separate on the plate. Judge portions \
+        from reference objects: a dinner plate is about 27 cm across, a fork about 19 cm, a can 12 oz, a hand about the \
+        size of a palm-sized portion of meat. Include visible sauces, dressings, cheese, butter and drinks as their own \
+        items, and the cooking oil a dish is normally made with. Give realistic restaurant or home numbers for that \
+        portion, never optimistic ones. Never invent foods you can't see. Use a lower confidence when the food is hidden, \
+        blurry or ambiguous.
         """
 
     /// True when this iPhone's Apple Intelligence can look at photos (iOS 27 and later).
@@ -994,12 +1011,20 @@ enum MealVision {
         return DetectedFood(food: food, confidence: min(1, max(0, confidence)))
     }
 
-    static var canSharpen: Bool { DirectAI.isConfigured }
-    static var sharpenName: String { DirectAI.provider.name }
+    /// True when a cloud reader can look at the photo: your own AI key, or Claude on your Keel server. Off in Private mode.
+    static var canSharpen: Bool {
+        guard !UserDefaults.standard.bool(forKey: "ai.privateMode") else { return false }
+        return DirectAI.visionProvider != nil || KeelServer.serverClaude
+    }
+    static var sharpenName: String {
+        if let p = DirectAI.visionProvider { return p == .openrouter ? "OpenRouter" : p.name }
+        return "Claude"
+    }
 
     /// With your own AI key: every food and drink on the plate, each with an estimated portion and its numbers.
     static func withAI(_ image: UIImage) async throws -> [DetectedFood] {
-        guard let jpeg = resized(image, maxSide: 1024).jpegData(compressionQuality: 0.7) else { return [] }
+        // About 1.5 megapixels is the sweet spot for vision models: enough detail to tell rice from quinoa, still quick to send.
+        guard let jpeg = resized(image, maxSide: 1536).jpegData(compressionQuality: 0.8) else { return [] }
         let item: [String: Any] = [
             "type": "object", "additionalProperties": false,
             "required": ["name", "emoji", "portion", "grams", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium_mg", "confidence"],
@@ -1012,11 +1037,16 @@ enum MealVision {
         ]
         let schema: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["items"],
                                      "properties": ["items": ["type": "array", "items": item] as [String: Any]]]
-        let data = try await DirectAI.json(
-            task: "meal_photo",
-            system: plateInstructions + " Confidence is 0 to 1. Use one food emoji per item. If nothing edible is visible, return no items.",
-            user: "What's in this meal, with portions and nutrition for each item?",
-            schema: schema, images: [jpeg])
+        let system = plateInstructions + " Confidence is 0 to 1. Use one food emoji per item. If nothing edible is visible, return no items."
+        let hour = Calendar.current.component(.hour, from: Date())
+        let when = hour < 11 ? "breakfast time" : hour < 15 ? "lunchtime" : hour < 21 ? "dinner time" : "late evening"
+        let user = "What's in this meal, with portions and nutrition for each item? (It's \(when) where I am.)"
+        let data: Data
+        if let p = DirectAI.visionProvider {
+            data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: [jpeg], provider: p)
+        } else {
+            data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: [jpeg])
+        }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let items = obj["items"] as? [[String: Any]] else { return [] }
         func n(_ d: [String: Any], _ k: String) -> Double { (d[k] as? Double) ?? (d[k] as? Int).map(Double.init) ?? 0 }
         return items.compactMap { d in
@@ -1147,11 +1177,11 @@ struct MealScanView: View {
                 } header: { Text("On the plate") } footer: {
                     Text(sharpened ? "Portions estimated by \(MealVision.sharpenName) from your photo. Adjust anything that looks off." :
                          !readBy.isEmpty ? "Portions estimated by \(readBy) from your photo, checked against USDA food data where Keel has it. Adjust anything that looks off." :
-                         "A rough guess: this iPhone can only name broad foods from a photo. Check each item, or add your own AI key in Settings → AI & Privacy for an accurate read.")
+                         "A rough guess: this iPhone can only name broad foods from a photo. Check each item, or connect your Keel server or add an AI key in Settings → AI & Privacy for an accurate read.")
                 }
                 if MealVision.canSharpen && !sharpened {
                     Section {
-                        Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "wand.and.stars") }
+                        Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "camera.viewfinder") }
                     } footer: { Text("Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
                 }
                 if let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }

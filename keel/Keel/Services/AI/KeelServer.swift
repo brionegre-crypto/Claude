@@ -55,6 +55,31 @@ enum KeelServer {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
+    /// Claude on your Keel server with photos attached (meal photos). Returns the model's JSON object as Data.
+    static func vision(task: String, system: String, user: String, schema: [String: Any], images: [Data]) async throws -> Data {
+        guard serverClaude, let url = endpoint("v1/messages"), let code = accessCode, !code.isEmpty else { throw DirectAI.Failure.empty }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 90
+        req.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "task": task, "system": system, "user": user, "schema": schema,
+            "images": images.map { $0.base64EncodedString() },
+        ] as [String: Any])
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw DirectAI.Failure.http(status, String(decoding: data, as: UTF8.self)) }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw DirectAI.Failure.empty }
+        // An older server drops the photo and would answer blind: only trust an answer that says it saw it.
+        guard ((obj["saw_images"] as? Int) ?? 0) >= images.count else {
+            throw DirectAI.Failure.http(0, "Your Keel server needs an update before it can read photos.")
+        }
+        if obj["stop_reason"] as? String == "refusal" { throw DirectAI.Failure.refused }
+        guard let out = obj["json"] as? [String: Any] else { throw DirectAI.Failure.empty }
+        return try JSONSerialization.data(withJSONObject: out)
+    }
+
     static func save(address: String, accessCode: String) {
         UserDefaults.standard.set(address.trimmingCharacters(in: .whitespacesAndNewlines), forKey: addressKey)
         KeychainStore.save(accessCode.trimmingCharacters(in: .whitespacesAndNewlines), for: tokenKey)

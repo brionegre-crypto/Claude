@@ -57,6 +57,13 @@ enum DirectAI {
     /// True when a non-Apple provider is chosen and has a key.
     static var isConfigured: Bool { provider != .apple && key(for: provider) != nil }
 
+    /// The provider to use for photos: the one you chose, or else any provider you saved a key for
+    /// (a saved Claude key still reads meal photos even while Apple Intelligence is picked for everything else).
+    static var visionProvider: AIProvider? {
+        if isConfigured { return provider }
+        return [AIProvider.claude, .openai, .gemini, .openrouter].first { key(for: $0) != nil }
+    }
+
     /// Effort/size per Keel task, mirroring the server routes.
     private static func budget(_ task: String) -> (maxTokens: Int, effort: String) {
         switch task {
@@ -64,7 +71,7 @@ enum DirectAI {
         case "meeting_notes": (8_192, "medium")
         case "reorganize_notes": (16_000, "medium")
         case "draft_reply", "break_down": (4_096, "medium")
-        case "meal_photo": (3_000, "medium")
+        case "meal_photo": (6_000, "high")
         default: (1_024, "low")
         }
     }
