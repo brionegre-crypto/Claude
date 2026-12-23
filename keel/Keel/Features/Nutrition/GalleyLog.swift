@@ -139,9 +139,7 @@ struct GalleyLogBar: View {
             fromPhoto = nil
         }) {
             NavigationStack {
-                MealScanView { items in
-                    fromPhoto = items.map { DetectedFood(food: $0.food, servings: $0.servings, confidence: 0.7) }
-                }
+                MealScanView(onAdd: { _ in }, onFound: { found in fromPhoto = found })
             }
         }
         .sheet(item: $confirming) { src in
@@ -279,6 +277,8 @@ struct MealConfirmSheet: View {
         var factor: Double = 1
         var confidence: Int
         var include = true
+        var ingredients = ""              // what's in it, when the photo reader said
+        var checked: String?              // "USDA" when the numbers are lab-measured
         var facts: NutritionFacts { base.scaled(factor) }
     }
 
@@ -362,6 +362,9 @@ struct MealConfirmSheet: View {
                 .accessibilityLabel(v.include ? "Leave out \(v.name)" : "Include \(v.name)")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(v.name).font(.body.weight(.medium))
+                    if !v.ingredients.isEmpty {
+                        Text(v.ingredients).font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
+                    }
                     Text("\(portionLabel(v)) · \(Int(v.facts.calories ?? 0)) kcal · \(Int(v.facts.protein ?? 0)) P".uppercased())
                         .font(DS.Font.mono).foregroundStyle(DS.Palette.inkSoft)
                 }
@@ -460,7 +463,8 @@ struct MealConfirmSheet: View {
             failed = f.facts.calories == nil
         case .photo(let found):
             title = found.count == 1 ? found[0].food.name : found.prefix(3).map(\.food.name).joined(separator: ", ")
-            rows = found.map { Row(name: $0.food.name, portion: $0.food.serving, base: $0.food.facts.scaled($0.servings), confidence: Int($0.confidence * 100)) }
+            rows = found.map { Row(name: $0.food.name, portion: $0.food.serving, base: $0.food.facts.scaled($0.servings), confidence: Int($0.confidence * 100),
+                                   ingredients: $0.food.ingredients, checked: $0.checked) }
         case .text(let t):
             if let b = await FoodAI.breakdown(t, ctx: ctx), !b.items.isEmpty {
                 apply(b)
@@ -519,8 +523,9 @@ struct MealConfirmSheet: View {
         let made: [FoodEntry] = items.map { r in
             var f = r.facts
             f.servingLabel = portionLabel(r)
-            let verdict = DietChecker.check(name: r.name, ingredientsText: r.name, facts: f).verdict
-            return NutritionLog.logMeal(name: r.name, ingredients: r.name, facts: f, verdict: verdict, meal: meal, ctx: ctx)
+            let what = r.ingredients.isEmpty ? r.name : r.name + ", " + r.ingredients
+            let verdict = DietChecker.check(name: r.name, ingredientsText: what, facts: f).verdict
+            return NutritionLog.logMeal(name: r.name, ingredients: r.ingredients.isEmpty ? r.name : r.ingredients, facts: f, verdict: verdict, meal: meal, ctx: ctx)
         }
         try? ctx.save()
         Haptics.success()

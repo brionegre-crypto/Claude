@@ -883,6 +883,8 @@ struct DetectedFood: Identifiable, Hashable {
     var servings: Double = 1
     var confidence: Double
     var include = true
+    /// Where the numbers were checked, e.g. "USDA", once the food's weight was matched to lab-measured data.
+    var checked: String?
 }
 
 @MainActor
@@ -970,11 +972,14 @@ enum MealVision {
         return false
     }
 
-    static func withApple(_ image: UIImage) async -> [DetectedFood] {
+    static func withApple(_ image: UIImage, details: String = "") async -> [DetectedFood] {
         guard #available(iOS 27.0, *), let cg = resized(image, maxSide: 1024).cgImage else { return [] }
+        let note = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = note.isEmpty ? "What's on this plate? Each item with its portion and nutrition."
+                                    : "What's on this plate? Each item with its portion and nutrition. What I know about it: \(note)"
         func ask(_ session: LanguageModelSession) async -> PlateRead? {
             try? await session.respond(generating: PlateRead.self) {
-                "What's on this plate? Each item with its portion and nutrition."
+                question
                 Attachment(cg)
             }.content
         }
@@ -990,7 +995,8 @@ enum MealVision {
 
     /// One found item, checked against real food data: when Keel's catalog (USDA) has the same food with a known weight,
     /// its numbers are used for the estimated grams; otherwise the AI's numbers, with calories kept consistent with the macros.
-    static func detected(name: String, portion: String, grams: Double, facts: NutritionFacts, confidence: Double, emoji: String? = nil) -> DetectedFood {
+    static func detected(name: String, portion: String, grams: Double, facts: NutritionFacts, confidence: Double, emoji: String? = nil,
+                         ingredients: String = "") -> DetectedFood {
         var f = facts
         let label = portion.isEmpty ? "1 serving" : portion
         let clean = name.trimmingCharacters(in: .whitespaces)
@@ -1007,7 +1013,7 @@ enum MealVision {
         f.servingLabel = label
         let food = CatalogFood(id: "p:" + UUID().uuidString, emoji: emoji ?? FoodCatalog.emoji(for: clean),
                                name: clean.prefix(1).uppercased() + clean.dropFirst(), serving: label,
-                               grams: grams > 0 ? grams : nil, facts: f, source: .photo)
+                               grams: grams > 0 ? grams : nil, facts: f, ingredients: ingredients, source: .photo)
         return DetectedFood(food: food, confidence: min(1, max(0, confidence)))
     }
 
@@ -1021,15 +1027,20 @@ enum MealVision {
         return "Claude"
     }
 
-    /// With your own AI key: every food and drink on the plate, each with an estimated portion and its numbers.
-    static func withAI(_ image: UIImage) async throws -> [DetectedFood] {
+    static func withAI(_ image: UIImage) async throws -> [DetectedFood] { try await withAI([image]) }
+
+    /// Your AI key or Keel server: every food and drink in the photos, each with its portion, ingredients and numbers.
+    /// More than one photo (the plate, then the label or the other side) and your own details make it sharper.
+    static func withAI(_ images: [UIImage], details: String = "") async throws -> [DetectedFood] {
         // About 1.5 megapixels is the sweet spot for vision models: enough detail to tell rice from quinoa, still quick to send.
-        guard let jpeg = resized(image, maxSide: 1536).jpegData(compressionQuality: 0.8) else { return [] }
+        let jpegs = images.prefix(3).compactMap { resized($0, maxSide: images.count > 1 ? 1280 : 1536).jpegData(compressionQuality: 0.8) }
+        guard !jpegs.isEmpty else { return [] }
         let item: [String: Any] = [
             "type": "object", "additionalProperties": false,
-            "required": ["name", "emoji", "portion", "grams", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium_mg", "confidence"],
+            "required": ["name", "emoji", "portion", "grams", "ingredients", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium_mg", "confidence"],
             "properties": [
                 "name": ["type": "string"], "emoji": ["type": "string"], "portion": ["type": "string"],
+                "ingredients": ["type": "string", "description": "Main ingredients, comma separated, including likely hidden oil, butter and sauce"],
                 "grams": ["type": "number"], "calories": ["type": "number"], "protein": ["type": "number"], "carbs": ["type": "number"],
                 "fat": ["type": "number"], "fiber": ["type": "number"], "sugar": ["type": "number"], "sodium_mg": ["type": "number"],
                 "confidence": ["type": "number"],
@@ -1040,12 +1051,15 @@ enum MealVision {
         let system = plateInstructions + " Confidence is 0 to 1. Use one food emoji per item. If nothing edible is visible, return no items."
         let hour = Calendar.current.component(.hour, from: Date())
         let when = hour < 11 ? "breakfast time" : hour < 15 ? "lunchtime" : hour < 21 ? "dinner time" : "late evening"
-        let user = "What's in this meal, with portions and nutrition for each item? (It's \(when) where I am.)"
+        let note = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        var user = "What's in this meal, with portions and nutrition for each item? (It's \(when) where I am.)"
+        if jpegs.count > 1 { user += " These \(jpegs.count) photos show the same meal from different angles or its packaging: count each food once." }
+        if !note.isEmpty { user += "\nWhat I know about it (trust this over the photo): \(note)" }
         let data: Data
         if let p = DirectAI.visionProvider {
-            data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: [jpeg], provider: p)
+            data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs, provider: p)
         } else {
-            data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: [jpeg])
+            data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs)
         }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let items = obj["items"] as? [[String: Any]] else { return [] }
         func n(_ d: [String: Any], _ k: String) -> Double { (d[k] as? Double) ?? (d[k] as? Int).map(Double.init) ?? 0 }
@@ -1056,8 +1070,64 @@ enum MealVision {
             f.fiber = n(d, "fiber"); f.sugar = n(d, "sugar"); f.sodiumMg = n(d, "sodium_mg")
             let portion = (d["portion"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving"
             let emoji = (d["emoji"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(2)) }
-            return detected(name: name, portion: portion, grams: n(d, "grams"), facts: f, confidence: n(d, "confidence"), emoji: emoji)
+            return detected(name: name, portion: portion, grams: n(d, "grams"), facts: f, confidence: n(d, "confidence"), emoji: emoji,
+                            ingredients: (d["ingredients"] as? String) ?? "")
         }
+    }
+
+    // MARK: Each food checked against lab data (USDA), like a food database behind the camera
+
+    /// For each food with an estimated weight, looks up the same plain food in USDA FoodData Central and, when the
+    /// names match and the numbers agree within reason, uses USDA's measured numbers (with every vitamin and mineral)
+    /// for that weight. Mixed dishes and anything that doesn't match clearly keep the AI's estimate.
+    /// One lookup at a time (the USDA cache isn't shared safely), at most six foods and about eight seconds.
+    static func checkAgainstUSDA(_ items: [DetectedFood]) async -> [DetectedFood] {
+        var out = items
+        let started = Date()
+        var looked = 0
+        for i in out.indices {
+            guard looked < 6, Date().timeIntervalSince(started) < 8 else { break }
+            let d = out[i]
+            guard d.checked == nil, d.food.source == .photo, let grams = d.food.grams, grams > 0 else { continue }
+            looked += 1
+            let name = d.food.name
+            guard let hit = await FoodUSDA.search(name).first(where: { sameFood(name, $0.name) }),
+                  let per100 = hit.facts.calories, per100 > 0 else { continue }
+            let k = grams / 100
+            var f = hit.facts.scaled(k)
+            // Lab numbers only when they roughly agree with the estimate: a wildly different match is the wrong food.
+            let ai = d.food.facts.calories ?? 0
+            guard ai <= 0 || abs((f.calories ?? 0) - ai) / max(ai, 1) <= 0.4 else { continue }
+            f.servingLabel = d.food.facts.servingLabel
+            if f.addedSugar == nil { f.addedSugar = d.food.facts.addedSugar }
+            out[i].food.facts = f
+            out[i].checked = "USDA"
+            out[i].confidence = max(d.confidence, 0.75)
+        }
+        return out
+    }
+
+    /// "grilled chicken breast" and "Chicken, broilers or fryers, breast, meat only, cooked, grilled" are the same food;
+    /// "chicken tikka masala" and "Chicken, breast" aren't. Every main word of the USDA name's first part must be in ours,
+    /// and most of our words must be in USDA's full name.
+    private static func sameFood(_ ours: String, _ theirs: String) -> Bool {
+        let skip: Set<String> = ["and", "or", "with", "of", "the", "a", "raw", "cooked", "fresh", "plain", "whole", "large", "small", "medium"]
+        func words(_ s: String) -> [String] {
+            s.lowercased().components(separatedBy: CharacterSet.letters.inverted)
+                .filter { $0.count > 2 && !skip.contains($0) }
+                .map { (w: String) -> String in
+                    if w.hasSuffix("es") && w.count > 4 { return String(w.dropLast(2)) }
+                    if w.hasSuffix("s") && w.count > 3 { return String(w.dropLast()) }
+                    return w
+                }
+        }
+        let mine = words(ours)
+        let head = words(theirs.components(separatedBy: ",").first ?? theirs)
+        let all = Set(words(theirs))
+        guard !mine.isEmpty, !head.isEmpty else { return false }
+        guard head.allSatisfy({ w in mine.contains(w) }) else { return false }
+        let covered = mine.filter { all.contains($0) }.count
+        return Double(covered) / Double(mine.count) >= 0.6
     }
 
     static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
@@ -1073,6 +1143,8 @@ enum MealVision {
 
 struct MealScanView: View {
     var onAdd: ([PlateItem]) -> Void
+    /// When set, gets the foods as found (with how sure Keel is and whether USDA checked them) instead of `onAdd`.
+    var onFound: (([DetectedFood]) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var found: [DetectedFood] = []
@@ -1084,6 +1156,13 @@ struct MealScanView: View {
     @State private var showCamera = false
     @State private var addingMissed = false
     @State private var missedText = ""
+    /// More photos of the same meal: another angle, the label, the menu. Read together with the first.
+    @State private var extras: [UIImage] = []
+    @State private var extraPickerItem: PhotosPickerItem?
+    @State private var cameraForExtra = false
+    /// What you know that a photo can't show: "cooked in olive oil", "large bowl", "oat milk".
+    @State private var details = ""
+    @State private var checking = false
 
     var body: some View {
         List {
@@ -1108,6 +1187,8 @@ struct MealScanView: View {
                                     .background(Color.orange.opacity(0.08), in: .rect(cornerRadius: 20, style: .continuous))
                             }
                             .buttonStyle(.plain).foregroundStyle(.orange)
+                            Label("Get a fork, glass or your hand in the shot: it helps judge portions.", systemImage: "hand.raised")
+                                .font(.caption).foregroundStyle(DS.Palette.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
                         }
                     }
                     if busy {
@@ -1119,12 +1200,13 @@ struct MealScanView: View {
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 if image != nil {
                     HStack {
-                        if CameraCapture.available { Button("Retake", systemImage: "camera") { showCamera = true } }
+                        if CameraCapture.available { Button("Retake", systemImage: "camera") { cameraForExtra = false; showCamera = true } }
                         Spacer()
                         PhotosPicker(selection: $pickerItem, matching: .images) { Label("From Photos", systemImage: "photo") }
                     }
                     .buttonStyle(.bordered).controlSize(.small)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    if MealVision.canSharpen { morePhotos }
                 }
                 if image == nil, let error {
                     Text(error).font(.caption).foregroundStyle(.red).listRowBackground(Color.clear)
@@ -1146,6 +1228,9 @@ struct MealScanView: View {
                             FoodThumb(food: d.food, size: 40)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(d.food.name).lineLimit(1)
+                                if !d.food.ingredients.isEmpty {
+                                    Text(d.food.ingredients).font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
+                                }
                                 // Photo estimates aren't exact: show how sure Keel is, and a range rather than a false precise number.
                                 let kcal = (d.food.facts.calories ?? 0) * d.servings
                                 let spread = d.confidence >= 0.8 ? 0.1 : d.confidence >= 0.55 ? 0.2 : 0.3
@@ -1157,6 +1242,12 @@ struct MealScanView: View {
                                         .foregroundStyle(d.confidence >= 0.8 ? Color.green : d.confidence >= 0.55 ? Color.orange : Color.red)
                                         .padding(.horizontal, 6).padding(.vertical, 1)
                                         .background((d.confidence >= 0.8 ? Color.green : d.confidence >= 0.55 ? Color.orange : Color.red).opacity(0.12), in: Capsule())
+                                    if let source = d.checked {
+                                        Text(source).font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.calm)
+                                            .padding(.horizontal, 6).padding(.vertical, 1)
+                                            .background(DS.Palette.calm.opacity(0.12), in: Capsule())
+                                            .accessibilityLabel("Numbers checked against \(source) lab data")
+                                    }
                                 }
                                 MacroLine(facts: d.food.facts.scaled(d.servings))
                             }
@@ -1175,14 +1266,25 @@ struct MealScanView: View {
                         Button("Add something it missed", systemImage: "plus") { addingMissed = true }
                     }
                 } header: { Text("On the plate") } footer: {
-                    Text(sharpened ? "Portions estimated by \(MealVision.sharpenName) from your photo. Adjust anything that looks off." :
+                    Text(checking ? "Checking each food against USDA lab data…" :
+                         found.contains(where: { $0.checked != nil }) ? "Foods marked USDA use lab-measured numbers for the estimated weight, vitamins and minerals included. Adjust anything that looks off." :
+                         sharpened ? "Portions estimated by \(MealVision.sharpenName) from your photo. Adjust anything that looks off." :
                          !readBy.isEmpty ? "Portions estimated by \(readBy) from your photo, checked against USDA food data where Keel has it. Adjust anything that looks off." :
                          "A rough guess: this iPhone can only name broad foods from a photo. Check each item, or connect your Keel server or add an AI key in Settings → AI & Privacy for an accurate read.")
+                }
+                if MealVision.canSharpen || MealVision.appleCanSee {
+                    Section {
+                        TextField("Portion, ingredients, how it was cooked…", text: $details, axis: .vertical).lineLimit(1...4)
+                        Button { Task { await read() } } label: { Label("Read again with these details", systemImage: "arrow.clockwise") }
+                            .disabled(details.trimmingCharacters(in: .whitespacesAndNewlines).count < 3)
+                    } header: { Text("Add details") } footer: {
+                        Text("A photo can't see the oil, the milk or how big the bowl was. Say it here, like “cooked in olive oil, large bowl, oat milk”.")
+                    }
                 }
                 if MealVision.canSharpen && !sharpened {
                     Section {
                         Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "camera.viewfinder") }
-                    } footer: { Text("Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
+                    } footer: { Text(DirectAI.visionProvider != nil ? "Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion." : "Sends this photo to Claude on your Keel server, for every item and its portion.") }
                 }
                 if let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
             }
@@ -1194,7 +1296,8 @@ struct MealScanView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Add \(found.filter(\.include).count)") {
-                    onAdd(found.filter(\.include).map { PlateItem(food: $0.food, servings: $0.servings) })
+                    let chosen = found.filter(\.include)
+                    if let onFound { onFound(chosen) } else { onAdd(chosen.map { PlateItem(food: $0.food, servings: $0.servings) }) }
                     Haptics.success()
                     dismiss()
                 }
@@ -1205,9 +1308,19 @@ struct MealScanView: View {
             CameraCapture { img in
                 showCamera = false
                 // Cancelling the camera stays here, so "Choose from Photos" is still one tap away.
-                if let img { Task { await analyze(img) } }
+                if let img { Task { if cameraForExtra { await addExtra(img) } else { await analyze(img) } } }
+                cameraForExtra = false
             }
             .ignoresSafeArea()
+        }
+        .onChange(of: extraPickerItem) {
+            guard let item = extraPickerItem else { return }
+            Task {
+                let data = try? await item.loadTransferable(type: Data.self)
+                extraPickerItem = nil
+                if let data, let img = UIImage(data: data) { await addExtra(img) }
+                else { error = "Couldn't open that photo. If it's in iCloud, wait for it to download and try again." }
+            }
         }
         .onChange(of: pickerItem) {
             guard let item = pickerItem else { return }
@@ -1225,26 +1338,76 @@ struct MealScanView: View {
         }
     }
 
-    /// The best reader available goes first: your own AI key, then Apple Intelligence's photo reading (iOS 27),
-    /// and only then the basic on-device labels (which can only name broad foods).
+    /// More photos of the same meal, read together: the other side, the label, the menu. Up to three in all.
+    private var morePhotos: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(extras.indices, id: \.self) { i in
+                    Image(uiImage: extras[i]).resizable().scaledToFill().frame(width: 56, height: 56)
+                        .clipShape(.rect(cornerRadius: 10, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            Button { extras.remove(at: i); Task { await read() } } label: {
+                                Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.white, .black.opacity(0.6))
+                            }
+                            .buttonStyle(.plain).padding(2)
+                            .accessibilityLabel("Remove this photo")
+                        }
+                }
+                if extras.count < 2 {
+                    Menu {
+                        if CameraCapture.available { Button("Take another photo", systemImage: "camera") { cameraForExtra = true; showCamera = true } }
+                        PhotosPicker(selection: $extraPickerItem, matching: .images) { Label("Choose from Photos", systemImage: "photo") }
+                    } label: {
+                        Label("Add an angle or the label", systemImage: "plus.viewfinder").font(.caption.weight(.medium))
+                            .padding(.horizontal, 12).frame(height: 56)
+                            .background(Color.orange.opacity(0.1), in: .rect(cornerRadius: 10, style: .continuous))
+                    }
+                    .foregroundStyle(.orange)
+                    .disabled(busy)
+                }
+            }
+        }
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0))
+    }
+
     private func analyze(_ img: UIImage) async {
         let upright = MealVision.resized(img, maxSide: 1600)
         withAnimation { image = upright }
+        extras = []
+        await read()
+    }
+
+    private func addExtra(_ img: UIImage) async {
+        guard image != nil, extras.count < 2 else { return }
+        extras.append(MealVision.resized(img, maxSide: 1600))
+        await read()
+    }
+
+    /// The best reader available goes first: your own AI key or Keel server, then Apple Intelligence's photo reading
+    /// (iOS 27), and only then the basic on-device labels (which can only name broad foods). Then each food the AI
+    /// weighed is checked against USDA lab data.
+    private func read() async {
+        guard let image else { return }
         sharpened = false
         error = nil
         found = []
         if MealVision.canSharpen {
             await sharpen()
-            if sharpened && !found.isEmpty { return }
+            if sharpened && !found.isEmpty { await checkFoods(); return }
         }
         busy = true
-        defer { busy = false }
         if MealVision.appleCanSee {
-            let items = await MealVision.withApple(upright)
-            if !items.isEmpty { withAnimation(DS.spring) { found = items }; readBy = "Apple Intelligence"; error = nil; return }
+            let items = await MealVision.withApple(image, details: details)
+            if !items.isEmpty {
+                withAnimation(DS.spring) { found = items }
+                readBy = "Apple Intelligence"; error = nil; busy = false
+                await checkFoods()
+                return
+            }
         }
-        found = await MealVision.onDevice(upright)
+        found = await MealVision.onDevice(image)
         readBy = ""
+        busy = false
     }
 
     private func sharpen() async {
@@ -1253,13 +1416,29 @@ struct MealScanView: View {
         sharpened = true
         defer { busy = false }
         do {
-            let items = try await MealVision.withAI(image)
+            let items = try await MealVision.withAI([image] + extras, details: details)
             if !items.isEmpty { withAnimation(DS.spring) { found = items } }
             else { error = "\(MealVision.sharpenName) didn't see any food in this photo." }
         } catch {
             sharpened = false
             self.error = error.localizedDescription
         }
+    }
+
+    /// Lab numbers for each food the AI weighed, swapped in without undoing anything you changed meanwhile.
+    private func checkFoods() async {
+        guard found.contains(where: { $0.checked == nil && $0.food.grams != nil }) else { return }
+        checking = true
+        let checked = await MealVision.checkAgainstUSDA(found)
+        for c in checked where c.checked != nil {
+            guard let i = found.firstIndex(where: { $0.id == c.id }) else { continue }
+            withAnimation(DS.spring) {
+                found[i].food.facts = c.food.facts
+                found[i].checked = c.checked
+                found[i].confidence = c.confidence
+            }
+        }
+        checking = false
     }
 
     private func addMissed() {
