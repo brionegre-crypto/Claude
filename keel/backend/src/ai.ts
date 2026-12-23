@@ -20,11 +20,18 @@ const ROUTES: Record<string, { model: string; effort: "low" | "medium" | "high";
   meeting_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 8192 },
   answer: { model: "claude-opus-5-5", effort: "low", maxTokens: 1024 },
   reorganize_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 16000 },
+  meal_photo: { model: "claude-opus-5-5", effort: "high", maxTokens: 6000 },
 };
 // Any newer app task the server doesn't know yet still works, on the cheap setting.
 const DEFAULT_ROUTE = { model: "claude-opus-5-5", effort: "medium" as const, maxTokens: 4096 };
 
-type AIRequest = { task: string; system: string; user: string; schema: Record<string, unknown> };
+type AIRequest = { task: string; system: string; user: string; schema: Record<string, unknown>; images?: unknown };
+
+// Photos the app attaches (meal photos): up to 3 JPEGs, base64, each under about 5 MB.
+function photos(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is string => typeof x === "string" && x.length > 100 && x.length < 7_000_000).slice(0, 3);
+}
 
 export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<Response> {
   const body = (await req.json()) as AIRequest;
@@ -41,6 +48,7 @@ export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<R
   if (used >= limit) return json({ error: "daily AI limit reached" }, 429);
   await env.KEEL.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
 
+  const images = photos(body.images);
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   try {
     const response = await client.beta.messages.create({
@@ -54,13 +62,20 @@ export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<R
         effort: route.effort,
         format: { type: "json_schema", schema: body.schema },
       },
-      messages: [{ role: "user", content: body.user }],
+      messages: [{
+        role: "user",
+        content: images.length === 0 ? body.user : [
+          ...images.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } })),
+          { type: "text" as const, text: body.user },
+        ],
+      }],
     });
 
     const stop = response.stop_reason ?? "unknown";
-    if (stop === "refusal") return json({ stop_reason: stop, json: null });
+    if (stop === "refusal") return json({ stop_reason: stop, json: null, saw_images: images.length });
     const text = response.content.find((b: { type: string }) => b.type === "text") as { text: string } | undefined;
-    return json({ stop_reason: stop, json: text ? JSON.parse(text.text) : null });
+    // saw_images tells the app the photo really reached the model (an older server would answer without it).
+    return json({ stop_reason: stop, json: text ? JSON.parse(text.text) : null, saw_images: images.length });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return json({ error: "rate limited" }, 429);
     if (err instanceof Anthropic.APIError) return json({ error: err.message }, 502);
