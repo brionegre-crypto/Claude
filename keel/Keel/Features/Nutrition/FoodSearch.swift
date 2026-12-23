@@ -1023,6 +1023,7 @@ enum MealVision {
         return DirectAI.visionProvider != nil || KeelServer.serverClaude
     }
     static var sharpenName: String {
+        if KeelServer.serverClaude { return "Claude" }
         if let p = DirectAI.visionProvider { return p == .openrouter ? "OpenRouter" : p.name }
         return "Claude"
     }
@@ -1055,11 +1056,19 @@ enum MealVision {
         var user = "What's in this meal, with portions and nutrition for each item? (It's \(when) where I am.)"
         if jpegs.count > 1 { user += " These \(jpegs.count) photos show the same meal from different angles or its packaging: count each food once." }
         if !note.isEmpty { user += "\nWhat I know about it (trust this over the photo): \(note)" }
+        // Your Keel server comes first; a saved AI key is the backup if the server can't answer.
         let data: Data
-        if let p = DirectAI.visionProvider {
+        if KeelServer.serverClaude {
+            do {
+                data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs)
+            } catch {
+                guard let p = DirectAI.visionProvider else { throw error }
+                data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs, provider: p)
+            }
+        } else if let p = DirectAI.visionProvider {
             data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs, provider: p)
         } else {
-            data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs)
+            throw DirectAI.Failure.empty
         }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let items = obj["items"] as? [[String: Any]] else { return [] }
         func n(_ d: [String: Any], _ k: String) -> Double { (d[k] as? Double) ?? (d[k] as? Int).map(Double.init) ?? 0 }
@@ -1284,7 +1293,7 @@ struct MealScanView: View {
                 if MealVision.canSharpen && !sharpened {
                     Section {
                         Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "camera.viewfinder") }
-                    } footer: { Text(DirectAI.visionProvider != nil ? "Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion." : "Sends this photo to Claude on your Keel server, for every item and its portion.") }
+                    } footer: { Text(KeelServer.serverClaude ? "Sends this photo to Claude on your Keel server, for every item and its portion." : "Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
                 }
                 if let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
             }
