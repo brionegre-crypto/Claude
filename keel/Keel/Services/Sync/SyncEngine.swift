@@ -68,15 +68,45 @@ final class SyncEngine {
         pendingReminderSync = Task {
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
-            await syncRemindersOnly()
+            await syncRemindersOnly(ifChanged: true)
         }
     }
 
-    func syncRemindersOnly() async {
+    // MARK: Opening Keel
+
+    @ObservationIgnored private var opening: Task<Void, Never>?
+    @ObservationIgnored private var lastOpening = Date.distantPast
+
+    /// Everything you can see, brought up to date in one go as Keel opens: Reminders and every mail account at the
+    /// same time. Launch and coming back both call this; a second call joins the one that's running, and one that just
+    /// finished isn't repeated. After it, Keel only syncs when something new actually arrives or you ask.
+    func openingPass() async {
+        if let opening { await opening.value; return }
+        guard container != nil, !KeelRuntime.isDemo, Date().timeIntervalSince(lastOpening) > 30 else { return }
+        lastOpening = Date()
+        leaving = false
+        let job = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))       // the first frame draws
+            let started = Date()
+            let reminders = Task { @MainActor in await self.syncRemindersOnly() }
+            await self.syncMail()
+            await reminders.value
+            guard UIApplication.shared.applicationState == .active else { return }      // left halfway: not a fair time
+            LagWatch.recordOpening(ms: Int(Date().timeIntervalSince(started) * 1000))
+        }
+        opening = job
+        await job.value
+        opening = nil
+    }
+
+    /// `ifChanged`: Reminders or Calendar said something changed. That's often a calendar, or Keel's own writes
+    /// coming back, so unless a task really changed the work on the screen's thread is skipped.
+    func syncRemindersOnly(ifChanged: Bool = false) async {
         guard let container else { return }
         let ctx = container.mainContext
         await breathe("Reminders")
-        await runReminderSync(ctx)
+        let changed = await runReminderSync(ctx)
+        if ifChanged && !changed { return }
         await breathe("Task alerts")
         TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
         try? ctx.save()
@@ -87,16 +117,19 @@ final class SyncEngine {
 
     /// Only one Reminders sync at a time. Two at once each saw the same new reminder and both added it:
     /// that's where duplicate tasks came from.
-    private func runReminderSync(_ ctx: ModelContext) async {
-        guard !reminderSyncRunning else { return }
+    @discardableResult
+    private func runReminderSync(_ ctx: ModelContext) async -> Bool {
+        guard !reminderSyncRunning else { return false }
         reminderSyncRunning = true
         defer { reminderSyncRunning = false; lastReminderSync = Date() }
-        guard let container else { return }
-        await CalendarService.shared.syncReminders(worker: taskStore(container), ctx: ctx)
-        try? ctx.save()                                  // links made by sending tasks to Reminders
+        guard let container else { return false }
+        let changed = await CalendarService.shared.syncReminders(worker: taskStore(container), ctx: ctx)
+        if ctx.hasChanges { try? ctx.save() }            // links made by sending tasks to Reminders
+        guard changed || Throttle.due("dedupe", every: 600) else { return false }      // nothing new: nothing to merge
         try? await Task.sleep(for: .milliseconds(50))    // let the screen take in the background save first
         TaskDedupe.run(ctx: ctx)
-        try? ctx.save()
+        if ctx.hasChanges { try? ctx.save() }
+        return changed
     }
 
     /// Asked to sync while a sync is already running (say, new mail arrived mid-sync): run once more after,
@@ -141,8 +174,7 @@ final class SyncEngine {
     /// They used to run on every new email, on the same thread that draws the screen: the lag while scrolling.
     /// Now: when you ask (pull to refresh), at launch, in the background, or at most every 10 minutes.
     private func heavyDue(_ full: Bool) -> Bool {
-        let inBackground = UIApplication.shared.applicationState != .active
-        if inBackground { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
+        if passAway { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "throttle.sync.heavy"); return true }
         // Pull to refresh while you're in Keel used to run every whole-library job too, on the screen's thread, with you
         // watching it (the Today freezes "during sync (Follow-ups / Claude snapshot / Appointments / Autopilot)", Slow
         // moments build 277). A pull now gets mail, Reminders and task alerts at once (see syncOnce); the rest
@@ -166,9 +198,44 @@ final class SyncEngine {
         token.id = UIApplication.shared.beginBackgroundTask(withName: "keel.upkeep") {
             UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid      // out of time: stop cleanly
         }
+        leaving = true
         Task { @MainActor in
             await run(mailOnly: false)
+            leaving = false
+            if let ctx = container?.mainContext { await quietUpkeep(ctx) }
             if token.id != .invalid { UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid }
+        }
+    }
+
+    /// Set while the pass you started by leaving Keel runs.
+    @ObservationIgnored private var leaving = false
+    /// The running pass started while Keel was off screen.
+    @ObservationIgnored private var passAway = false
+
+    /// You came back while the leave-time work was still going (iPhone pauses it when it runs out of time, and it
+    /// carried on the moment you reopened Keel: a stutter right as it opened). It stops here and is done next time.
+    private var cameBack: Bool {
+        passAway && UIApplication.shared.applicationState == .active && !ProcessInfo.processInfo.isMacCatalystApp
+    }
+
+    /// Upkeep you never see: search and voice indexes, backups, emptying old trash, reminders for the coming week.
+    /// It used to run in the seconds after opening Keel. Now it runs as you leave and in background refresh; a Mac
+    /// never leaves, so there it runs once Keel has settled.
+    func quietUpkeep(_ ctx: ModelContext) async {
+        let mac = ProcessInfo.processInfo.isMacCatalystApp
+        let jobs: [@MainActor () async -> Void] = [
+            { if Throttle.due("fg.morningplan", every: 3600) { MorningPlan.scheduleReminders() } },
+            { if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) } },
+            { if Throttle.due("fg.goalReminders", every: 86_400) { PeriodGoals.scheduleReminders() } },
+            { if Throttle.due("backup", every: 6 * 3600) { BrainBackup.backupIfDue(ctx: ctx) } },
+            { if Throttle.due("trash", every: 24 * 3600) { NoteTrash.purgeOld() } },
+            { BrainIndex.shared.refresh(ctx: ctx) },
+            { await VoiceVocabulary.mine(ctx) },
+        ]
+        for job in jobs {
+            if mac { try? await Task.sleep(for: .milliseconds(250)) }
+            else if UIApplication.shared.applicationState == .active { return }      // you're back: the rest waits
+            await job()
         }
     }
 
@@ -176,8 +243,10 @@ final class SyncEngine {
         guard let container, !isSyncing else { return }
         isSyncing = true; defer { isSyncing = false; Self.step = "" }
         let ctx = container.mainContext
+        passAway = leaving || UIApplication.shared.applicationState == .background
+        defer { passAway = false }
         let heavy = heavyDue(full)
-        let active = UIApplication.shared.applicationState == .active
+        let active = !passAway
 
         WidgetActions.applyPending(ctx: ctx)
         await SendLater.sendDue(ctx: ctx)
@@ -186,40 +255,46 @@ final class SyncEngine {
             await breathe("Reminders")
             await runReminderSync(ctx)
         }
-        if heavy { await housekeepingBeforeMail(ctx) }
+        // On screen, what you can see comes first: mail, then the upkeep.
+        if heavy && !active { await housekeepingBeforeMail(ctx) }
         await mailPass(ctx, container: container, heavy: heavy, active: active)
+        if heavy && active { await housekeepingBeforeMail(ctx) }
         if !heavy && full {
             // You pulled to refresh: alerts now, the rest on leave.
             await breathe("Task alerts")
             TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
             UserDefaults.standard.set(0, forKey: "throttle.sync.leave")      // so leaving Keel next does the upkeep
         }
-        guard heavy else { try? ctx.save(); return }
-        await housekeepingAfterMail(ctx)
+        guard heavy else { if ctx.hasChanges { try? ctx.save() }; return }
+        if !cameBack { await housekeepingAfterMail(ctx) }
+        if cameBack { UserDefaults.standard.set(0, forKey: "throttle.sync.leave") }      // finish it the next time you leave
     }
 
     /// Between whole-library jobs: name the step (for Slow moments) and let the screen draw a frame and take your
     /// taps (Task.yield alone doesn't), longer while you're using Keel.
-    private func breathe(_ name: String) async {
+    /// Returns false when whole-library work should stop because you came back to Keel.
+    @discardableResult
+    private func breathe(_ name: String) async -> Bool {
         Self.step = name
         if UIApplication.shared.applicationState == .active { try? await Task.sleep(for: .milliseconds(120)) } else { await Task.yield() }
+        return !cameBack
     }
 
     private func housekeepingBeforeMail(_ ctx: ModelContext) async {
-        await breathe("Calendar access")
+        guard await breathe("Calendar access") else { return }
         await CalendarService.shared.requestAccess()
-        await breathe("Leave by")
+        guard await breathe("Leave by") else { return }
         await LeaveBy.refresh()
         MeetingBuffers.refresh()                 // breathing room after meetings (if you turned it on)
-        await breathe("Day wrap")
+        guard await breathe("Day wrap") else { return }
         DayWrap.reschedule(ctx: ctx)
-        await breathe("Meeting autopilot")
+        guard await breathe("Meeting autopilot") else { return }
         await MeetingAutopilot.refresh()
-        await breathe("Location reminders")
+        guard await breathe("Location reminders") else { return }
         await LocationReminders.refresh(ctx: ctx)
-        await breathe("Focus forecast")
+        guard await breathe("Focus forecast") else { return }
         await FocusForecast.refresh(ctx: ctx)
-        await breathe("Transition alerts")
+        guard await breathe("Transition alerts") else { return }
         await TransitionAlerts.refresh()
     }
 
@@ -227,16 +302,25 @@ final class SyncEngine {
         // 1. Mail: download on each account (network, off the main thread while waiting), then save
         //    everything in one background batch so open screens update once instead of per message.
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
+        lastError = nil
         await MailOutbox.flush(accounts: accounts)       // changes that didn't reach the server last time go first
-        var batches: [MailStore.Batch] = []
+        // Every account at once: this takes as long as the slowest one, not all of them added up.
+        typealias Fetched = (messages: [FetchedMessage], cursor: String?)
+        var downloads: [(account: MailAccount, job: Task<Fetched, Error>)] = []
         for account in accounts where account.isEnabled {
+            let provider = MailProviderFactory.make(for: account), cursor = account.syncCursor
+            downloads.append((account, Task { @MainActor in try await provider.fetchChanges(cursor: cursor) }))
+        }
+        var batches: [MailStore.Batch] = []
+        for (account, job) in downloads {
             do {
-                let provider = MailProviderFactory.make(for: account)
-                let (msgs, cursor) = try await provider.fetchChanges(cursor: account.syncCursor)
-                batches.append(MailStore.Batch(accountId: account.id, messages: msgs))
-                account.syncCursor = cursor
+                let got = try await job.value
+                guard account.modelContext != nil else { continue }          // removed while its mail was on the way
+                batches.append(MailStore.Batch(accountId: account.id, messages: got.messages))
+                account.syncCursor = got.cursor
                 account.lastSyncedAt = Date()
             } catch {
+                guard account.modelContext != nil else { continue }
                 lastError = "\(account.address): \(error.localizedDescription)"
             }
         }
@@ -304,13 +388,16 @@ final class SyncEngine {
         // Only as many as this round sorts: fetching every unsorted email (thousands on a first sync) to use 5 froze
         // the screen ("Mail sorting", Slow moments build 277).
         var unsorted = FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.triagedAt == nil })
-        unsorted.fetchLimit = active && !heavy ? 5 : 150
+        // (A Mac never leaves the screen, so its whole-library pass sorts the big batch.)
+        let few = active && !(heavy && ProcessInfo.processInfo.isMacCatalystApp)
+        unsorted.fetchLimit = few ? 5 : 150
         let untriaged = (try? ctx.fetch(unsorted)) ?? []
         var updates: [MailStore.TriageUpdate] = []
         // While you're using Keel, sort in small bites (the rest follows next time); more when it's in the background.
         // While you're using Keel: 5 at a time with a pause between each, so the screen keeps answering (sorting 25
         // in a row froze it for about 20 seconds). The rest are sorted when you leave Keel, 150 at a time.
-        for email in untriaged.prefix(active && !heavy ? 5 : 150) {
+        for email in untriaged {
+            if cameBack { break }
             if active { try? await Task.sleep(for: .milliseconds(300)) }
             guard let r = await AIRouter.shared.triage(email) else { continue }
             var category = r.category
@@ -344,65 +431,65 @@ final class SyncEngine {
     private func housekeepingAfterMail(_ ctx: ModelContext) async {
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
         // 2c. Appointments in email (doctor, dentist, interviews…) → one-tap "Add to Calendar".
-        await breathe("Appointments")
+        guard await breathe("Appointments") else { return }
         await AppointmentFinder.scan(ctx: ctx)
 
         // 2a. Replies close "remind me if no reply" follow-ups; blocked senders are archived;
         //     mail from people on your Keep in touch list counts as contact.
         await Task.yield()
-        await breathe("Follow-ups")
+        guard await breathe("Follow-ups") else { return }
         FollowUps.check(ctx: ctx)
         Screener.archiveBlocked(ctx: ctx)
         if Throttle.due("sync.keepintouch", every: 900) { KeepInTouch.updateFromMail(ctx: ctx) }
         await Task.yield()
 
         // 2b. Promise tracker: commitments you made in sent mail
-        await breathe("Promises")
+        guard await breathe("Promises") else { return }
         await PromiseTracker.scan(accounts: accounts, ctx: ctx)
 
         // 3. Apple Reminders ⇄ Keel tasks (one at a time, then duplicates are merged)
         await Task.yield()
-        await runReminderSync(ctx)
+        if Date().timeIntervalSince(lastReminderSync) > 60 { await runReminderSync(ctx) }      // not twice in one pass
         TaskAlerts.rescheduleAll((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
 
         // 3b. Booking link: new bookings onto your calendar; keep the open times fresh.
-        await breathe("Booking link")
+        guard await breathe("Booking link") else { return }
         await BookingLink.refreshIfDue()
         // 3b2. Body: Tide, Swell and Anchor from Apple Health (every 15 minutes at most; morning alert once a day).
-        await breathe("Body")
+        guard await breathe("Body") else { return }
         await BodyEngine.shared.refresh()
         // 3b2b. Focus mornings stay protected two weeks ahead.
         if ProtectMornings.on, Throttle.due("protect.refresh", every: 12 * 3600) { ProtectMornings.refresh() }
         // 3b3. A packing list for any trip starting within a week (made once).
         if Throttle.due("packing.auto", every: 6 * 3600) { await Packing.autoIfDue(ctx: ctx) }
         // 3c. Instant mail: keep Gmail and Outlook telling your server about new mail.
-        await breathe("Mail push")
+        guard await breathe("Mail push") else { return }
         await MailPush.refresh(ctx: ctx)
 
         // 4. Claude connector: apply what Claude queued, then publish a fresh snapshot
-        await breathe("Claude actions")
+        guard await breathe("Claude actions") else { return }
         await ClaudeBridge.applyQueuedActions(ctx: ctx)
         try? ctx.save()
-        await breathe("Health habits")
+        guard await breathe("Health habits") else { return }
         await HealthHabits.check(ctx: ctx)
         BreakReminders.schedule()
-        await breathe("Briefing")
+        guard await breathe("Briefing") else { return }
         await Briefing.refresh(ctx: ctx)
-        await breathe("Meeting prep")
+        guard await breathe("Meeting prep") else { return }
         await MeetingPrep.scheduleReminders(ctx: ctx)
-        await breathe("Autopilot")
+        guard await breathe("Autopilot") else { return }
         await Autopilot.refresh(ctx: ctx)
         await Task.yield()
         // Heavy whole-library jobs: at most every 15 minutes, not on every pull-to-refresh.
-        await breathe("Claude snapshot")
+        guard await breathe("Claude snapshot") else { return }
         // Whole-library jobs: in the background (or at most every 3 hours while you're using Keel).
         let quiet = UIApplication.shared.applicationState != .active
         if Throttle.due("sync.snapshot", every: quiet ? 900 : 3 * 3600) { await ClaudeBridge.uploadSnapshot(ctx: ctx) }
-        await breathe("Widgets")
+        guard await breathe("Widgets") else { return }
         WidgetSync.update(ctx)
-        await breathe("Spotlight")
+        guard await breathe("Spotlight") else { return }
         if Throttle.due("sync.spotlight", every: quiet ? 900 : 3 * 3600) { SpotlightIndex.refresh(ctx) }
-        await breathe("Siri index")
+        guard await breathe("Siri index") else { return }
         if quiet, Throttle.due("fg.siriIndex", every: 3600) { await SiriIndex.refresh(ctx: ctx) }
     }
 
@@ -414,6 +501,7 @@ final class SyncEngine {
                 scheduleNextRefresh()
                 await SyncEngine.shared.syncAll()
                 if let ctx = SyncEngine.shared.container?.mainContext { await MedSafety.checkMissed(ctx: ctx) }   // tell someone about a missed dose
+                if let ctx = SyncEngine.shared.container?.mainContext { await SyncEngine.shared.quietUpkeep(ctx) }
                 await WaterHealth.refresh(); Drinks.scheduleWaterNudge()      // water from other apps: re-plan today's reminders
                 task.setTaskCompleted(success: SyncEngine.shared.lastError == nil)
             }

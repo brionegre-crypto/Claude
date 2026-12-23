@@ -29,6 +29,8 @@ actor TaskStore {
         var missing: [String: UUID] = [:]
         /// Tasks to send to Reminders: changed in Keel since, or not in Reminders yet.
         var toPush: [UUID] = []
+        /// Something in Keel's tasks actually changed.
+        var changed = false
     }
 
     /// Two-way Reminders matching. Whichever side changed last wins; new reminders become tasks; a task that lost
@@ -88,6 +90,7 @@ actor TaskStore {
             }
         }
         out.toPush = push
+        out.changed = changed
         if changed { try? modelContext.save() }
         return out
     }

@@ -67,6 +67,17 @@ upkeep still runs (`Services/Sync/SyncEngine.swift`).
   the new build has been used on the phone. To get them, clear Slow moments, use Keel for a few hours, and
   share the list.
 
+## Opening Keel
+
+- `SyncEngine.openingPass()` is the only sync that opening Keel starts: Reminders and every mail account at the same
+  time, right after the first frame. Launch and coming back share it. It replaced a mail sync at about 1.7 s (at launch
+  only), a Reminders sync at 0.6 s and a second one at about 11 s.
+- Gmail downloads six emails at a time, and unpacks them off the main thread.
+- Upkeep nobody sees (`quietUpkeep`) runs on leaving and in background refresh, not in the seconds after opening.
+- Leave-time work stops if you come back before it's done; it used to carry on over the freshly opened screen.
+- A Reminders or Calendar change that alters no task no longer re-reads tasks on the main thread.
+- Slow moments shows how long the last openings took. No before-and-after numbers yet: they need a real phone.
+
 ## Remaining work, by impact
 
 1. **One shared mail list: looked at and not done.** Of the roughly ten screens with their own mail list, only

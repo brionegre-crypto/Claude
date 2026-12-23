@@ -275,8 +275,9 @@ final class CalendarService {
 
     /// The same two-way sync, with the matching against every task done off the main thread (TaskStore).
     /// Here: only EventKit (reading reminders, the deleted-for-real check, writing the few that changed in Keel).
-    func syncReminders(worker: TaskStore, ctx: ModelContext) async {
-        guard hasReminderAccess, RemindersBridge.isThisDevice, !KeelRuntime.isDemo else { return }   // demo data stays out of Reminders
+    /// Returns whether any of Keel's tasks changed.
+    func syncReminders(worker: TaskStore, ctx: ModelContext) async -> Bool {
+        guard hasReminderAccess, RemindersBridge.isThisDevice, !KeelRuntime.isDemo else { return false }   // demo data stays out of Reminders
         // Retry anything that didn't make it last time.
         let failed = Array(ReminderFailures.ids)
         if !failed.isEmpty {
@@ -317,6 +318,7 @@ final class CalendarService {
             let send = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
             for t in send { try? push(t) }
         }
+        return out.changed || !gone.isEmpty
     }
 
     /// The list a task should be in after reading its reminder. A Keel list that doesn't exist in Reminders is kept:

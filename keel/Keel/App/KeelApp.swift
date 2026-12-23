@@ -60,12 +60,17 @@ struct KeelApp: App {
                     #if DEBUG
                     if KeelRuntime.isDemo { await DemoData.seedEvents(); SyncEngine.shared.configure(container: container); return }   // nothing real: no sync, no prompts
                     #endif
-                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                    // Syncing starts with the first frame, not after a permission question or a pause.
                     SyncEngine.shared.configure(container: container)
+                    let opening = Task { @MainActor in await SyncEngine.shared.openingPass() }
+                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
                     try? await Task.sleep(for: .milliseconds(600))     // the first screen draws and answers taps first
                     if !KeelRuntime.isTesting {
                         SettingsSync.shared.start()                          // your settings on every device
+                        let had = (try? container.mainContext.fetchCount(FetchDescriptor<MailAccount>())) ?? 0
                         MailAccountSync.adopt(ctx: container.mainContext)    // mail accounts added on your other devices
+                        let have = (try? container.mainContext.fetchCount(FetchDescriptor<MailAccount>())) ?? 0
+                        if have > had { Task { @MainActor in await SyncEngine.shared.syncMail() } }      // their mail too
                         MailAccountSync.publish(ctx: container.mainContext)
                     }
                     // Medication alerts read every dose you've logged; once a few hours is plenty (and on any change).
@@ -76,11 +81,8 @@ struct KeelApp: App {
                         _ = await TaskAlarms.authorize()
                     }
                     BreakReminders.schedule()
-                    try? await Task.sleep(for: .seconds(1))             // let the first screen settle before the big sync
-                    if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: container.mainContext) }   // duplicates left by older builds
-                    await SyncEngine.shared.syncMail()                   // new mail now; housekeeping only if 10+ minutes since the last
+                    await opening.value
                     SyncEngine.scheduleNextRefresh()
-                    try? await Task.sleep(for: .seconds(2))
                     HTMLMailView.prewarm()                               // the first email you open shows at once
                 }
         }
@@ -92,6 +94,8 @@ struct KeelApp: App {
                 // then runs one small job at a time, each at most every few minutes (coming back to Keel used to run
                 // fifteen jobs on the screen's thread at once: the stutter on every return).
                 WidgetActions.applyPending(ctx: container.mainContext)   // taps on interactive widgets
+                // Reminders and mail, together, now. (At launch this waits for `configure` and `.task` starts it.)
+                Task { @MainActor in await SyncEngine.shared.openingPass() }
                 Task { await KeelServer.refreshAccess() }        // a tester may have just been turned on for Claude (≤ every 10 min)
                 if Throttle.due("crew.sync", every: 300) { Task { await Crew.sync() } }   // invites waiting, spaces joined elsewhere
                 ShutdownManager.shared.restoreAfterRelaunch(ctx: container.mainContext)   // focus that ran while Keel was closed
@@ -113,51 +117,41 @@ struct KeelApp: App {
                 Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge(); WaterHealth.startObserving() }   // HidrateSpark, Apple Watch and other apps' water, live while Keel runs
                 // Shared items and the morning rollover: right after the first frame, they change what's on screen.
                 Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
+                    try? await Task.sleep(for: .milliseconds(300))
                     guard UIApplication.shared.applicationState == .active else { return }
                     let ctx = container.mainContext
                     LinkSaver.importShared(into: ctx)                   // links saved from Safari's share sheet
                     SafariHighlights.importQueued(ctx: ctx)             // highlights saved with the Safari extension
                     LinkSaver.importSharedNotes(into: ctx)              // text/images shared from Notes, Messages, Photos…
                     Task { await SharedRecordings.importPending(ctx: ctx) }   // recordings shared in → meeting notes
-                    // Changes made in Reminders or on another device while you were away: in now, not 5 seconds later.
-                    if Throttle.due("fg.reminders.quick", every: 20) { Task { await SyncEngine.shared.syncRemindersOnly() } }
                     MorningRollover.runIfDue(ctx: ctx)                  // opt-in: yesterday's leftovers move to today
                     if UserDefaults.standard.bool(forKey: "onboarding.done") { MorningPlan.openIfDue() }   // the day starts with a plan
                     await MailNoise.warmUp()                            // the Inbox opens without sorting every email first
                 }
-                // Housekeeping waits until Keel has settled, so opening it is instant, and each job runs only occasionally.
+                // The few checks that can change what you see. Done within about three seconds of opening; everything
+                // you'd never notice (indexes, backups, next week's reminders) runs as you leave: SyncEngine.quietUpkeep.
                 Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(2.5))
+                    try? await Task.sleep(for: .seconds(1))
                     guard UIApplication.shared.applicationState == .active else { return }
                     let ctx = container.mainContext
                     // One small job at a time with a pause between, so a tap or a swipe never waits behind them.
-                    func breathe() async { try? await Task.sleep(for: .milliseconds(250)) }
-                    if Throttle.due("fg.reminders", every: 120) { SyncEngine.shared.scheduleReminderSync() }   // ticks made in Reminders while away
-                    await breathe(); if Throttle.due("fg.morningplan", every: 3600) { MorningPlan.scheduleReminders() }   // "Plan your day" for the coming week
-                    await breathe(); if Throttle.due("fg.timezone", every: 900) { TaskTimeZone.adjustIfMoved(ctx: ctx) }   // travelled: date-only tasks stay on their day
-                    await breathe(); if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) }            // tonight's wrap-up, up to date
+                    func breathe() async { try? await Task.sleep(for: .milliseconds(100)) }
+                    if Throttle.due("fg.timezone", every: 900) { TaskTimeZone.adjustIfMoved(ctx: ctx) }   // travelled: date-only tasks stay on their day
                     await breathe(); if Throttle.due("fg.habits", every: 900) { await HealthHabits.check(ctx: ctx) }
                     await breathe(); if Throttle.due("fg.missedDose", every: 600) { await MedSafety.checkMissed(ctx: ctx) }
                     // (Siri's index of your tasks, pages and routines is refreshed by background sync, not while you're using Keel.)
                     await breathe(); if Throttle.due("fg.themeRoll", every: 3600) { ThemeDays.rollForward(ctx: ctx) }    // a missed theme day waits for next week
-                    if Throttle.due("fg.goalReminders", every: 86_400) { PeriodGoals.scheduleReminders() }               // set the week's, month's, year's goals
                     await breathe(); await KeelFocusFilter.syncCurrent()
                     await breathe(); await ReadStatus.refresh()          // who opened your tracked emails (every 5 min at most)
-                    if Throttle.due("dedupe", every: 600) { TaskDedupe.run(ctx: ctx) }
                     if Throttle.due("meeting.recover", every: 1800) { await MeetingRecovery.runIfNeeded(ctx: ctx) }   // a meeting cut off mid-recording
                     await breathe(); WeeklyDigest.makeIfDue(ctx: ctx)
                     await breathe(); SmartTemplates.runScheduled(ctx: ctx)
                     await breathe(); OvernightAgent.runIfDue(ctx: ctx)
                     await breathe(); Coach.weeklyIfDue(ctx: ctx)
-                    try? await Task.sleep(for: .seconds(1.5))
-                    BrainIndex.shared.refresh(ctx: ctx)                 // only what changed, at most every 2 minutes
-                    await breathe(); await VoiceVocabulary.mine(ctx)     // names and terms you use, for Keel Voice (at most daily)
-                    await breathe(); if Throttle.due("backup", every: 6 * 3600) { BrainBackup.backupIfDue(ctx: ctx) }
-                    await breathe(); if Throttle.due("trash", every: 24 * 3600) { NoteTrash.purgeOld() }
                     await breathe(); if MarkdownMirror.isOn, Throttle.due("mdpull", every: 600) { _ = MarkdownMirror.pull(ctx: ctx) }
                     if Throttle.due("spaces.changes", every: 600) { await SpaceChanges.check() }
-                    await breathe(); if Throttle.due("mail.adopt", every: 300) { MailAccountSync.adopt(ctx: ctx) }                     // sign-ins may arrive from iCloud Keychain a little later     // "Sam updated Groceries"
+                    await breathe(); if Throttle.due("mail.adopt", every: 300) { MailAccountSync.adopt(ctx: ctx) }                     // sign-ins may arrive from iCloud Keychain a little later
+                    if ProcessInfo.processInfo.isMacCatalystApp { await SyncEngine.shared.quietUpkeep(ctx) }
                 }
             }
             if phase == .background {
@@ -421,7 +415,7 @@ struct RootView: View {
             if p == .active {
                 Task { await KeelAccount.shared.checkCredential() }      // signed in on another device meanwhile
                 ClaudeBridge.openPendingDrafts()
-                Task { try? await Task.sleep(for: .seconds(4)); if Throttle.due("team.news", every: 600) { await TeamAPI.checkForNews() } }
+                Task { try? await Task.sleep(for: .seconds(1.5)); if Throttle.due("team.news", every: 600) { await TeamAPI.checkForNews() } }
             }   // drafts Claude left; team news for you      // a draft email or text Claude left for you to check and send
             if p == .active, let sp = SavePoints.pendingResume() {
                 UserDefaults.standard.removeObject(forKey: SavePoints.awayKey)

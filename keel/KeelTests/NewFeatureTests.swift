@@ -65,4 +65,30 @@ final class NewFeatureTests: XCTestCase {
         let ml = Drinks.format(500)
         XCTAssertTrue(ml.hasSuffix("fl oz") || ml.hasSuffix("ml") || ml.hasSuffix("L"))
     }
+
+    // Hold a routine → Delete: it goes, the others stay, and Undo puts it back in its place.
+    func testDeleteRoutineAndUndo() {
+        let saved = RoutineStore.all
+        defer { RoutineStore.all = saved }
+        let a = Routine(name: "Test A", icon: "sunrise.fill", steps: [.init(title: "One", minutes: 1)])
+        let b = Routine(name: "Test B", icon: "list.bullet", steps: [.init(title: "Two", minutes: 1)])
+        let c = Routine(name: "Test C", icon: "moon.stars.fill", steps: [])
+        RoutineStore.all = [a, b, c]
+        RoutineProgress.shared.delete(b)
+        XCTAssertEqual(RoutineStore.all.map(\.id), [a.id, c.id])
+        XCTAssertEqual(RoutineProgress.shared.routines.map(\.id), [a.id, c.id], "Today updates at once")
+        UndoCenter.shared.performUndo()
+        XCTAssertEqual(RoutineStore.all.map(\.id), [a.id, b.id, c.id])
+    }
+
+    // Gmail's list of changes: every added email, in order; anything else in the page is ignored.
+    func testGmailAddedIds() {
+        let page: [String: Any] = ["historyId": "9", "history": [
+            ["id": "1", "messagesAdded": [["message": ["id": "m1"]], ["message": ["id": "m2"]]]],
+            ["id": "2", "labelsAdded": [["message": ["id": "x"]]]],
+            ["id": "3", "messagesAdded": [["message": ["id": "m3"]]]],
+        ]]
+        XCTAssertEqual(GmailProvider.addedIds(page), ["m1", "m2", "m3"])
+        XCTAssertEqual(GmailProvider.addedIds([:]), [])
+    }
 }

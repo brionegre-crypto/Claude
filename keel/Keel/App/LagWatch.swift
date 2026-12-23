@@ -40,6 +40,14 @@ final class LagWatch: @unchecked Sendable {
         timer = t
     }
 
+    // How long each opening took, from the first frame until Reminders and mail were all in.
+    private static let openKey = "lag.opens.v1"
+    static func recordOpening(ms: Int) {
+        UserDefaults.standard.set(Array(([ms] + openings).prefix(20)), forKey: openKey)
+    }
+    static var openings: [Int] { UserDefaults.standard.array(forKey: openKey) as? [Int] ?? [] }
+    static func seconds(_ ms: Int) -> String { String(format: "%.1f s", Double(ms) / 1000) }
+
     @MainActor static var lastStallEnd = Date.distantPast
 
     @MainActor static func record(_ m: Moment) {
@@ -59,11 +67,11 @@ final class LagWatch: @unchecked Sendable {
         }
     }
 
-    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key); UserDefaults.standard.removeObject(forKey: openKey) }
 
     @MainActor static var report: String {
         let f = DateFormatter(); f.dateStyle = .short; f.timeStyle = .medium
-        return (["Keel slow moments (\(KeelDiagnostics.version))"] + moments.map {
+        return (["Keel slow moments (\(KeelDiagnostics.version))", "Opening took: " + openings.map { seconds($0) }.joined(separator: ", ")] + moments.map {
             "\(f.string(from: $0.at)) · \($0.ms) ms · \($0.place)\($0.syncing ? " · during sync" + ($0.step.map { " (\($0))" } ?? "") : "")"
         }).joined(separator: "\n")
     }
@@ -72,8 +80,17 @@ final class LagWatch: @unchecked Sendable {
 /// Settings → Data & Storage → Slow moments.
 struct LagMomentsView: View {
     @State private var moments = LagWatch.moments
+    @State private var openings = LagWatch.openings
     var body: some View {
         List {
+            if let last = openings.first {
+                Section {
+                    LabeledContent("Last time", value: LagWatch.seconds(last))
+                    LabeledContent("Usually", value: LagWatch.seconds(openings.sorted()[openings.count / 2]))
+                } header: { Text("Up to date after opening") } footer: {
+                    Text("From Keel appearing until Reminders and all your mail are in.")
+                }
+            }
             Section {
                 if moments.isEmpty {
                     Text("No slow moments recorded. When the screen stalls for more than about a tenth of a second, it shows up here.")
@@ -91,10 +108,10 @@ struct LagMomentsView: View {
                     }
                 }
             } footer: { Text("Kept only on this device. Share the list so the cause can be fixed.") }
-            if !moments.isEmpty {
+            if !moments.isEmpty || !openings.isEmpty {
                 Section {
                     ShareLink(item: LagWatch.report) { Label("Share slow moments", systemImage: "square.and.arrow.up") }
-                    Button("Clear", role: .destructive) { LagWatch.clear(); moments = [] }
+                    Button("Clear", role: .destructive) { LagWatch.clear(); moments = []; openings = [] }
                 }
             }
         }

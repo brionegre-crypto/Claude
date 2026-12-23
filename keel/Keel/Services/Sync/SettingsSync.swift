@@ -32,7 +32,7 @@ final class SettingsSync {
         "water.health.",            // each device asks for its own Apple Health access (a synced "asked" skipped it)
         // Screen Time: the apps you pick to block only work on the device you picked them on, and permission is
         // per device. Synced, another device's list replaced this one's (blocking "lost" its apps).
-        "focus.block.", "focus.screenTime.",
+        "focus.block.", "focus.screenTime.", "lag.",      // this device's own speed log
         // Which notification address this device registered for shared spaces (each device has its own).
         "crew.push.",
     ]

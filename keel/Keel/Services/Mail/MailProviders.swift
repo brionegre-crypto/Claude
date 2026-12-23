@@ -157,7 +157,8 @@ struct AuthedClient {
         return t.access
     }
 
-    @MainActor func json(_ url: URL, method: String = "GET", body: Any? = nil) async throws -> [String: Any] {
+    /// Off the screen's thread (only the sign-in lookup touches it): unpacking a hundred emails there was a visible stutter.
+    func json(_ url: URL, method: String = "GET", body: Any? = nil) async throws -> [String: Any] {
         do {
             return try await send(url, method: method, body: body, forceRefresh: false)
         } catch let e as MailHTTPError where e.status == 401 {
@@ -167,7 +168,7 @@ struct AuthedClient {
         }
     }
 
-    @MainActor private func send(_ url: URL, method: String, body: Any?, forceRefresh: Bool) async throws -> [String: Any] {
+    private func send(_ url: URL, method: String, body: Any?, forceRefresh: Bool) async throws -> [String: Any] {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("Bearer \(try await token(forceRefresh: forceRefresh))", forHTTPHeaderField: "Authorization")
@@ -200,27 +201,67 @@ struct GmailProvider: MailProvider {
             do { history = try await api.json(URL(string: "\(base)/history?startHistoryId=\(c)&historyTypes=messageAdded")!) }
             catch let e as MailHTTPError where e.status == 404 { cursor = nil }
         }
-        if let cursor, let h = history {
-            for item in h["history"] as? [[String: Any]] ?? [] {
-                for added in item["messagesAdded"] as? [[String: Any]] ?? [] {
-                    if let m = added["message"] as? [String: Any], let id = m["id"] as? String { ids.append(id) }
-                }
-            }
+        if let cursor, var h = history {
             newCursor = h["historyId"] as? String ?? cursor
+            // Changes come in pages of 100. Only the first page used to be read, so after a busy stretch the rest
+            // of the mail never arrived.
+            var pages = 0
+            while true {
+                ids += Self.addedIds(h)
+                pages += 1
+                guard let next = h["nextPageToken"] as? String, pages < 50,
+                      let c = next.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { break }
+                h = try await api.json(URL(string: "\(base)/history?startHistoryId=\(cursor)&historyTypes=messageAdded&pageToken=\(c)")!)
+            }
         } else {
             let list = try await api.json(URL(string: "\(base)/messages?maxResults=100&q=in:inbox%20newer_than:14d")!)
             ids = (list["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
             let profile = try await api.json(URL(string: "\(base)/profile")!)
             newCursor = profile["historyId"] as? String
         }
-        var out: [FetchedMessage] = []
-        for id in ids.prefix(200) {
-            let m = try await api.json(URL(string: "\(base)/messages/\(id)?format=full")!)
-            // History includes sent mail too; the inbox only shows what's in INBOX.
-            guard (m["labelIds"] as? [String] ?? []).contains("INBOX") else { continue }
-            out.append(Self.parse(m))
+        // Changes are listed oldest first: with more than 300 waiting, the newest are the ones to bring in.
+        // History includes sent mail too; the inbox only shows what's in INBOX.
+        return (try await messages(Array(ids.uniqued.suffix(300)), inboxOnly: true), newCursor)
+    }
+
+    /// The emails a page of changes added, oldest first.
+    static func addedIds(_ history: [String: Any]) -> [String] {
+        (history["history"] as? [[String: Any]] ?? []).flatMap { item in
+            (item["messagesAdded"] as? [[String: Any]] ?? []).compactMap { ($0["message"] as? [String: Any])?["id"] as? String }
         }
-        return (out, newCursor)
+    }
+
+    /// Downloads emails six at a time, in the order asked. One after another, 50 new emails meant 50 waits in a row.
+    /// An email that's gone by now (a draft you sent, something deleted a moment later) is left out. That used to fail
+    /// the whole account, and because the sync point never moved on, every sync after it too.
+    private func messages(_ ids: [String], inboxOnly: Bool = false) async throws -> [FetchedMessage] {
+        try await withThrowingTaskGroup(of: (Int, FetchedMessage?).self) { group in
+            var got: [Int: FetchedMessage] = [:]
+            var next = 0
+            while next < min(6, ids.count) {
+                let i = next, id = ids[i]
+                group.addTask { (i, try await self.one(id, inboxOnly: inboxOnly)) }
+                next += 1
+            }
+            while let done = try await group.next() {
+                if let m = done.1 { got[done.0] = m }
+                guard next < ids.count else { continue }
+                let i = next, id = ids[i]
+                group.addTask { (i, try await self.one(id, inboxOnly: inboxOnly)) }
+                next += 1
+            }
+            return got.keys.sorted().compactMap { got[$0] }
+        }
+    }
+
+    private func one(_ id: String, inboxOnly: Bool) async throws -> FetchedMessage? {
+        do {
+            let m = try await api.json(URL(string: "\(base)/messages/\(id)?format=full")!)
+            if inboxOnly && !(m["labelIds"] as? [String] ?? []).contains("INBOX") { return nil }
+            return Self.parse(m)
+        } catch let e as MailHTTPError where e.status == 404 {
+            return nil
+        }
     }
 
     static func parse(_ m: [String: Any]) -> FetchedMessage {
@@ -312,9 +353,8 @@ struct GmailProvider: MailProvider {
         let after = Int(since.timeIntervalSince1970)
         let list = try await api.json(URL(string: "\(base)/messages?maxResults=50&q=in:sent%20after:\(after)")!)
         var out: [FetchedMessage] = []
-        for id in (list["messages"] as? [[String: Any]] ?? []).compactMap({ $0["id"] as? String }) {
-            let m = try await api.json(URL(string: "\(base)/messages/\(id)?format=full")!)
-            var f = Self.parse(m)
+        for m in try await messages((list["messages"] as? [[String: Any]] ?? []).compactMap({ $0["id"] as? String })) {
+            var f = m
             let (name, email) = parseFrom(f.to.components(separatedBy: ",").first ?? f.to)
             f.from = email; f.fromName = name
             f.body = Self.stripQuotedReply(f.body)
@@ -326,11 +366,7 @@ struct GmailProvider: MailProvider {
     func search(_ query: String) async throws -> [FetchedMessage] {
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         let list = try await api.json(URL(string: "\(base)/messages?maxResults=25&q=\(q)")!)
-        var out: [FetchedMessage] = []
-        for id in (list["messages"] as? [[String: Any]] ?? []).compactMap({ $0["id"] as? String }) {
-            out.append(Self.parse(try await api.json(URL(string: "\(base)/messages/\(id)?format=full")!)))
-        }
-        return out
+        return try await messages((list["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
     }
 
     func attachments(for id: String) async throws -> [MailAttachment] {
