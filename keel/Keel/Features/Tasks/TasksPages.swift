@@ -115,6 +115,7 @@ struct TaskRoutineRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(RoutineLongPress(routine: r))
         .accessibilityLabel("\(r.name) routine, \(progress.doneCount(r)) of \(active.count) done")
         .swipeActions(edge: .leading) {
             if complete {

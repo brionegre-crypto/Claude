@@ -30,6 +30,9 @@ struct KeelRoutineAlarmMetadata: AlarmMetadata {
 enum RoutineAlarms {
     private static func id(_ r: Routine) -> UUID { r.id }
 
+    /// A deleted routine never rings again (`refresh` only knows the routines that are left).
+    static func cancel(_ ids: Set<UUID>) { for id in ids { try? AlarmManager.shared.cancel(id: id) } }
+
     static func refresh() {
         Task {
             for r in RoutineStore.all { try? AlarmManager.shared.cancel(id: id(r)) }
@@ -98,5 +101,8 @@ struct SnoozeRoutineAlarmIntent: LiveActivityIntent {
 }
 #else
 @MainActor
-enum RoutineAlarms { static func refresh() {} }
+enum RoutineAlarms {
+    static func refresh() {}
+    static func cancel(_ ids: Set<UUID>) {}
+}
 #endif

@@ -471,7 +471,7 @@ private struct CalmNextStop: View {
         }
         .contentShape(Rectangle())
         switch s.kind {
-        case .routine(let r): Button { RoutineLaunch.shared.start(r.id); Haptics.tap() } label: { line }.buttonStyle(.plain)
+        case .routine(let r): Button { RoutineLaunch.shared.start(r.id); Haptics.tap() } label: { line }.buttonStyle(.plain).modifier(RoutineLongPress(routine: r))
         case .task(let t): NavigationLink { LazyView(TaskDetailView(task: t)) } label: { line }.buttonStyle(.plain)
         case .job(let n, let ts): NavigationLink { LazyView(DayJobDetail(name: n, tasks: ts)) } label: { line }.buttonStyle(.plain)
         case .event: line
@@ -520,6 +520,8 @@ private struct CalmNextStop: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DS.Palette.elevated.opacity(0.75), in: .rect(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Nautical.chartRed.opacity(0.7), lineWidth: 1.4))
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: 18))
+        .modifier(RoutineLongPress(routine: plan.current))
     }
 }
 
@@ -554,7 +556,6 @@ struct CalmRoutineCard: View {
     let current: Bool
     @Environment(\.modelContext) private var ctx
     @State private var progress = RoutineProgress.shared
-    @State private var editing: Routine?
 
     var body: some View {
         let r = routine
@@ -615,20 +616,7 @@ struct CalmRoutineCard: View {
         .background(DS.Palette.elevated.opacity(complete ? 0.35 : 0.65), in: .rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(current ? Nautical.chartRed.opacity(0.6) : DS.Palette.ink.opacity(0.12), lineWidth: current ? 1.2 : 0.7))
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
-        .contextMenu {
-            Button { RoutineLaunch.shared.start(r.id) } label: { Label("Start", systemImage: "play.fill") }
-            if complete {
-                Button { progress.reset(r) } label: { Label("Untick all", systemImage: "arrow.uturn.backward") }
-            } else {
-                Button {
-                    let before = progress.remaining(r)
-                    progress.completeAll(r, ctx: ctx)
-                    UndoCenter.shared.offer("\(r.name) done") { for st in before { progress.setDone(st, in: r, false, ctx: nil) } }
-                } label: { Label("Tick all", systemImage: "checkmark.circle") }
-            }
-            Button { editing = r } label: { Label("Edit routine…", systemImage: "pencil") }
-        }
-        .sheet(item: $editing) { e in RoutineEditor(routine: e) { progress.replace($0) } }
+        .modifier(RoutineLongPress(routine: r))
     }
 }
 

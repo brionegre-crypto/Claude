@@ -137,9 +137,64 @@ final class RoutineProgress {
         }
     }
 
+    /// Deletes the routine (hold it on Today or in Tasks). Undo puts it back where it was. A routine linked to a list
+    /// leaves the list and its tasks alone; its repeating calendar block goes once the Undo has passed.
+    func delete(_ r: Routine) {
+        var all = RoutineStore.all
+        guard let i = all.firstIndex(where: { $0.id == r.id }) else { return }
+        let before = all.remove(at: i)
+        RoutineStore.all = all
+        Haptics.tap()
+        let message = before.sourceList == nil ? "Deleted “\(before.name)”" : "Deleted “\(before.name)”, kept its tasks"
+        UndoCenter.shared.offer(message, seconds: 6, undo: {
+            var again = RoutineStore.all
+            guard !again.contains(where: { $0.id == before.id }) else { return }
+            again.insert(before, at: min(i, again.count))
+            RoutineStore.all = again
+        }, commit: {
+            guard !RoutineStore.all.contains(where: { $0.name == before.name }) else { return }
+            RoutineCalendar.removeBlock(named: before.name)
+        })
+    }
+
     func replace(_ r: Routine) {
         var all = RoutineStore.all
         if let i = all.firstIndex(where: { $0.id == r.id }) { all[i] = r; RoutineStore.all = all }
+    }
+}
+
+/// Holding a routine anywhere on Today or in Tasks: start it, tick it all, edit it or delete it.
+/// With no routine (a card that sometimes shows a task instead) it adds nothing.
+struct RoutineLongPress: ViewModifier {
+    let routine: Routine?
+    @Environment(\.modelContext) private var ctx
+    @State private var progress = RoutineProgress.shared
+    @State private var editing: Routine?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let r = routine {
+            content
+                .contextMenu { items(r) }
+                .sheet(item: $editing) { e in RoutineEditor(routine: e) { progress.replace($0) } }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder private func items(_ r: Routine) -> some View {
+        Button { RoutineLaunch.shared.start(r.id) } label: { Label("Start", systemImage: "play.fill") }
+        if progress.isComplete(r) {
+            Button { progress.reset(r) } label: { Label("Untick all", systemImage: "arrow.uturn.backward") }
+        } else {
+            Button {
+                let before = progress.remaining(r)
+                progress.completeAll(r, ctx: ctx)
+                UndoCenter.shared.offer("\(r.name) done") { for st in before { progress.setDone(st, in: r, false, ctx: nil) } }
+            } label: { Label("Tick all", systemImage: "checkmark.circle") }
+        }
+        Button { editing = r } label: { Label("Edit routine…", systemImage: "pencil") }
+        Divider()
+        Button(role: .destructive) { withAnimation(DS.spring) { progress.delete(r) } } label: { Label("Delete routine", systemImage: "trash") }
     }
 }
 
@@ -210,6 +265,8 @@ struct RoutineStopRow: View {
         .sheet(item: $editing) { e in
             RoutineEditor(routine: e) { progress.replace($0) }
         }
+        .contentShape(Rectangle())
+        .modifier(RoutineLongPress(routine: r))
         .sheet(isPresented: $addingTasks) { RoutineFitSheet(routine: routine, preselect: false).overlay(alignment: .bottom) { UndoToast() } }
     }
 

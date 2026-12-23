@@ -13,9 +13,10 @@ enum RoutineStore {
             return defaults
         }
         set {
+            let gone = Set(all.map(\.id)).subtracting(newValue.map(\.id))
             if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: key) }
             RoutineProgress.shared.reload()                     // the Voyage shows the change at once
-            Task { @MainActor in RoutineAlarms.refresh(); RoutinePopUps.refresh() }      // alarms and pop-ups follow your routine times
+            Task { @MainActor in RoutineAlarms.cancel(gone); RoutineAlarms.refresh(); RoutinePopUps.refresh() }      // alarms and pop-ups follow your routine times
         }
     }
 

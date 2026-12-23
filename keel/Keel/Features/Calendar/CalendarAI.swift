@@ -374,6 +374,21 @@ struct CalendarAIView: View {
     }
 }
 
+/// The repeating "↻ …" block Keel put on your calendar for a routine.
+@MainActor
+enum RoutineCalendar {
+    /// Takes a deleted routine's block off the calendar from today on. Only blocks Keel made (their notes say so).
+    static func removeBlock(named name: String) {
+        let svc = CalendarService.shared
+        let from = Calendar.current.startOfDay(for: Date())
+        guard let to = Calendar.current.date(byAdding: .day, value: 8, to: from) else { return }
+        let mine = svc.events(from: from, to: to).filter { ($0.notes ?? "").contains("keel-routine") && $0.title == "↻ " + name }
+        guard let first = mine.min(by: { $0.startDate < $1.startDate }) else { return }
+        try? svc.store.remove(first, span: .futureEvents)
+        svc.invalidateEvents()
+    }
+}
+
 // MARK: - Today: the routine that's coming up
 
 /// A routine you put on the calendar shows on Today from an hour before it starts until it ends, with Start.
@@ -385,7 +400,7 @@ struct UpcomingRoutineCard: View {
         for e in CalendarService.shared.todaysEvents() where (e.notes ?? "").contains("keel-routine") {
             guard e.endDate > now, e.startDate.timeIntervalSince(now) < 3600 else { continue }
             let name = (e.title ?? "").replacingOccurrences(of: "↻ ", with: "")
-            if let r = RoutineStore.all.last(where: { $0.name == name }) { return (e, r) }
+            if let r = RoutineProgress.shared.routines.last(where: { $0.name == name }) { return (e, r) }
         }
         return nil
     }
@@ -405,6 +420,7 @@ struct UpcomingRoutineCard: View {
             }
             .padding(DS.Space.m)
             .background { PremiumSurface(tint: .teal) }
+            .modifier(RoutineLongPress(routine: n.routine))
             .fullScreenCover(item: $playing) { RoutinePlayer(routine: $0) }
         }
     }
