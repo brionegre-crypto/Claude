@@ -57,8 +57,8 @@ enum TeamTraining {
             guard let share = t.me?.share, !t.isGuest, share.count || share.workouts else { continue }
             var body: [String: Any] = ["id": s.id.uuidString, "at": s.start.timeIntervalSince1970 * 1000, "minutes": s.minutes]
             if share.workouts { body["name"] = s.name; body["data"] = TeamServer.object(details(s)) }
-            let id = t.id
-            Task { _ = try? await TeamServer.post("space/\(id)/train", body) }
+            let id = t.id, sent = body
+            Task { _ = try? await TeamServer.post("space/\(id)/train", sent) }
         }
     }
 

@@ -709,7 +709,7 @@ final class KeelTests: XCTestCase {
     }
 
     func testToolkitIsInCompass() {
-        XCTAssertEqual(KitCatalog.count, 59)          // 50 everyday tools + 8 body tools (Body itself, for links) + team boards
+        XCTAssertEqual(KitCatalog.count, 68)          // the everyday, body and training tools (Body itself, for links), team boards and the budget
         let ids = HubCatalog.groups.flatMap(\.tools).map(\.id)
         XCTAssertEqual(ids.count, Set(ids).count, "every Compass tool needs its own id")
         for id in ["top3", "parking", "reframe", "lifeWeeks", "morningPages"] { XCTAssertNotNil(HubCatalog.tool(id), id) }
