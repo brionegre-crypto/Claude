@@ -24,6 +24,7 @@ enum DemoData {
         }
         d.set(true, forKey: "alarms.asked")
         if d.bool(forKey: "KeelDemoReset") { reset(KeelStore.container.mainContext) }   // -KeelDemoReset YES: each UI test starts fresh
+        if d.bool(forKey: "KeelDemoTeams") { seedTeams() }      // -KeelDemoTeams YES: two made-up teams
         seedBody()
         seedStore(KeelStore.container.mainContext)
         // -KeelDemoSyncStorm YES: what a mail sync does to open screens: an email saved every half second for 30 s.
@@ -40,6 +41,30 @@ enum DemoData {
                 }
             }
         }
+    }
+
+    @MainActor private static func seedTeams() {
+        let now = Date().timeIntervalSince1970 * 1000
+        let people = [TeamPerson(id: "me", name: "Taylor B", role: "owner", pending: false, seen: now, channels: []),
+                      TeamPerson(id: "p1", name: "Sam Lee", role: "admin", pending: false, seen: now, channels: []),
+                      TeamPerson(id: "p2", name: "Jo Park", role: "member", pending: false, seen: now - 600_000, channels: [])]
+        let mine = Team.Mine(id: "me", role: "owner", notify: "all", share: TeamShareChoice())
+        let rules = Team.Rules(invite: "admins", channels: "members", link: "ask", goal: 12)
+        func channel(_ id: String, _ name: String, _ hidden: Bool, _ unread: Int) -> TeamChannel {
+            TeamChannel(id: id, name: name, isPrivate: hidden, people: [], unread: unread, mentions: 0,
+                        last: TeamChannel.Last(by: "Sam Lee", uid: "p1", text: "Floor plan is ready to look at", at: now - 300_000))
+        }
+        let task = TeamTodo(id: "demo-task-1", title: "Confirm the caterer", status: "todo", assignee: "Taylor B", who: "me", due: TeamDates.string(Date()), notes: "",
+                            updated: now, by: "Sam Lee", project: TeamStore.tasksID, projectName: "")
+        let event = TeamThing(id: "demo-event-1", kind: "event", title: "Site visit", data: TeamData(start: now + 3_600_000, end: now + 7_200_000, place: "12 Mill Road"),
+                              channel: nil, perm: "edit", by: "Jo Park", uid: "p2", updated: now, canEdit: true)
+        let change = TeamChange(id: 1, by: "Jo Park", what: "finished", title: "Order chairs", kind: "task", ref: "x", at: now - 1_000_000)
+        let studio = Team(id: String(repeating: "a", count: 32), kind: "team", name: "Studio", url: "", me: mine, settings: rules, people: people,
+                          channels: [channel("general", "general", false, 3), channel("c1", "launch", false, 0), channel("c2", "budget", true, 0)],
+                          tasks: [task], events: [event], changes: [change], locked: true, waiting: [])
+        let family = Team(id: String(repeating: "b", count: 32), kind: "team", name: "Family", url: "", me: mine, settings: rules, people: Array(people.prefix(2)),
+                          channels: [channel("general", "general", false, 0)], tasks: [], events: [], changes: [], locked: true, waiting: [])
+        TeamStore.shared.demo([studio, family])
     }
 
     /// Clears what the demo seeds and what routines remember, so the next seed starts from scratch.

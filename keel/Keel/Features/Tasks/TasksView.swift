@@ -79,6 +79,11 @@ struct TasksView: View {
     @AppStorage(TasksPage.key) private var pageRaw = TasksPage.todayFirst.rawValue
     /// Which of the mix-and-match designs Today uses on this device (Original = the list below, as before).
     @AppStorage(ScreenDesign.tasks.layoutKey) private var designRaw = TasksLayout.original.rawValue
+    /// One team chosen in the chips: only its tasks show.
+    @AppStorage(TeamStore.filterKey) private var teamFilter = "all"
+    @AppStorage(TeamsShow.tasks) private var showTeams = true
+    @State private var addingTeamTask = false
+    private var chosenTeam: String? { showTeams && !selecting && search.isEmpty && TeamStore.shared.groups.contains(where: { $0.id == teamFilter && !$0.waitingToJoin }) ? teamFilter : nil }
     private var tasksDesign: TasksLayout { TasksLayout(rawValue: designRaw) ?? .original }
     @State private var listsHome = true            // Smart lists / the Lists tab: the tiles, not a list
     @State private var onListsTab = false          // Today first: the Lists tab is chosen
@@ -353,7 +358,14 @@ struct TasksView: View {
                 // The chips scroll with the content as its first row (as Inbox does). Sitting above the list or
                 // matrix, under the large title and search field, they were drawn invisible: a blank strip that
                 // still took taps, so you could get into Matrix and not see the way back.
-                if filter == .matrix {
+                if let team = chosenTeam {
+                    ScrollView {
+                        topBar
+                        TeamTaskList(teamID: team).padding(.horizontal, DS.Space.m)
+                        Button("New team task", systemImage: "plus") { addingTeamTask = true }.buttonStyle(.bordered).padding()
+                    }
+                    .sheet(isPresented: $addingTeamTask) { TeamTaskAdder(teamID: team) }
+                } else if filter == .matrix {
                     MatrixView(tasks: filtered.filter { !$0.isWaitingOn }, onRolled: showRolled, header: AnyView(topBar))
                 } else if boardMode && filter != .completed {
                     ScrollView {
@@ -1366,7 +1378,7 @@ struct TaskDetailView: View {
             a.isEligibleForHandoff = true
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SendToSpaceMenu { SpaceChatAPI.item(for: task) } }
+            ToolbarItem(placement: .topBarTrailing) { TeamShareButton { .task(task) } }
             ToolbarItem(placement: .topBarTrailing) { EditButton() }
         }
         .sheet(isPresented: $showLocation) { LocationPicker(task: task) }
@@ -1647,7 +1659,13 @@ extension TasksView {
 
     // MARK: Top of the page
 
-    @ViewBuilder fileprivate var topBar: some View {
+    fileprivate var topBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            pageBar
+            if !selecting && search.isEmpty { TeamTasksStrip() }
+        }
+    }
+    @ViewBuilder fileprivate var pageBar: some View {
         switch page {
         case .classic:
             filterBar

@@ -99,6 +99,11 @@ try {
   assert.equal((await ok("sam", `${T}/chat?v=2`)).messages.at(-1).item.data.status, "done");
   assert.ok((await ok("sam", `${T}?v=2`)).changes.some((c) => c.what === "finished" && c.by === "jo"));
 
+  await ok("sam", `${T}/chat?v=2`, { channel: secret, text: "", item: { kind: "task", title: "Cut costs" } });
+  assert.ok(!JSON.stringify(await ok("jo", "/crew/home")).includes("Cut costs"), "a private channel's task stays there");
+  assert.ok(!JSON.stringify(await ok("jo", `${T}/projects/0000000000000000?v=2`)).includes("Cut costs"));
+  assert.ok(JSON.stringify(await ok("sam", `${T}/projects/0000000000000000?v=2`)).includes("Cut costs"));
+
   // View only means view only; private-channel things stay there.
   const note = await ok("sam", `${T}/page?v=2`, { title: "Plan", blocks: [{ id: "p1", text: "one" }], perm: "view" });
   assert.equal((await ok("jo", `/spage/${note.id}`)).canEdit, false);

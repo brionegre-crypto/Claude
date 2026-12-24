@@ -613,6 +613,20 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("s3-page")
     }
 
+    /// Teams, with two made-up teams: the rail, channels, shared work, and the chips on Today.
+    func testTeams() {
+        app.terminate()
+        app.launchArguments += ["-KeelDemoTeams", "YES"]
+        app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 30), "tab bar never appeared")
+        openTool("messages")
+        XCTAssertTrue(app.buttons["channel.launch"].waitForExistence(timeout: 10), "the team's channels didn't show")
+        checkpoint("t1-teams")
+        tap(app.buttons["teams.people"])
+        XCTAssertTrue(app.staticTexts["Jo Park"].waitForExistence(timeout: 5), "the people page is empty")
+        checkpoint("t2-people")
+    }
+
     /// Harbor, the tiles home (launched with -KeelDemoHarbor and the owner's family day).
     func testHarborHome() {
         app.terminate()

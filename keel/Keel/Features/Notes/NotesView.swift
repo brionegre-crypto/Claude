@@ -799,7 +799,8 @@ struct NotesView: View {
             ForEach(folders, id: \.self) { f in Button(f.replacingOccurrences(of: "/", with: " › ")) { n.folder = f } }
             Button("New folder…", systemImage: "folder.badge.plus") { newFolderName = ""; newFolderFor = n }
         }
-        ShareLink(item: NoteExport.markdown(n)) { Label("Share", systemImage: "square.and.arrow.up") }
+        TeamShareButton { .note(n) }.disabled(n.isLocked)
+        ShareLink(item: NoteExport.markdown(n)) { Label("Send as text", systemImage: "square.and.arrow.up") }
         Button("Copy text", systemImage: "doc.on.doc") { UIPasteboard.general.string = PageAllTextView.plain(n) }
         Button("Delete", systemImage: "trash", role: .destructive) { deletePage(n) }
     }

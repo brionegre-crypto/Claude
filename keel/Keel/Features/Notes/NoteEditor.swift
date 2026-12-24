@@ -1445,7 +1445,7 @@ struct NoteEditor: View {
         } label: { Image(systemName: "sparkles") }.accessibilityLabel("AI tools")
         .disabled(note.isLocked)
         Menu {
-            SendToSpaceMenu { SpaceChatAPI.item(for: note) }
+            TeamShareButton { .note(note) }.disabled(note.isLocked)
             Button("Outline", systemImage: "list.bullet.indent") { showOutline = true }
             Button("Local graph", systemImage: "point.3.filled.connected.trianglepath.dotted") { showLocalGraph = true }
             Button("Focus mode", systemImage: "arrow.up.left.and.arrow.down.right") { withAnimation(DS.spring) { zen = true } }

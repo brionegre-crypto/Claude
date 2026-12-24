@@ -172,7 +172,7 @@ struct SearchView: View {
                 if let r = await SmartQueryParser.refine(q), q == query { refined = r; loadEvents() }
             }
         }
-        .sheet(item: $viewing) { ref in EventDetail(event: ref.event) { viewing = nil }.ignoresSafeArea() }
+        .sheet(item: $viewing) { ref in EventSheet(event: ref.event) { viewing = nil } }
     }
 
     private func loadEvents() {

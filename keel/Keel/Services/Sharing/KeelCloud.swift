@@ -14,6 +14,14 @@ enum KeelCloud {
         }
     }
 
+    /// Teams, their pages and their lists open only for the people in them, so your server needs to know it's you.
+    /// (Without a sign-in the request goes as before: things shared by link still open.)
+    static func signIn(_ req: inout URLRequest, _ path: String) {
+        guard let code = KeelServer.accessCode, !code.isEmpty,
+              path.hasPrefix("space/") || path.hasPrefix("spage/") || path.hasPrefix("share/list/") else { return }
+        req.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
+    }
+
     static func call(_ path: String, method: String = "GET", body: Any? = nil, auth: Bool = false) async throws -> Data {
         guard let base = KeelServer.baseURL else { throw Failure.noServer }
         var req = URLRequest(url: base.appendingPathComponent(path))
@@ -26,7 +34,7 @@ enum KeelCloud {
         if auth {
             guard let code = KeelServer.accessCode, !code.isEmpty else { throw Failure.noServer }
             req.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
-        }
+        } else { signIn(&req, path) }
         let (data, resp) = try await URLSession.shared.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Failure.http(status) }
@@ -71,12 +79,15 @@ enum SharedLists {
     }
 
     /// Shares a Keel task list (or starts an empty one) and returns the link.
-    static func create(title: String, items: [String]) async throws -> SharedListRef {
-        let body: [String: Any] = ["title": title, "items": items.map { ["id": UUID().uuidString.prefix(12).lowercased(), "text": $0, "done": false] }]
+    /// With `team`, only that team's people can open it.
+    static func create(title: String, items: [String], team: String? = nil) async throws -> SharedListRef {
+        var body: [String: Any] = ["title": title, "items": items.map { ["id": UUID().uuidString.prefix(12).lowercased(), "text": $0, "done": false] }]
+        if let team { body["space"] = team }
         let data = try await KeelCloud.call("share/list", method: "POST", body: body, auth: true)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let id = json?["id"] as? String, let url = json?["url"] as? String else { throw KeelCloud.Failure.http(500) }
         let ref = SharedListRef(id: id, title: title, url: url)
+        if team != nil { return ref }                    // it's in the team, not in your list of links
         all = [ref] + all.filter { $0.id != id }
         return ref
     }

@@ -413,7 +413,7 @@ enum Spaces {
     }
 
     static func create(_ name: String) async throws -> SpaceRef {
-        let d = try await KeelCloud.call("space", method: "POST", body: ["name": name, "by": SharedLists.myName], auth: true)
+        let d = try await KeelCloud.call("space", method: "POST", body: ["name": name, "by": SharedLists.myName, "v": 2], auth: true)
         let j = try JSONSerialization.jsonObject(with: d) as? [String: Any]
         guard let id = j?["id"] as? String, let url = j?["url"] as? String else { throw KeelCloud.Failure.http(500) }
         let r = SpaceRef(id: id, name: name, url: url)
@@ -421,9 +421,15 @@ enum Spaces {
         Task { await Crew.register(r) }                 // so you can invite crewmates to it
         return r
     }
+    /// The team an invite link points at.
+    static func ref(_ link: String) -> SpaceRef? {
+        let clean = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = clean.split(separator: "/").last.map(String.init), id.count == 32, id.allSatisfy(\.isHexDigit) else { return nil }
+        return SpaceRef(id: id, name: "Shared space", url: clean)
+    }
     static func join(_ link: String) -> SpaceRef? {
-        guard let id = link.split(separator: "/").last.map(String.init), id.count == 32 else { return nil }
-        let r = SpaceRef(id: id, name: "Shared space", url: link)
+        guard let r = ref(link) else { return nil }
+        let id = r.id
         all = [r] + all.filter { $0.id != id }
         Task { await Crew.register(r) }
         return r

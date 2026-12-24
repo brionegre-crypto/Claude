@@ -930,7 +930,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
     case body, nextThing, needsYou, voyage, meds, checkIn, intention, forecast, pinnedTasks, pinnedEmails, autopilot,
          clashes, routine, tomorrow, trips, deliveries, avoided, affirmation, favoritePages, progress, didYouKnow, planRitual,
          energy, todayPlan, upNext, countdown, promises, followUps, keepInTouch, weeklyReview, dayReview, nextPeople, shared,
-         captainReplan, captainNudge, captainWeekly, dayCheck, highlight, weekGoals, calmDay
+         captainReplan, captainNudge, captainWeekly, dayCheck, highlight, weekGoals, calmDay, teams
     var id: String { rawValue }
 
     /// Cards that come from the classic Today (drawn together by one TodayView, so they share its data).
@@ -957,6 +957,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .dayCheck: "Too much today? (and rest mode)"; case .highlight: "Worth remembering (a highlight a day)"
         case .weekGoals: "This week's goals"
         case .calmDay: "Your day: timeline (routines, meetings, tasks)"
+        case .teams: "From your teams (tasks, events, what changed)"
         }
     }
     var icon: String {
@@ -971,7 +972,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"
         case .captainReplan: "arrow.triangle.2.circlepath"; case .captainNudge: "steeringwheel"; case .captainWeekly: "chart.bar.doc.horizontal"
-        case .dayCheck: "scalemass"; case .highlight: "quote.opening"; case .weekGoals: "target"; case .calmDay: "rectangle.stack"
+        case .dayCheck: "scalemass"; case .highlight: "quote.opening"; case .weekGoals: "target"; case .calmDay: "rectangle.stack"; case .teams: "person.3.fill"
         }
     }
 
@@ -1008,6 +1009,7 @@ enum HomeModule: String, CaseIterable, Identifiable {
         case .highlight: DailyHighlightCard()
         case .weekGoals: WeekGoalsCard()
         case .calmDay: CalmDayModule()
+        case .teams: TeamTodayCard()
         case .energy, .todayPlan, .upNext, .countdown, .promises, .followUps, .keepInTouch, .weeklyReview, .dayReview:
             if let c = classic { TodayView(only: [c]) }
         }
@@ -1043,7 +1045,7 @@ enum HomeHero {
 enum HomeModules {
     static let key = "home.modules"
     /// Out of the box: your mail, body and a nudge, below the theme's own layout. Change it any time.
-    static let defaults: [HomeModule] = [.dayCheck, .calmDay, .captainReplan, .captainNudge, .weekGoals, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
+    static let defaults: [HomeModule] = [.dayCheck, .calmDay, .teams, .captainReplan, .captainNudge, .weekGoals, .voyage, .needsYou, .meds, .forecast, .body, .highlight, .captainWeekly, .didYouKnow]
     static func current(_ raw: String) -> [HomeModule] {
         raw.isEmpty ? defaults : raw.split(separator: ",").compactMap { HomeModule(rawValue: String($0)) }
     }
@@ -1060,6 +1062,17 @@ enum HomeModules {
         guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("calmDay") else { return }
         var list = raw.split(separator: ",").map(String.init)
         list.insert("calmDay", at: list.firstIndex(of: "dayCheck").map { $0 + 1 } ?? 0)
+        d.set(list.joined(separator: ","), forKey: key)
+    }
+
+    /// Your teams' tasks and events: on Today once for anyone who had already chosen their cards (remove it in Edit Today).
+    static func addTeamsOnce() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "home.teams.added") else { return }
+        d.set(true, forKey: "home.teams.added")
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("teams") else { return }
+        var list = raw.split(separator: ",").map(String.init)
+        list.insert("teams", at: min(2, list.count))
         d.set(list.joined(separator: ","), forKey: key)
     }
 

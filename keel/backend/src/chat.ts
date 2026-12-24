@@ -95,7 +95,7 @@ export class SpaceChat extends DurableObject<Env> {
       for (const [c, type] of cols) if (!have.has(c)) q(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`);
     };
     add("msg", [["channel", "TEXT DEFAULT 'general'"], ["uid", "TEXT"], ["thread", "INTEGER"], ["mentions", "TEXT"], ["rev", "INTEGER DEFAULT 0"], ["edited", "INTEGER"], ["gone", "INTEGER"]]);
-    add("ptask", [["who", "TEXT"]]);
+    add("ptask", [["who", "TEXT"], ["channel", "TEXT"]]);      // channel: only for tasks posted in a private one
     q(`CREATE INDEX IF NOT EXISTS msg_feed ON msg (channel, rev)`);
     q(`CREATE INDEX IF NOT EXISTS msg_thread ON msg (thread)`);
   }
@@ -289,9 +289,12 @@ export class SpaceChat extends DurableObject<Env> {
   }
   private sees(me: Me, item: Row): boolean { return item.uid === me.uid && !!me.uid ? true : this.inChannel(me, item.channel as string | null); }
   private edits(me: Me, item: Row): boolean { return item.perm !== "view" || this.boss(me) || (!!me.uid && item.uid === me.uid); }
-  /** Guests see a task only when it's theirs or was posted in a channel of theirs. */
-  private seesTask(me: Me, id: string, who: string): boolean {
-    if (me.role !== "guest" || (who && who === me.uid)) return true;
+  /** Tasks from a private channel stay in it. Guests see only their own, and those posted in a channel of theirs. */
+  private seesTask(me: Me, t: Row): boolean {
+    if (t.who && t.who === me.uid) return true;
+    if (t.channel) return this.inChannel(me, t.channel as string);
+    if (me.role !== "guest") return true;
+    const id = t.id as string;
     return this.rows(`SELECT channel, item FROM msg WHERE item LIKE ? AND gone IS NULL`, `%"ref":"${id.replace(/[^A-Za-z0-9-]/g, "")}"%`)
       .some((m) => this.inChannel(me, m.channel as string));
   }
@@ -331,7 +334,7 @@ export class SpaceChat extends DurableObject<Env> {
         last: last ? { by: last.by, uid: last.uid ?? "", text: (last.text as string) || (parse<Item | null>(last.item, null)?.title ?? ""), at: last.at } : null };
     });
     const tasks = this.rows(`SELECT t.*, p.name AS pname FROM ptask t JOIN project p ON p.id = t.project WHERE t.status != 'done' OR t.updated > ? ORDER BY t.updated DESC LIMIT 400`, now - 86_400_000)
-      .filter((t) => this.seesTask(me, t.id as string, (t.who as string) ?? "")).map((t) => ({ ...this.task(t), project: t.project, projectName: t.project === TASKS ? "" : t.pname }));
+      .filter((t) => this.seesTask(me, t)).map((t) => ({ ...this.task(t), project: t.project, projectName: t.project === TASKS ? "" : t.pname }));
     const events = this.rows(`SELECT * FROM item WHERE kind = 'event' ORDER BY updated DESC LIMIT 300`).filter((i) => this.sees(me, i)).map((i) => this.item(me, i));
     const changes = this.rows(`SELECT * FROM act WHERE at > ? AND uid != ? ORDER BY id DESC LIMIT 60`, now - 2 * 86_400_000, me.uid)
       .filter((a) => me.role !== "guest" ? !a.channel || this.inChannel(me, a.channel as string) : !!a.channel && this.inChannel(me, a.channel as string))
@@ -391,7 +394,9 @@ export class SpaceChat extends DurableObject<Env> {
       case "list": {
         if (!post || me.role === "guest") return no("not found", 404);
         if (!/^[a-f0-9]{32}$/.test(str(b.id, 32))) return no("bad list", 400);
-        this.save(me, str(b.id, 32), "list", str(b.title, 120) || "List", { url: str(b.url, 300) }, null, "edit");
+        const channel = this.where(me, b);
+        if (channel === undefined) return no("Pick a channel you're in.");
+        this.save(me, str(b.id, 32), "list", str(b.title, 120) || "List", { url: str(b.url, 300) }, channel, "edit");
         return json({ ok: true });
       }
       case "changes": {
@@ -503,6 +508,7 @@ export class SpaceChat extends DurableObject<Env> {
         this.sql.exec(`DELETE FROM msg WHERE channel = ?`, cid);
         this.sql.exec(`DELETE FROM chunk WHERE file IN (SELECT id FROM item WHERE channel = ?)`, cid);
         this.sql.exec(`DELETE FROM item WHERE channel = ?`, cid);
+        this.sql.exec(`DELETE FROM ptask WHERE channel = ?`, cid);
         this.sql.exec(`DELETE FROM channel WHERE id = ?`, cid);
       } else {
         if (name) this.sql.exec(`UPDATE channel SET name = ? WHERE id = ?`, name, cid);
@@ -580,7 +586,8 @@ export class SpaceChat extends DurableObject<Env> {
     if (v2 && item?.kind === "task" && !item.ref && me.role !== "guest") {
       const tid = crypto.randomUUID();
       const who = this.active().find((m) => m.uid === item.who);
-      this.addTask(me, TASKS, { id: tid, title: item.title, notes: item.body, due: item.due, who: who?.uid });
+      this.addTask(me, TASKS, { id: tid, title: item.title, notes: item.body, due: item.due, who: who?.uid },
+        this.rows(`SELECT 1 FROM channel WHERE id = ? AND private = 1`, channel).length ? channel : null);
       item.ref = tid; item.project = TASKS;
     }
     // A card may only point at something its sender can see.
@@ -662,23 +669,23 @@ export class SpaceChat extends DurableObject<Env> {
     for (const [n, t] of m) if (now - t > 15_000) m.delete(n);
     return [...m.keys()];
   }
-  private projectState(pid: string, by?: string) {
+  private projectState(pid: string, me: Me) {
     const p = this.rows(`SELECT * FROM project WHERE id = ?`, pid)[0];
     if (!p) return null;
-    const tasks = this.rows(`SELECT * FROM ptask WHERE project = ? ORDER BY pos, updated`, pid).map((t) => this.task(t));
-    return { id: p.id, name: p.name, notes: p.notes ?? "", by: p.by, created: p.created, updated: p.updated, rev: p.rev, tasks, viewers: this.present(pid, by) };
+    const tasks = this.rows(`SELECT * FROM ptask WHERE project = ? ORDER BY pos, updated`, pid).filter((t) => this.seesTask(me, t)).map((t) => this.task(t));
+    return { id: p.id, name: p.name, notes: p.notes ?? "", by: p.by, created: p.created, updated: p.updated, rev: p.rev, tasks, viewers: this.present(pid, me.name) };
   }
-  private addTask(me: Me, pid: string, op: Record<string, unknown>) {
+  private addTask(me: Me, pid: string, op: Record<string, unknown>, channel: string | null = null) {
     const title = str(op.title, 300).trim();
     if (!title) return;
     const id = /^[A-Za-z0-9-]{8,40}$/.test(str(op.id, 40)) ? str(op.id, 40) : crypto.randomUUID();
     const max = Number(this.rows(`SELECT MAX(pos) AS m FROM ptask WHERE project = ?`, pid)[0].m ?? 0);
     const status = ["todo", "doing", "done"].includes(String(op.status)) ? String(op.status) : "todo";
     const who = this.active().find((m) => m.uid === op.who);
-    this.sql.exec(`INSERT OR IGNORE INTO ptask (id, project, title, status, assignee, due, notes, pos, updated, by, who) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, pid, title, status, who ? (who.name as string) : str(op.assignee, 40), str(op.due, 30), str(op.notes, 10_000), max + 1, Date.now(), me.name, who ? (who.uid as string) : null);
+    this.sql.exec(`INSERT OR IGNORE INTO ptask (id, project, title, status, assignee, due, notes, pos, updated, by, who, channel) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, pid, title, status, who ? (who.name as string) : str(op.assignee, 40), str(op.due, 30), str(op.notes, 10_000), max + 1, Date.now(), me.name, who ? (who.uid as string) : null, channel);
     this.sql.exec(`UPDATE project SET rev = rev + 1, updated = ? WHERE id = ?`, Date.now(), pid);
-    this.log(me, "added", title, "task", id);
+    this.log(me, "added", title, "task", id, channel);
     if (who && who.uid !== me.uid) this.ctx.waitUntil(this.tellAssigned(me, who, title));
   }
   private async tellAssigned(me: Me, who: Row, title: string): Promise<void> {
@@ -703,7 +710,7 @@ export class SpaceChat extends DurableObject<Env> {
       this.sql.exec(`INSERT INTO project VALUES (?, ?, ?, ?, ?, ?, 1)`, id, name, str(b.notes, 10_000), me.name, now, now);
       for (const t of Array.isArray(b.tasks) ? b.tasks.slice(0, 300) : []) if (t && typeof t === "object") this.addTask(me, id, t as Record<string, unknown>);
       this.log(me, "added", name, "project", id);
-      return json(this.projectState(id, me.name));
+      return json(this.projectState(id, me));
     }
     const exists = this.rows(`SELECT rev FROM project WHERE id = ?`, pid)[0];
     if (!exists) return no("not found", 404);
@@ -711,7 +718,7 @@ export class SpaceChat extends DurableObject<Env> {
       if (me.role === "guest") return no("Guests only see their channels.");
       const since = Number(url.searchParams.get("since") ?? 0);
       if (since && since === exists.rev) return json({ unchanged: true, rev: exists.rev, viewers: this.present(pid, me.name) });
-      return json(this.projectState(pid, me.name));
+      return json(this.projectState(pid, me));
     }
     if (method !== "POST" || tail !== "ops") return no("not found", 404);
     const now = Date.now();
@@ -719,7 +726,8 @@ export class SpaceChat extends DurableObject<Env> {
     for (const op of (Array.isArray(b.ops) ? (b.ops as Record<string, unknown>[]) : []).slice(0, 300)) {
       const tid = String(op.id ?? "");
       const t = this.rows(`SELECT * FROM ptask WHERE id = ? AND project = ?`, tid, pid)[0];
-      if (me.role === "guest" && !(op.op === "set" && op.field === "status" && t && this.seesTask(me, tid, (t.who as string) ?? ""))) continue;
+      if (t && !this.seesTask(me, t)) continue;
+      if (me.role === "guest" && !(op.op === "set" && op.field === "status" && t)) continue;
       switch (op.op) {
         case "add": this.addTask(me, pid, op); break;
         case "set": {
@@ -734,7 +742,7 @@ export class SpaceChat extends DurableObject<Env> {
             if (p && p.uid !== me.uid && p.uid !== t.who) this.ctx.waitUntil(this.tellAssigned(me, p, t.title as string));
           } else {
             this.sql.exec(`UPDATE ptask SET ${field} = ?, updated = ?, by = ? WHERE id = ?`, value, now, me.name, tid);
-            if (field === "status" && value === "done" && t.status !== "done") this.log(me, "finished", t.title as string, "task", tid);
+            if (field === "status" && value === "done" && t.status !== "done") this.log(me, "finished", t.title as string, "task", tid, t.channel as string | null);
           }
           touched = true;
           break;
@@ -756,7 +764,7 @@ export class SpaceChat extends DurableObject<Env> {
       }
     }
     this.sql.exec(`UPDATE project SET rev = rev + 1, updated = ? WHERE id = ?`, now, pid);
-    return json(me.role === "guest" ? { ok: true } : this.projectState(pid, me.name));
+    return json(me.role === "guest" ? { ok: true } : this.projectState(pid, me));
   }
 
   // ---- Everything else that's shared

@@ -147,6 +147,7 @@ final class KeelAccount {
 
     /// Signs this device out of the account. Your data stays on the device; sync stops after Keel restarts.
     func signOut() {
+        TeamStore.shared.clear()                     // teams belong to the account, not the device
         userID = nil
         KeychainStore.delete(Self.userKey)
         UserDefaults.standard.set(false, forKey: KeelStore.syncKey)

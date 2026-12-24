@@ -189,7 +189,7 @@ struct MealTimeline: View {
                     }
                     Button("Copy to tomorrow", systemImage: "arrow.right") { copy(items, m, 1) }
                     Button("Copy to yesterday", systemImage: "arrow.left") { copy(items, m, -1) }
-                    ShareLink(item: shareText(m, items)) { Label("Share this meal", systemImage: "square.and.arrow.up") }
+                    TeamShareButton(title: "Share this meal") { .meal(m.capitalized, items, text: shareText(m, items)) }
                     Button("Delete", systemImage: "trash", role: .destructive) { items.forEach { NutritionLog.delete($0, ctx: ctx) }; try? ctx.save() }
                 }
             }

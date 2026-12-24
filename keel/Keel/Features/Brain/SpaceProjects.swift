@@ -21,7 +21,7 @@ struct SpaceProject: Codable {
 }
 
 struct SharedPageState: Codable {
-    var title: String; var blocks: [NoteBlock]; var version: Int; var viewers: [String]; var editing: [String: String]?
+    var title: String; var blocks: [NoteBlock]; var version: Int; var viewers: [String]; var editing: [String: String]?; var canEdit: Bool?
 }
 
 @MainActor
@@ -38,6 +38,7 @@ enum SpaceWork {
         var req = URLRequest(url: u)
         req.timeoutInterval = 15
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        KeelCloud.signIn(&req, path)
         if let body {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -352,6 +353,7 @@ struct SharedPageView: View {
     @State private var syncedOrder: [UUID] = []
     @State private var viewers: [String] = []
     @State private var others: [UUID: String] = [:]          // line → who's typing in it
+    @State private var canEdit = true
     @State private var error: String?
     @State private var pushTask: Task<Void, Never>?
     @FocusState private var focused: UUID?
@@ -362,7 +364,8 @@ struct SharedPageView: View {
             if !here.isEmpty {
                 Label("Here now: \(here.joined(separator: ", "))", systemImage: "person.2.wave.2.fill").font(.caption).foregroundStyle(DS.Palette.accent)
             }
-            TextField("Title", text: $pageTitle).font(DS.Font.title).onChange(of: pageTitle) { schedulePush() }
+            if !canEdit { Label("View only", systemImage: "eye").font(.caption).foregroundStyle(DS.Palette.inkSoft) }
+            TextField("Title", text: $pageTitle).font(DS.Font.title).disabled(!canEdit).onChange(of: pageTitle) { schedulePush() }
             ForEach($blocks) { $b in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline) {
@@ -380,15 +383,16 @@ struct SharedPageView: View {
                         Label("\(who) is typing", systemImage: "pencil").font(.caption2).foregroundStyle(DS.Palette.warmth)
                     }
                 }
+                .disabled(!canEdit)
             }
-            .onDelete { blocks.remove(atOffsets: $0); schedulePush(now: true) }
-            HStack {
+            .onDelete { idx in if canEdit { blocks.remove(atOffsets: idx); schedulePush(now: true) } }
+            if canEdit { HStack {
                 Button("Text") { addLine(.text) }
                 Button("To-do") { addLine(.todo) }
                 Button("Bullet") { addLine(.bullet) }
                 Button("Heading") { addLine(.heading2) }
             }
-            .buttonStyle(.bordered).font(.caption)
+            .buttonStyle(.bordered).font(.caption) }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
         }
         .navigationTitle(pageTitle.isEmpty ? title : pageTitle).navigationBarTitleDisplayMode(.inline)
@@ -430,6 +434,7 @@ struct SharedPageView: View {
         if !keepMine || pageTitle == loadedTitle { pageTitle = s.title }
         loadedTitle = s.title
         viewers = s.viewers
+        canEdit = s.canEdit ?? true
         others = Dictionary((s.editing ?? [:]).compactMap { k, v in UUID(uuidString: k).flatMap { v == SharedLists.myName ? nil : ($0, v) } }, uniquingKeysWith: { a, _ in a })
         SpaceChanges.markSeen(pageId, version: s.version)
         error = nil
@@ -446,6 +451,7 @@ struct SharedPageView: View {
     }
 
     private func push() async {
+        guard canEdit else { return }
         let upserts = blocks.filter { synced[$0.id] != $0 }
         let ids = Set(blocks.map(\.id))
         let deletes = syncedOrder.filter { !ids.contains($0) }

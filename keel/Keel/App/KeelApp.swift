@@ -517,7 +517,7 @@ private struct MoreRouterSheets: ViewModifier {
             .sheet(item: Binding(get: { router.openEmailId.map(EmailRoute.init) }, set: { router.openEmailId = $0?.id })) { EmailFromNotification(id: $0.id) }
             .sheet(item: Binding(get: { router.openChatSpace.map(EmailRoute.init) }, set: { router.openChatSpace = $0?.id })) { r in
                 NavigationStack {
-                    SpaceChatView(space: Spaces.all.first { $0.id == r.id } ?? SpaceRef(id: r.id, name: "Shared space", url: ""))
+                    ChatFromAlert(target: r.id)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { router.openChatSpace = nil } } }
                 }
             }

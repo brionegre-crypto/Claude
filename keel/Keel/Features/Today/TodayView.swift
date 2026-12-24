@@ -156,6 +156,7 @@ struct TodayView: View {
                     }
                     DidYouKnowCard()                                // one feature a day for your first week
                     FavoritePagesCard()                             // starred pages, one tap away
+                    TeamTodayCard()                                 // your teams' tasks and events (only when you're in one)
                     ClashesCard()                                   // overlapping events this week, with a fix
                     PinnedEmailsCard()                              // emails you pinned in Inbox
                     if showVoyage {

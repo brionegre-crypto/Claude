@@ -41,6 +41,7 @@ enum TaskActions {
     static func setDone(_ t: TaskItem, _ done: Bool) -> Date? {
         if !quiet { done ? Haptics.done() : Haptics.tap() }   // feedback first, with the finger still on the glass
         TaskActivity.log(t, done ? "Completed" : "Reopened")
+        TeamLinks.changed(t)                                  // shared with a team: they see it too
         if !done { t.tags.removeAll { $0 == TaskMeta.wontDoTag } }
         if done { Automations.taskCompleted(t, ctx: t.modelContext); ArrivalRoutines.taskCompleted(t) }   // arrival tasks stop nudging and unlock
         var rolledTo: Date?

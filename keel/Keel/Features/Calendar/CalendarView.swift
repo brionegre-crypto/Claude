@@ -78,6 +78,7 @@ struct CalendarView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header
+                if let first = visibleDays.first, let last = visibleDays.last { TeamCalendarStrip(from: first, to: last.addingTimeInterval(86_400)) }
                 switch mode {
                 case .glance:
                     WeekGlanceView(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
@@ -175,7 +176,7 @@ struct CalendarView: View {
                 EventEditor(event: d.event, start: d.start) { draft = nil; load() }.ignoresSafeArea()
             }
             .sheet(item: $viewing) { ref in
-                EventDetail(event: ref.event) { viewing = nil; load() }.ignoresSafeArea()
+                EventSheet(event: ref.event) { viewing = nil; load() }
             }
             .sheet(item: $openTask) { t in NavigationStack { TaskDetailView(task: t) } }
             .sheet(isPresented: $showCalendars) { CalendarPicker(hiddenRaw: $hiddenRaw) }
@@ -1005,6 +1006,20 @@ struct EventEditor: UIViewControllerRepresentable {
         func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
             onDone()
         }
+    }
+}
+
+/// The event as Apple shows it, with Share for your people and teams underneath.
+struct EventSheet: View {
+    let event: EKEvent
+    var onDone: () -> Void
+    var body: some View {
+        EventDetail(event: event, onDone: onDone)
+            .ignoresSafeArea()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                TeamShareButton(title: "Share this event") { .event(event) }
+                    .buttonStyle(.bordered).frame(maxWidth: .infinity).padding(.vertical, 8).background(.bar)
+            }
     }
 }
 

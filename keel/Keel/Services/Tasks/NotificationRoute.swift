@@ -13,11 +13,15 @@ import UserNotifications
 enum NotificationRoute {
     /// What a notification should open, from what it carries. Nil when it has nothing to open.
     enum Target: Equatable {
-        case task(UUID), note(UUID), email(String), meds, water, promises, chat(String), link(URL)
+        case task(UUID), note(UUID), email(String), meds, water, promises, chat(String), channel(String, String), team(String), link(URL)
     }
 
     static func target(_ info: [AnyHashable: Any]) -> Target? {
-        if info["keel"] as? String == "chat", let s = info["space"] as? String, s.count == 32 { return .chat(s) }
+        if let what = info["keel"] as? String, what == "chat" || what == "team", let s = info["space"] as? String, s.count == 32 {
+            if what == "team" { return .team(s) }
+            if let c = info["channel"] as? String, !c.isEmpty { return .channel(s, c) }
+            return .chat(s)
+        }
         if let t = info["taskId"] as? String, let id = UUID(uuidString: t) { return .task(id) }
         if info["medId"] != nil { return .meds }
         if info["water"] as? Bool == true { return .water }
@@ -49,6 +53,8 @@ enum NotificationRoute {
         case .water: r.openTool = ToolRoute(id: "drinks")
         case .promises: r.openTool = ToolRoute(id: "promises")
         case .chat(let space): r.openChatSpace = space
+        case .channel(let space, let channel): r.openChatSpace = "\(space)/\(channel)"
+        case .team(let space): r.openChatSpace = "team:" + space
         case .link(let url): if !r.handle(url) { r.tab = .today }
         }
     }

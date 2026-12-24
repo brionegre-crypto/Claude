@@ -111,6 +111,11 @@ struct ShareListSheet: View {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 Image(systemName: "person.2.fill").font(.system(size: 40)).foregroundStyle(DS.Palette.accent)
                 Text("Share “\(listName)”").font(DS.Font.title)
+                Button("Share with people or a team in Keel", systemImage: "person.crop.circle.badge.plus") {
+                    let items = open.filter { $0.listName == listName }.map(\.title)
+                    TeamShare.present(.list(listName, items))
+                }
+                .buttonStyle(.borderedProminent)
                 Text("Keel lists are Apple Reminders lists, so sharing works the Apple way: share the list in Reminders and everyone you invite sees the same tasks, live, here in Keel and on their own devices.")
                     .font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft)
                 VStack(alignment: .leading, spacing: 6) {

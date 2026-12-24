@@ -85,6 +85,12 @@ struct RoutinesView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { editing = r }
+                    .contextMenu {
+                        Button("Start", systemImage: "play") { playing = r }
+                        Button("Edit", systemImage: "pencil") { editing = r }
+                        TeamShareButton { .routine(r) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { routines.removeAll { $0.id == r.id }; RoutineStore.all = routines }
+                    }
                 }
                 .onDelete { routines.remove(atOffsets: $0); RoutineStore.all = routines }
                 .onMove { routines.move(fromOffsets: $0, toOffset: $1); RoutineStore.all = routines }

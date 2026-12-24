@@ -375,9 +375,48 @@ struct HarborSpaceTile: View {
     @State private var latest: ChatMessage?
     @State private var unseen = 0
     private var space: SpaceRef? { Spaces.all.first }
+    /// The team chat with something new, or the one used last.
+    private var chat: (team: Team, channel: TeamChannel)? {
+        var best: (team: Team, channel: TeamChannel)?
+        var top = -1.0
+        for t in TeamStore.shared.open {
+            for c in t.channels ?? [] {
+                let score = (c.last?.at ?? 0) + (c.unread > 0 ? 1e15 : 0)
+                if score > top { best = (team: t, channel: c); top = score }
+            }
+        }
+        return best
+    }
+
+    private func teamTile(_ t: Team, _ c: TeamChannel) -> some View {
+        let name = t.isDM ? t.name : "\(t.name) #\(c.name)"
+        return NavigationLink { LazyView(TeamChatView(team: t.id, channel: c.id)) } label: {
+            HarborCard {
+                HStack {
+                    TileLabel(text: c.unread > 0 ? "\(name), \(c.unread) new" : name)
+                    Spacer()
+                    Text("Open chat").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.accent)
+                }
+                if let m = c.last {
+                    HStack(alignment: .top, spacing: 10) {
+                        TeamBadge(name: m.by, size: 28)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(m.text).font(.subheadline.weight(.medium)).lineLimit(2).foregroundStyle(DS.Palette.ink)
+                            Text("\(m.by), \(Date(timeIntervalSince1970: m.at / 1000).formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                        }
+                    }
+                } else {
+                    Text("Message your team, or share a task or a note.").font(.subheadline).foregroundStyle(DS.Palette.ink)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
 
     var body: some View {
-        if let space {
+        if let chat {
+            teamTile(chat.team, chat.channel)
+        } else if let space {
             NavigationLink { LazyView(SpaceChatView(space: space)) } label: {
                 HarborCard {
                     HStack {

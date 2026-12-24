@@ -99,6 +99,7 @@ extension StrengthStore {
         guard let s, s.setCount > 0 else { return }
         sessions = sessions.filter { $0.id != s.id } + [s]
         StrengthHealth.save(s)
+        TeamTraining.post(s)                 // only to teams you chose to share workouts with
     }
 
     static func session(from r: StrengthRoutine) -> StrengthSession {
@@ -291,7 +292,7 @@ struct StrengthHomeView: View {
                         .contextMenu { Button("Do it again", systemImage: "arrow.counterclockwise") { start(WorkoutFlow.again(s)) } }
                 }
                 .onDelete(perform: remove)
-                if sessions.count > 5 { NavigationLink("All workouts") { LazyView(WorkoutHistoryView()) } }
+                if sessions.count > 5 { NavigationLink("All workouts") { LazyView(TrainHistoryView()) } }
             }
             Section {
                 NavigationLink { LazyView(StrengthStatsView()) } label: { Label("Muscles and best lifts", systemImage: "chart.bar.fill") }
@@ -375,11 +376,14 @@ private struct WorkoutRow: View {
     }
 }
 
-struct WorkoutHistoryView: View {
+struct TrainHistoryView: View {
     @State private var sessions: [StrengthSession] = []
     var body: some View {
         List {
-            ForEach(sessions) { s in NavigationLink { LazyView(StrengthSessionView(session: s)) } label: { WorkoutRow(session: s) } }
+            ForEach(sessions) { s in
+                NavigationLink { LazyView(StrengthSessionView(session: s)) } label: { WorkoutRow(session: s) }
+                    .contextMenu { TeamShareButton { .workout(s) } }
+            }
                 .onDelete { idx in
                     let ids = Set(idx.map { sessions[$0].id })
                     StrengthStore.sessions = StrengthStore.sessions.filter { !ids.contains($0.id) }
@@ -914,7 +918,7 @@ private struct WorkoutSummary: View {
                     }
                 }
                 Section {
-                    ShareLink(item: Self.text(session)) { Label("Share this workout", systemImage: "square.and.arrow.up") }
+                    TeamShareButton(title: "Share this workout") { .workout(session) }
                     if saved { Label("Saved to your routines", systemImage: "checkmark") } else {
                         HStack {
                             TextField("Save as a routine", text: $routineName)

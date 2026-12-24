@@ -20,10 +20,10 @@ enum Crew {
     static var available: Bool { KeelServer.isConfigured && KeelAccount.shared.isSignedIn }
 
     private static func get<T: Decodable>(_ path: String, _ type: T.Type) async throws -> T {
-        try JSONDecoder().decode(T.self, from: try await KeelCloud.call(path, auth: true))
+        try JSONDecoder().decode(T.self, from: try await TeamServer.raw(path))
     }
     private static func post(_ path: String, _ body: [String: Any], method: String = "POST") async throws -> Data {
-        try await KeelCloud.call(path, method: method, body: body, auth: true)
+        try await TeamServer.post(path, body, method: method)
     }
 
     static func profile() async throws -> CrewProfile {
@@ -47,8 +47,9 @@ enum Crew {
         if !list.isEmpty { activate() }
         return list
     }
-    static func invite(_ person: CrewPerson, to space: SpaceRef) async throws -> Bool {
-        let d = try await post("crew/invite", ["space": space.id, "code": person.code])
+    /// `role`: member, admin or guest (a guest only sees `channels`).
+    static func invite(_ person: CrewPerson, to space: SpaceRef, role: String = "member", channels: [String] = []) async throws -> Bool {
+        let d = try await post("crew/invite", ["space": space.id, "code": person.code, "role": role, "channels": channels])
         return ((try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["already"] as? Bool) == true
     }
     /// Join (or turn down) an invite. Joining adds the space here and turns on its message alerts on this device.
@@ -60,8 +61,17 @@ enum Crew {
         Spaces.all = [ref] + Spaces.all.filter { $0.id != ref.id }
         UserDefaults.standard.set(true, forKey: "crew.registered.\(ref.id)")
         activate()
-        await SpaceChatAPI.watch(ref.id)
         return ref
+    }
+
+    /// Joins a team from its link. Returns its id; the team may still ask an admin to let you in.
+    static func join(_ id: String) async throws -> String {
+        guard available else { throw TeamFailure(why: "Sign in with Apple in Settings → Account to join a team.") }
+        _ = try await post("crew/spaces", ["id": id, "name": SharedLists.myName])
+        UserDefaults.standard.set(true, forKey: "crew.registered.\(id)")
+        activate()
+        await TeamStore.shared.refresh()
+        return id
     }
 
     /// You created or joined a space by link: the server records you in it, so you can invite crewmates to it.
@@ -75,7 +85,8 @@ enum Crew {
     static func leave(_ space: SpaceRef) async {
         UserDefaults.standard.removeObject(forKey: "crew.registered.\(space.id)")
         guard available else { return }
-        _ = try? await KeelCloud.call("crew/spaces/\(space.id)", method: "DELETE", auth: true)
+        Spaces.all = Spaces.all.filter { $0.id != space.id }
+        _ = try? await TeamServer.raw("crew/spaces/\(space.id)", method: "DELETE")
     }
 
     /// Brings this device up to date: spaces you joined on another device, spaces made before crewmates existed,
@@ -84,16 +95,8 @@ enum Crew {
         if !Spaces.all.isEmpty { activate() }
         guard available else { return }
         registerPush()
-        struct R: Decodable { var spaces: [SpaceRef] }
-        if let server = try? await get("crew/spaces", R.self).spaces {
-            let have = Set(Spaces.all.map(\.id))
-            let new = server.filter { !have.contains($0.id) }
-            if !new.isEmpty {
-                Spaces.all = Spaces.all + new
-                for s in new { UserDefaults.standard.set(true, forKey: "crew.registered.\(s.id)"); await SpaceChatAPI.watch(s.id) }
-            }
-        }
         for s in Spaces.all where !UserDefaults.standard.bool(forKey: "crew.registered.\(s.id)") { await register(s) }
+        await TeamStore.shared.refresh()                // everything about your teams, in one request
         _ = try? await invites()
     }
 
@@ -118,9 +121,16 @@ enum Crew {
     }
 }
 
-// MARK: - Messages tab
+// MARK: - Teams tab
 
+/// Signed in: your teams. Not signed in: the chats of spaces you joined by link, as before.
 struct MessagesView: View {
+    var body: some View {
+        if Crew.available || !TeamStore.shared.teams.isEmpty { TeamsHome() } else { LinkSpacesView() }
+    }
+}
+
+struct LinkSpacesView: View {
     @State private var spaces = Spaces.all
     @State private var invites: [CrewInvite] = []
     @State private var previews: [String: (text: String, unread: Int, at: Date)] = [:]
@@ -134,6 +144,9 @@ struct MessagesView: View {
 
     var body: some View {
         List {
+            Section {
+                NavigationLink { LazyView(AccountView()) } label: { Label("Sign in to use teams", systemImage: "person.crop.circle") }
+            } footer: { Text("With a Keel account you get channels, direct messages, and a Share button on everything.") }
             if !invites.isEmpty {
                 Section("Invites") {
                     ForEach(invites) { inv in inviteRow(inv) }
@@ -160,7 +173,7 @@ struct MessagesView: View {
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
         }
-        .navigationTitle("Messages")
+        .navigationTitle("Teams")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { CrewSettingsView() } label: { Image(systemName: "person.2.circle") }
@@ -263,9 +276,22 @@ struct InviteCrewView: View {
     @State private var sent: Set<String> = []
     @State private var note: String?
     @State private var searching = false
+    @State private var role = "member"
+    @State private var channels: Set<String> = []
+    private var team: Team? { TeamStore.shared.team(space.id) }
 
     var body: some View {
         List {
+            if let team, team.isAdmin {
+                Section {
+                    Picker("Invite as", selection: $role) { Text("Member").tag("member"); Text("Admin").tag("admin"); Text("Guest").tag("guest") }
+                    if role == "guest" {
+                        ForEach(team.channels ?? []) { c in
+                            Toggle("#\(c.name)", isOn: Binding(get: { channels.contains(c.id) }, set: { if $0 { channels.insert(c.id) } else { channels.remove(c.id) } }))
+                        }
+                    }
+                } footer: { Text(role == "guest" ? "A guest only sees the channels you pick." : role == "admin" ? "Admins can invite, remove and change settings." : "Members see everything except private channels.") }
+            }
             if Crew.available {
                 Section {
                     TextField("Name, email or crew code", text: $query)
@@ -279,13 +305,13 @@ struct InviteCrewView: View {
             } else {
                 Section { Text("Sign in with Apple in Settings → Account to invite crewmates by name. You can still send a link.").foregroundStyle(DS.Palette.inkSoft) }
             }
-            Section {
+            if team?.settings?.link != "off" || team?.locked == false { Section {
                 if let u = URL(string: space.url) {
                     ShareLink(item: u, subject: Text(space.name), message: Text("Join \(space.name) on Keel")) {
                         Label("Send an invite link", systemImage: "link")
                     }
                 }
-            } header: { Text("Not on Keel yet") } footer: { Text("Messages, email or AirDrop. Anyone with the link can join this space.") }
+            } header: { Text("Not on Keel yet") } footer: { Text(team?.locked == true && team?.settings?.link == "ask" ? "They sign in to Keel, then an admin lets them in." : "Messages, email or AirDrop. Anyone with the link can join.") } }
             if let note { Text(note).font(.caption).foregroundStyle(DS.Palette.inkSoft) }
         }
         .navigationTitle("Invite to \(space.name)")
@@ -306,7 +332,7 @@ struct InviteCrewView: View {
             if sent.contains(p.code) {
                 Text("Sent").font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
             } else {
-                Button("Invite") { invite(p) }.buttonStyle(.borderedProminent).controlSize(.small)
+                Button("Invite") { invite(p) }.buttonStyle(.borderedProminent).controlSize(.small).disabled(role == "guest" && channels.isEmpty)
             }
         }
     }
@@ -327,7 +353,7 @@ struct InviteCrewView: View {
     private func invite(_ p: CrewPerson) {
         Task {
             do {
-                let already = try await Crew.invite(p, to: space)
+                let already = try await Crew.invite(p, to: space, role: role, channels: role == "guest" ? Array(channels) : [])
                 sent.insert(p.code)
                 note = already ? "\(p.name) is already in \(space.name)." : "Invited \(p.name). They'll get a notification."
             } catch KeelCloud.Failure.http(let c) where c == 404 {
@@ -341,6 +367,9 @@ struct InviteCrewView: View {
 
 struct CrewSettingsView: View {
     @State private var profile: CrewProfile?
+    @AppStorage(TeamsShow.today) private var onToday = true
+    @AppStorage(TeamsShow.tasks) private var inTasks = true
+    @AppStorage(TeamsShow.calendar) private var inCalendar = true
     @State private var error: String?
 
     var body: some View {
@@ -352,14 +381,19 @@ struct CrewSettingsView: View {
                     HStack {
                         Text("KEEL-\(p.code)").font(.title3.monospaced().weight(.semibold)).textSelection(.enabled)
                         Spacer()
-                        ShareLink(item: "My Keel crew code is KEEL-\(p.code). Add me in Keel → Messages.") { Image(systemName: "square.and.arrow.up") }
+                        ShareLink(item: "My Keel crew code is KEEL-\(p.code). Add me in Keel → Teams.") { Image(systemName: "square.and.arrow.up") }
                     }
                 } header: { Text("Your crew code") } footer: { Text("Share it so others can invite you to their spaces.") }
                 Section {
                     Toggle("Let crewmates find me by name", isOn: Binding(get: { p.findable }, set: { on in
                         Task { if let p = try? await Crew.setFindable(on) { profile = p } }
                     }))
-                } footer: { Text("Off: only people you give your code to can invite you. Either way, nobody sees your tasks, notes or anything else of yours. Only spaces you join are shared.") }
+                } footer: { Text("Off: only people you give your code to can invite you. Either way, nobody sees your tasks, notes or anything else of yours. Only what you share is shared.") }
+                Section {
+                    Toggle("Today", isOn: $onToday)
+                    Toggle("Tasks", isOn: $inTasks)
+                    Toggle("Calendar", isOn: $inCalendar)
+                } header: { Text("Show my teams' work in") }
             } else if let error { Text(error).foregroundStyle(.red) } else { ProgressView() }
         }
         .navigationTitle("Your crew")

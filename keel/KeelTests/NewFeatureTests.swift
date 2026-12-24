@@ -370,4 +370,84 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertNil(WorkoutDraft.current)
         XCTAssertFalse(SettingsSync.syncs(WorkoutDraft.key))
     }
+
+    // MARK: Teams
+
+    func testTeamTaskFollowsWhicheverSideMoved() {
+        XCTAssertEqual(TeamLinks.move(agreed: false, here: false, there: false), .none)
+        XCTAssertEqual(TeamLinks.move(agreed: false, here: true, there: false), .tellTeam(true))
+        XCTAssertEqual(TeamLinks.move(agreed: false, here: false, there: true), .finishHere)
+        XCTAssertEqual(TeamLinks.move(agreed: true, here: true, there: false), .reopenHere)
+        XCTAssertEqual(TeamLinks.move(agreed: true, here: false, there: true), .tellTeam(false))
+    }
+
+    private func person(_ id: String, _ name: String) -> TeamPerson { TeamPerson(id: id, name: name, role: "member", pending: false, seen: 0, channels: []) }
+
+    func testTeamMentions() {
+        let people = [person("1", "Sam Lee"), person("2", "Jo Park"), person("3", "Jo Kim")]
+        XCTAssertEqual(TeamMentions.find("Thanks @Sam", people), ["1"])
+        XCTAssertEqual(TeamMentions.find("@jo park can you?", people), ["2"])
+        XCTAssertEqual(TeamMentions.find("@Jo can you?", people), [], "two people are called Jo")
+        XCTAssertEqual(TeamMentions.find("write to me@samlee.com", people), [])
+        XCTAssertEqual(TeamMentions.find("@everyone lunch", people), ["all"])
+        XCTAssertEqual(TeamMentions.suggest("hi @sa", people), ["Sam Lee"])
+        XCTAssertNil(TeamMentions.typing("name@example"))
+        XCTAssertEqual(TeamMentions.complete("hi @sa", with: "Sam Lee"), "hi @Sam Lee ")
+    }
+
+    func testTeamDatesKeepTheDay() {
+        let d = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 23, minute: 30))!
+        XCTAssertEqual(TeamDates.string(d), "2026-03-09")
+        XCTAssertTrue(Calendar.current.isDate(TeamDates.day("2026-03-09")!, inSameDayAs: d))
+        XCTAssertNil(TeamDates.day(""))
+    }
+
+    func testTeamReadsWhatTheServerSends() throws {
+        let raw = """
+        {"id":"t","kind":"team","name":"Studio","me":{"id":"u1","role":"member","notify":"mentions","share":{"count":true,"workouts":false,"health":false}},
+         "settings":{"invite":"admins","channels":"members","link":"off","goal":0},
+         "people":[{"id":"u1","name":"Sam Lee","role":"member","pending":false,"seen":1,"channels":[]}],
+         "channels":[{"id":"general","name":"general","private":false,"people":[],"unread":4,"mentions":1,"last":null}],
+         "tasks":[],"events":[],"changes":[],"locked":true,"waiting":[]}
+        """
+        let t = try JSONDecoder().decode(Team.self, from: Data(raw.utf8))
+        XCTAssertEqual(t.badge, 1)
+        XCTAssertFalse(t.mayInvite)
+        XCTAssertTrue(t.mayAddChannels)
+        XCTAssertFalse(t.channels![0].isPrivate)
+    }
+
+    func testDeletedMessagesGoUnlessAnswered() {
+        func m(_ id: Int, gone: Bool = false, replies: Int = 0) -> TeamMessage {
+            TeamMessage(id: id, by: "Sam Lee", uid: "1", text: "x", at: 0, item: nil, rev: id, thread: 0, edited: false, gone: gone, replies: replies, mentions: [], reactions: [])
+        }
+        let have = [m(1), m(2)]
+        XCTAssertEqual(TeamChatView.merged(have, [m(3), m(1, gone: true)]).map(\.id), [2, 3])
+        XCTAssertEqual(TeamChatView.merged(have, [m(2, gone: true, replies: 1)]).map(\.id), [1, 2])
+    }
+
+    func testSharedWorkoutLeavesPrivateWordsOut() {
+        var s = StrengthSession(name: "Legs")
+        s.note = "Slept badly"; s.feeling = 2
+        s.exercises = [LoggedExercise(exerciseId: "x", sets: [LiftSet(reps: 5, weight: 100, done: true)], note: "knee sore")]
+        let w = TeamTraining.details(s).workout!
+        XCTAssertNil(w.note); XCTAssertNil(w.feeling)
+        XCTAssertEqual(w.exercises[0].note, "")
+        XCTAssertEqual(w.exercises[0].sets.count, 1)
+    }
+
+    func testSharedNamesNeverReplaceYours() {
+        XCTAssertEqual(TeamAdopt.free("Legs", taken: []), "Legs")
+        XCTAssertEqual(TeamAdopt.free("Legs", taken: ["Legs", "Legs 2"]), "Legs 3")
+        XCTAssertFalse(TeamFiles.safe("../../etc/passwd").contains("/"))
+        XCTAssertEqual(TeamFiles.safe(".."), "File")
+    }
+
+    func testTeamAlertsOpenTheRightPlace() {
+        let id = String(repeating: "a", count: 32)
+        XCTAssertEqual(NotificationRoute.target(["keel": "chat", "space": id, "channel": "c1"]), .channel(id, "c1"))
+        XCTAssertEqual(NotificationRoute.target(["keel": "team", "space": id]), .team(id))
+        XCTAssertEqual(ChatFromAlert.parse("\(id)/c1").channel, "c1")
+        XCTAssertTrue(ChatFromAlert.parse("team:\(id)").isTeam)
+    }
 }

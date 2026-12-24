@@ -42,6 +42,7 @@ enum SpaceChatAPI {
         var req = URLRequest(url: u)
         req.timeoutInterval = 15
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        KeelCloud.signIn(&req, "space/")
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw KeelCloud.Failure.http((resp as? HTTPURLResponse)?.statusCode ?? 0) }
         let page = try await Task.detached { try JSONDecoder().decode(Page.self, from: data) }.value
@@ -57,6 +58,7 @@ enum SpaceChatAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        KeelCloud.signIn(&req, "space/")
         req.timeoutInterval = 15
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw KeelCloud.Failure.http((resp as? HTTPURLResponse)?.statusCode ?? 0) }
@@ -324,26 +326,5 @@ struct TaskPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-    }
-}
-
-/// "Send to space" for a task or note: pick which space.
-struct SendToSpaceMenu: View {
-    let item: () -> ChatItem
-    @State private var sent: String?
-    var body: some View {
-        let spaces = Spaces.all
-        Menu {
-            if spaces.isEmpty {
-                Text("Make a shared space first: Compass → Shared spaces")
-            }
-            ForEach(spaces) { s in
-                Button(s.name, systemImage: "person.3") {
-                    Task {
-                        if (try? await SpaceChatAPI.send(s.id, text: "", item: item())) != nil { Haptics.success() }
-                    }
-                }
-            }
-        } label: { Label("Send to space", systemImage: "paperplane") }
     }
 }
