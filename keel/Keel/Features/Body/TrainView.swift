@@ -883,7 +883,7 @@ struct NumberField: View {
 
 // MARK: Finishing
 
-private struct WorkoutSummary: View {
+struct WorkoutSummary: View {
     @Binding var session: StrengthSession
     var close: () -> Void
     @State private var routineName = ""
