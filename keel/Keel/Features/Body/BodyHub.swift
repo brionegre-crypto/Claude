@@ -97,7 +97,7 @@ struct HealthTilesSection: View {
             Tile(id: "log", title: "Log a meal", icon: "fork.knife", color: .green, dest: { AnyView(LogFoodView()) }),
             Tile(id: "scan", title: "Scan food", icon: "barcode.viewfinder", color: .green, dest: { AnyView(FoodScanView()) }),
             Tile(id: "diets", title: "Your diets", icon: "list.bullet.clipboard.fill", color: .green, dest: { AnyView(MyDietsView()) }),
-            Tile(id: "strength", title: "Strength", icon: "dumbbell.fill", color: BodyStyle.swell, dest: { AnyView(StrengthHomeView()) }),
+            Tile(id: "strength", title: "Train", icon: "dumbbell.fill", color: BodyStyle.swell, dest: { AnyView(StrengthHomeView()) }),
             Tile(id: "map", title: "Recovery map", icon: "figure.stand", color: BodyStyle.swell, dest: { AnyView(BodyMapView()) }),
             Tile(id: "cardio", title: "Cardio & load", icon: "heart.circle.fill", color: .pink, dest: { AnyView(CardioChartsView()) }),
             Tile(id: "workouts", title: "Workouts", icon: "figure.run", color: BodyStyle.swell, dest: { AnyView(WorkoutHistoryView()) }),
@@ -182,7 +182,7 @@ enum BodyHubs {
     static var training: AnyView {
         let spec = ToolHubSpec(id: "bodyTraining", title: "Training", icon: "dumbbell.fill", keywords: "", group: "food", intro: "", members: [])
         return AnyView(ToolHubView(spec: spec, tools: [
-            (tool("b.strength", "Strength", "dumbbell.fill") { StrengthHomeView() }, "Strength"),
+            (tool("b.strength", "Train", "dumbbell.fill") { StrengthHomeView() }, "Train"),
             (tool("b.cardio", "Cardio & load", "heart.circle.fill") { CardioChartsView() }, "Cardio & load"),
             (tool("b.workouts", "Workouts", "figure.run") { WorkoutHistoryView() }, "Workouts"),
             (tool("b.recovery", "Recovery", "figure.stand") { BodyMapView() }, "Recovery"),

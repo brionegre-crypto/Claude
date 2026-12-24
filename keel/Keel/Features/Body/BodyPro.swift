@@ -43,7 +43,7 @@ enum WorkoutBuilder {
     struct Plan { let name: String; let session: StrengthSession; let why: [String] }
 
     /// Picks the freshest, least-trained muscles, then compound moves first, with sets scaled to recovery.
-    static func build(tide: Int?, goal: TrainingGoal, kit: TrainingKit, fatigue: [Muscle: Double], weekSets: [Muscle: Double], cycle: String? = nil) -> Plan {
+    static func build(tide: Int?, goal: TrainingGoal, kit: TrainingKit, fatigue: [Muscle: Double], weekSets: [Muscle: Double], cycle: String? = nil, variant: Int = 0) -> Plan {
         var why: [String] = []
         let t = tide ?? 60
         if t < 34 {
@@ -73,7 +73,8 @@ enum WorkoutBuilder {
             // Prefer moves that hit this muscle first and don't load a tired one.
             let options = pool.filter { $0.primary.first == m && !$0.primary.contains(where: { tired.contains($0) }) && !picked.contains($0) }
                 .sorted { ($0.primary.count + $0.secondary.count) > ($1.primary.count + $1.secondary.count) }
-            if let best = options.first(where: { StrengthStore.last($0.id) != nil }) ?? options.first { picked.append(best) }
+            if variant > 0, !options.isEmpty { picked.append(options[variant % options.count]) }       // "Another suggestion"
+            else if let best = options.first(where: { StrengthStore.last($0.id) != nil }) ?? options.first { picked.append(best) }
             if picked.count >= 5 { break }
         }
         if picked.count < 3, let core = pool.first(where: { $0.id == "plank" }), !picked.contains(core) { picked.append(core) }
@@ -85,44 +86,6 @@ enum WorkoutBuilder {
         })
         if t < 50 { why.append("Weights are about 10% lighter than last time to match your recovery.") }
         return Plan(name: "Today's workout", session: session, why: why)
-    }
-}
-
-struct BuildWorkoutCard: View {
-    let tide: Int?
-    var extras: HealthExtras? = nil
-    @AppStorage(WorkoutBuilder.goalKey) private var goalRaw = TrainingGoal.general.rawValue
-    @AppStorage(WorkoutBuilder.kitKey) private var kitRaw = TrainingKit.gym.rawValue
-    @State private var active: StrengthSession?
-
-    var body: some View {
-        let cycle = extras.flatMap { BodyMath.cycle(periodDays: $0.periodDays) }.flatMap { CyclePhase.advice(day: $0.day, length: $0.length) }
-        let plan = WorkoutBuilder.build(tide: tide, goal: TrainingGoal(rawValue: goalRaw) ?? .general, kit: TrainingKit(rawValue: kitRaw) ?? .gym,
-                                        fatigue: StrengthStore.fatigue(), weekSets: StrengthStore.setsPerMuscle(), cycle: cycle)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Build my workout", systemImage: "wand.and.stars").font(DS.Font.headline).foregroundStyle(BodyStyle.swell)
-                Spacer()
-                Menu {
-                    Picker("Goal", selection: $goalRaw) { ForEach(TrainingGoal.allCases) { Text($0.label).tag($0.rawValue) } }
-                    Picker("Equipment", selection: $kitRaw) { ForEach(TrainingKit.allCases) { Text($0.label).tag($0.rawValue) } }
-                } label: { Image(systemName: "slider.horizontal.3") }
-            }
-            Text(plan.session.exercises.compactMap { ExerciseLibrary.exercise($0.exerciseId)?.name }.joined(separator: " · "))
-                .font(.callout.weight(.semibold))
-            ForEach(plan.why, id: \.self) { Text("• \($0)").font(.caption).foregroundStyle(DS.Palette.inkSoft) }
-            Button { active = plan.session; Haptics.start() } label: { Label("Start it", systemImage: "play.fill").foregroundStyle(.white).frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(BodyStyle.swell)
-        }
-        .bodyCard()
-        .fullScreenCover(item: $active) { s in
-            NavigationStack {
-                ActiveWorkoutView(session: s) { finished in
-                    if let finished, finished.setCount > 0 { StrengthStore.sessions = StrengthStore.sessions + [finished]; StrengthHealth.save(finished) }
-                    active = nil
-                }
-            }
-        }
     }
 }
 

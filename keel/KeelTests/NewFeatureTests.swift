@@ -327,4 +327,47 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertTrue(Budget.fresh(a, existing: a).isEmpty)
         XCTAssertEqual(Budget.fresh(a + a, existing: a).count, 2)
     }
+
+    // MARK: Training one set at a time
+
+    private func workout() -> StrengthSession {
+        StrengthSession(name: "x", exercises: [LoggedExercise(exerciseId: "bench-press", sets: (0..<3).map { _ in LiftSet(reps: 8, weight: 100) }),
+                                               LoggedExercise(exerciseId: "push-up", sets: (0..<3).map { _ in LiftSet(reps: 10, weight: 0) }),
+                                               LoggedExercise(exerciseId: "plank", sets: [LiftSet(reps: 30, weight: 0)])])
+    }
+
+    func testWorkoutFlowOrder() {
+        var s = workout()
+        XCTAssertEqual(WorkoutFlow.next(s), .init(exercise: 0, set: 0))
+        s.exercises[0].sets[0].reps = 6; s.exercises[0].sets[0].weight = 105
+        WorkoutFlow.complete(&s, .init(exercise: 0, set: 0))
+        XCTAssertEqual(s.exercises[0].sets[2].weight, 105, "what you used carries on")
+        XCTAssertEqual(s.exercises[0].sets[2].reps, 6)
+        XCTAssertEqual(WorkoutFlow.next(s, from: 2), .init(exercise: 2, set: 0))
+        WorkoutFlow.complete(&s, .init(exercise: 2, set: 0))
+        XCTAssertEqual(WorkoutFlow.next(s, from: 2), .init(exercise: 0, set: 1), "goes back for what you skipped")
+        for e in s.exercises.indices { for i in s.exercises[e].sets.indices { s.exercises[e].sets[i].done = true } }
+        XCTAssertNil(WorkoutFlow.next(s))
+        XCTAssertEqual(WorkoutFlow.counts(s).done, 7)
+        XCTAssertNil(WorkoutFlow.next(StrengthSession(name: "empty")))
+    }
+
+    func testShorterAndLighter() {
+        let s = WorkoutFlow.shorter(workout())
+        XCTAssertEqual(s.exercises.map(\.sets.count), [2, 2])
+        let l = WorkoutFlow.lighter(workout(), step: 5)
+        XCTAssertEqual(l.exercises[0].sets[0].weight, 85)
+        XCTAssertEqual(l.exercises[1].sets[0].weight, 0)
+    }
+
+    func testWorkoutDraftSurvives() {
+        let old = UserDefaults.standard.data(forKey: WorkoutDraft.key)
+        defer { UserDefaults.standard.set(old, forKey: WorkoutDraft.key) }
+        var s = workout(); s.exercises[0].sets[0].done = true
+        WorkoutDraft.save(s)
+        XCTAssertEqual(WorkoutDraft.current?.exercises[0].sets[0].done, true)
+        s.start = Date().addingTimeInterval(-86_400); WorkoutDraft.save(s)
+        XCTAssertNil(WorkoutDraft.current)
+        XCTAssertFalse(SettingsSync.syncs(WorkoutDraft.key))
+    }
 }

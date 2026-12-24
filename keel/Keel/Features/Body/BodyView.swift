@@ -315,7 +315,7 @@ struct BodyView: View {
         }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             NavigationLink { LazyView(TrainingPlanView()) } label: { linkTile("Training plan", "sparkles", BodyStyle.swell) }
-            NavigationLink { LazyView(StrengthHomeView()) } label: { linkTile("Strength", "dumbbell.fill", BodyStyle.swell) }
+            NavigationLink { LazyView(StrengthHomeView()) } label: { linkTile("Train", "dumbbell.fill", BodyStyle.swell) }
             NavigationLink { LazyView(TrainingCalendarView()) } label: { linkTile("Training calendar", "calendar", BodyStyle.swell) }
             NavigationLink { LazyView(PersonalRecordsView()) } label: { linkTile("Personal records", "trophy.fill", .orange) }
             NavigationLink { LazyView(IntervalsView()) } label: { linkTile("Intervals", "stopwatch.fill", BodyStyle.swell) }

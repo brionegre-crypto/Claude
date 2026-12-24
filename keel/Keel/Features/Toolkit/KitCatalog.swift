@@ -40,7 +40,7 @@ enum KitCatalog {
             t("ecg", "ECG", "waveform.path.ecg", "ecg electrocardiogram heart rhythm afib") { ECGView() },
             t("bodyDevices", "Your devices", "applewatch", "device source priority watch ring garmin oura which counts") { BodySourceView() },
             t("journalHabits", "Journal habits", "checklist", "journal habits behaviors custom track tags") { JournalTagsView() },
-            t("strength", "Strength", "dumbbell.fill", "strength gym lifting weights sets reps personal record workout log") { StrengthHomeView() },
+            t("strength", "Train", "dumbbell.fill", "strength gym lifting weights sets reps personal record workout log strength train") { StrengthHomeView() },
             t("muscleFresh", "Recovery map", "figure.stand", "muscle recovery fresh tired sore load body map pain readiness") { MuscleFreshnessView() },
             t("cardio", "Cardio & training load", "heart.circle.fill", "cardio load fitness fatigue heart rate recovery vo2") { CardioChartsView() },
             t("bioAge", "Biological age", "hourglass.circle.fill", "biological age body age healthspan longevity") { BioAgeView() },
