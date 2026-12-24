@@ -39,6 +39,26 @@ export class SharedDoc extends DurableObject<Env> {
     await this.env.KEEL.put(`spage:${id}`, JSON.stringify(this.page));
   }
 
+  // ---- Called by the page's team (chat.ts), never straight from the internet
+
+  /** A new page, private to its team from the start. */
+  async start(id: string, title: string, blocks: Block[], space: string | null): Promise<void> {
+    if (await this.load(id)) return;
+    this.page = { title: title.slice(0, 200), blocks: blocks.filter((x) => x && typeof x.id === "string").slice(0, 2000), version: 1, updated: Date.now() };
+    if (space) await this.ctx.storage.put("space", space);
+    await this.save(id);
+  }
+  /** From now on only people in this team can open the page. */
+  async belongTo(id: string, space: string): Promise<void> {
+    await this.load(id);
+    await this.ctx.storage.put("space", space);
+  }
+  async erase(id: string): Promise<void> {
+    this.page = null;
+    await this.ctx.storage.deleteAll();
+    await this.env.KEEL.delete(`spage:${id}`);
+  }
+
   private mark(by?: string, editing?: string | null) {
     if (!by) return;
     const name = by.slice(0, 40);
@@ -61,22 +81,28 @@ export class SharedDoc extends DurableObject<Env> {
     const id = url.searchParams.get("page") ?? "";
     const page = await this.load(id);
     if (!page) {
-      // A new page: the space creates it with its first content.
-      if (req.method === "POST" && url.pathname.endsWith("/create")) {
-        const b = (await req.json().catch(() => ({}))) as { title?: string; blocks?: Block[] };
-        this.page = { title: (b.title ?? "Untitled").slice(0, 200), blocks: (b.blocks ?? []).filter((x) => x && typeof x.id === "string").slice(0, 2000), version: 1, updated: Date.now() };
-        await this.save(id);
-        return json({ ok: true });
-      }
       return json({ error: "not found" }, 404);
     }
+    // Pages of a locked team ask the team on every request, so someone who was removed is out at once.
+    const space = await this.ctx.storage.get<string>("space");
+    const me = req.headers.get("x-keel-me");
+    let name: string | null = null, canEdit = true;
+    const team = space ? this.env.CHAT.get(this.env.CHAT.idFromName(space)) : null;
+    if (space && team) {
+      const a = await team.page(space, me, id);
+      if (a.can === "no") return json({ error: "You're not in this team." }, 403);
+      name = a.name; canEdit = a.can === "edit";
+    }
+    const changing = req.method === "PUT" || (req.method === "POST" && url.pathname.endsWith("/ops"));
+    if (changing && !canEdit) return json({ error: "You can view this page, not change it." }, 403);
+    if (changing && space && team) this.ctx.waitUntil(team.pageEdited(space, me, id, page.title));
 
-    if (req.method === "GET") return json(this.state());
+    if (req.method === "GET") return json({ ...this.state(), canEdit });
 
     if (req.method === "POST" && url.pathname.endsWith("/here")) {
       const b = (await req.json().catch(() => ({}))) as { by?: string; editing?: string };
-      this.mark(b.by, b.editing);
-      return json(this.state());
+      this.mark(name ?? b.by, b.editing);
+      return json({ ...this.state(), canEdit });
     }
 
     if (req.method === "POST" && url.pathname.endsWith("/ops")) {
@@ -100,8 +126,9 @@ export class SharedDoc extends DurableObject<Env> {
       if (typeof b.title === "string" && b.title.trim()) page.title = b.title.slice(0, 200);
       page.version += 1;
       page.updated = Date.now();
-      if (b.by) page.lastBy = b.by.slice(0, 40);
-      this.mark(b.by, b.editing);
+      const by = name ?? b.by;
+      if (by) page.lastBy = by.slice(0, 40);
+      this.mark(by, b.editing);
       await this.save(id);
       return json(this.state());
     }
@@ -117,8 +144,9 @@ export class SharedDoc extends DurableObject<Env> {
       page.blocks = blocks.slice(0, 2000);
       if (b.title) page.title = b.title.slice(0, 200);
       page.version += 1; page.updated = Date.now();
-      if (b.by) page.lastBy = b.by.slice(0, 40);
-      this.mark(b.by);
+      const by = name ?? b.by;
+      if (by) page.lastBy = by.slice(0, 40);
+      this.mark(by);
       await this.save(id);
       return json(this.state());
     }

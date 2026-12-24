@@ -1,5 +1,6 @@
 import type { Env } from "./index";
 import { json } from "./ai";
+import { addSpace } from "./people";
 
 /**
  * Sharing without accounts for the other person:
@@ -10,126 +11,61 @@ import { json } from "./ai";
  *   Diagnostics    POST /diagnostics (owner's device): crash and hang reports, kept 30 days.
  */
 type Item = { id: string; text: string; done: boolean; by?: string; who?: string; due?: string };
-type SharedList = { title: string; items: Item[]; comments: { text: string; by: string; at: number }[]; updated: number };
-
-type Space = { name: string; pages: { id: string; title: string }[]; lists: { id: string; title: string; url: string }[]; members: string[] };
-type SPage = { title: string; blocks: unknown[]; version: number; updated: number; lastBy?: string };
+type SharedList = { space?: string; title: string; items: Item[]; comments: { text: string; by: string; at: number }[]; updated: number };
 
 const rid = (n = 16) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const html = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 
-export async function handleShare(req: Request, env: Env, url: URL, device: boolean): Promise<Response | null> {
+/** The same request, saying who is asking. Only this server sets that; whatever the caller sent is replaced. */
+function asMe(req: Request, url: string, me: string | null): Request {
+  const h = new Headers(req.headers);
+  h.delete("x-keel-me"); h.delete("authorization");
+  if (me) h.set("x-keel-me", me);
+  return new Request(url, { method: req.method, headers: h, body: req.body });
+}
+const inTeam = async (env: Env, space: string, me: string | null) => !!me && (await env.CHAT.get(env.CHAT.idFromName(space)).has(space, me));
+
+export async function handleShare(req: Request, env: Env, url: URL, device: boolean, me: string | null): Promise<Response | null> {
   const p = url.pathname;
 
-  // ---- Shared spaces (family or team brains): pages edited together + shared lists. Anyone with the link can join.
+  // ---- Teams (earlier: shared spaces). Each team's own Durable Object (chat.ts) decides who gets in.
   if (p === "/space" && req.method === "POST") {
     if (!device) return json({ error: "unauthorized" }, 401);
-    const body = (await req.json()) as { name?: string; by?: string };
+    const body = (await req.json().catch(() => ({}))) as { name?: string; by?: string; v?: number };
     const id = rid();
-    const space: Space = { name: (body.name ?? "Space").slice(0, 80), pages: [], lists: [], members: body.by ? [body.by.slice(0, 40)] : [] };
-    await env.KEEL.put(`space:${id}`, JSON.stringify(space));
-    return json({ id, url: `${url.origin}/space/${id}` });
+    const name = (body.name ?? "").trim().slice(0, 80) || "Team", by = (body.by ?? "").slice(0, 40);
+    await env.KEEL.put(`space:${id}`, JSON.stringify({ name, pages: [], lists: [], members: by ? [by] : [], crew: me ? [me] : [] }));
+    await env.CHAT.get(env.CHAT.idFromName(id)).create(id, name, me ? [{ sub: me, name: by }] : [], "team", body.v === 2 && !!me);
+    if (me) await addSpace(env, me, { id, name, url: `${url.origin}/space/${id}` });
+    return json({ id, name, url: `${url.origin}/space/${id}` });
   }
-  const sm = p.match(/^\/space\/([a-f0-9]{32})(\/(page|list|changes|chat|chat\/watch|projects(?:\/[a-f0-9]{16})?(?:\/ops)?))?$/);
+  const sm = p.match(/^\/space\/([a-f0-9]{32})(\/[A-Za-z0-9\/-]*)?$/);
   if (sm) {
-    const key = `space:${sm[1]}`;
-    const raw = await env.KEEL.get(key);
-    if (!raw) return json({ error: "not found" }, 404);
-    const space = JSON.parse(raw) as Space;
-    // Messages: each space's own Durable Object (chat.ts) keeps them in order and in step for everyone.
-    if (sm[3] === "chat" || sm[3] === "chat/watch" || sm[3]?.startsWith("projects")) {
-      const stub = env.CHAT.get(env.CHAT.idFromName(sm[1]));
-      const fwd = new URL(req.url);
-      fwd.searchParams.set("space", sm[1]);
-      fwd.searchParams.set("name", space.name);
-      if (req.method === "POST" && sm[3] === "chat") {
-        const b = (await req.clone().json().catch(() => ({}))) as { by?: string; text?: string; item?: unknown };
-        if (b.by && (b.text?.trim() || b.item) && !space.members.includes(b.by.slice(0, 40)) && space.members.length < 50) {
-          space.members.push(b.by.slice(0, 40));
-          await env.KEEL.put(key, JSON.stringify(space));
-        }
-      }
-      return stub.fetch(new Request(fwd.toString(), req));
+    // Opened in a browser: say what the link is for instead of showing data.
+    if (!sm[2] && req.method === "GET" && (req.headers.get("accept") ?? "").includes("text/html")) {
+      return html(shell("Join on Keel", "<h1>Join on Keel</h1><p>This link is for a team in Keel. Copy it, open Keel, and go to Teams → Join with a link.</p>"));
     }
-    if (!sm[3] && req.method === "GET") return json(space);
-    // What changed: each page's version and who edited it last (so the app can say "Sam updated Groceries").
-    if (sm[3] === "changes" && req.method === "GET") {
-      const out = [];
-      for (const pg of space.pages.slice(0, 60)) {
-        const r = await env.KEEL.get(`spage:${pg.id}`);
-        if (!r) continue;
-        const sp = JSON.parse(r) as SPage;
-        out.push({ id: pg.id, title: sp.title, version: sp.version, updated: sp.updated, lastBy: sp.lastBy ?? "" });
-      }
-      return json(out);
-    }
-    if (sm[3] === "page" && req.method === "POST") {
-      const b = (await req.json()) as { title?: string; blocks?: unknown[]; by?: string };
-      const pid = rid();
-      const page: SPage = { title: (b.title ?? "Untitled").slice(0, 200), blocks: (b.blocks ?? []).slice(0, 2000), version: 1, updated: Date.now() };
-      await env.KEEL.put(`spage:${pid}`, JSON.stringify(page));
-      await env.DOCS.get(env.DOCS.idFromName(pid)).fetch(`https://doc/spage/${pid}/create?page=${pid}`, { method: "POST", body: JSON.stringify(page) });
-      space.pages.push({ id: pid, title: page.title });
-      if (b.by && !space.members.includes(b.by)) space.members.push(b.by.slice(0, 40));
-      await env.KEEL.put(key, JSON.stringify(space));
-      return json({ id: pid });
-    }
-    if (sm[3] === "list" && req.method === "POST") {
-      const b = (await req.json()) as { id: string; title: string; url: string };
-      if (!space.lists.some((l) => l.id === b.id)) space.lists.push({ id: b.id, title: b.title.slice(0, 120), url: b.url });
-      await env.KEEL.put(key, JSON.stringify(space));
-      return json({ ok: true });
-    }
+    if (!(await env.KEEL.get(`space:${sm[1]}`))) return json({ error: "not found" }, 404);
+    return env.CHAT.get(env.CHAT.idFromName(sm[1])).fetch(asMe(req, req.url, me));
   }
-  // Shared pages: each page's own Durable Object (doc.ts) merges everyone's edits line by line.
+  // Shared pages: each page's own Durable Object (doc.ts) merges everyone's edits line by line, for its team only.
   const sdm = p.match(/^\/spage\/([a-f0-9]{32})(\/(here|ops))?$/);
   if (sdm) {
     const fwd = new URL(req.url);
     fwd.searchParams.set("page", sdm[1]);
-    return env.DOCS.get(env.DOCS.idFromName(sdm[1])).fetch(new Request(fwd.toString(), req));
-  }
-  const spm = p.match(/^\/spage-old\/([a-f0-9]{32})(\/here)?$/);
-  if (spm) {
-    const key = `spage:${spm[1]}`;
-    const raw = await env.KEEL.get(key);
-    if (!raw) return json({ error: "not found" }, 404);
-    const page = JSON.parse(raw) as SPage;
-    const hereKey = `here:${spm[1]}`;
-    const here = ((await env.KEEL.get(hereKey, "json")) ?? {}) as Record<string, number>;
-    const viewers = () => Object.entries(here).filter(([, t]) => Date.now() - t < 20_000).map(([n]) => n);
-    if (spm[2] && req.method === "POST") {
-      const b = (await req.json()) as { by?: string };
-      if (b.by) { here[b.by.slice(0, 40)] = Date.now(); await env.KEEL.put(hereKey, JSON.stringify(here), { expirationTtl: 3600 }); }
-      return json({ ok: true });
-    }
-    if (req.method === "GET") return json({ ...page, viewers: viewers() });
-    if (req.method === "PUT") {
-      const b = (await req.json()) as { title?: string; blocks?: { id: string }[]; base?: number; by?: string };
-      let blocks = (b.blocks ?? []) as { id: string }[];
-      // Someone saved since you loaded: keep their new lines; yours win where you both edited.
-      if ((b.base ?? 0) < page.version) {
-        const mine = new Set(blocks.map((x) => x.id));
-        const theirsNew = (page.blocks as { id: string }[]).filter((x) => !mine.has(x.id));
-        blocks = blocks.concat(theirsNew);
-      }
-      page.blocks = blocks.slice(0, 2000);
-      if (b.title) page.title = b.title.slice(0, 200);
-      page.version += 1;
-      page.updated = Date.now();
-      if (b.by) page.lastBy = b.by.slice(0, 40);
-      await env.KEEL.put(key, JSON.stringify(page));
-      if (b.by) { here[b.by.slice(0, 40)] = Date.now(); await env.KEEL.put(hereKey, JSON.stringify(here), { expirationTtl: 3600 }); }
-      return json({ ...page, viewers: viewers() });
-    }
+    return env.DOCS.get(env.DOCS.idFromName(sdm[1])).fetch(asMe(req, fwd.toString(), me));
   }
 
   // ---- Shared lists
   if (p === "/share/list" && req.method === "POST") {
     if (!device) return json({ error: "unauthorized" }, 401);
-    const body = (await req.json()) as { title?: string; items?: Item[] };
+    const body = (await req.json()) as { title?: string; items?: Item[]; space?: string };
     const id = rid();
-    const list: SharedList = { title: (body.title ?? "List").slice(0, 120), items: (body.items ?? []).slice(0, 500), comments: [], updated: Date.now() };
+    // A list made for a team is only for that team; any other list opens for whoever has its link.
+    const space = body.space && /^[a-f0-9]{32}$/.test(body.space) ? body.space : undefined;
+    if (space && !(await inTeam(env, space, me))) return json({ error: "You're not in this team." }, 403);
+    const list: SharedList = { space, title: (body.title ?? "List").slice(0, 120), items: (body.items ?? []).slice(0, 500), comments: [], updated: Date.now() };
     await env.KEEL.put(`list:${id}`, JSON.stringify(list));
     return json({ id, url: `${url.origin}/l/${id}` });
   }
@@ -139,6 +75,7 @@ export async function handleShare(req: Request, env: Env, url: URL, device: bool
     const raw = await env.KEEL.get(key);
     if (!raw) return json({ error: "not found" }, 404);
     const list = JSON.parse(raw) as SharedList;
+    if (list.space && !(await inTeam(env, list.space, me))) return json({ error: "You're not in this team." }, 403);
     if (req.method === "GET") return json(list);
     if (req.method === "POST") {
       const op = (await req.json()) as { op: string; id?: string; text?: string; by?: string; items?: Item[]; title?: string; who?: string; due?: string };

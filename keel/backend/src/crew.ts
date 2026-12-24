@@ -1,6 +1,8 @@
 import type { Env } from "./index";
 import { json } from "./ai";
-import { apnsReady, providerToken } from "./push";
+import { apnsReady } from "./push";
+import { addSpace, dropSpace, getJSON, pushPerson, type Device, type SpaceRef } from "./people";
+import type { Role } from "./chat";
 
 /**
  * Crewmates: people with their own Keel account (Sign in with Apple) on this server. You invite a crewmate to a
@@ -13,6 +15,8 @@ import { apnsReady, providerToken } from "./push";
  *   POST /crew/push                { token, sandbox }   this device gets invite alerts
  *   POST /crew/find                { q }   by crew code (anyone), or name / email (only people who chose to be findable)
  *   GET  /crew/mates               people you already share a space with
+ *   GET  /crew/home                all your teams at once: people, channels, unread counts, tasks, events, changes
+ *   POST /crew/dm                  { space, member }   a direct message with someone in one of your teams
  *   GET  /crew/spaces              the spaces you're in (synced across your devices)
  *   POST /crew/spaces              { id }   you created or joined this space (by link)
  *   DELETE /crew/spaces/:id        you left it
@@ -21,19 +25,12 @@ import { apnsReady, providerToken } from "./push";
  *   POST /crew/invites/:id         { accept }   join or say no
  */
 type Profile = { name: string; code: string; findable: boolean; email?: string; since: number };
-type Invite = { id: string; space: string; spaceName: string; from: string; at: number };
-type SpaceRef = { id: string; name: string; url: string };
-type Space = { name: string; members: string[]; crew?: string[] };
-type Device = { token: string; sandbox: boolean; at: number };
-
-const TOPIC = "com.briangreenejr.keel";
+type Invite = { id: string; space: string; spaceName: string; from: string; at: number; role?: Role; channels?: string[] };
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";     // no 0/O, 1/I/L
 const rid = (n = 8) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-async function getJSON<T>(env: Env, key: string, fallback: T): Promise<T> {
-  return ((await env.KEEL.get(key, "json")) as T | null) ?? fallback;
-}
+const team = (env: Env, id: string) => env.CHAT.get(env.CHAT.idFromName(id));
 
 async function profile(env: Env, sub: string, name?: string): Promise<Profile> {
   const have = await getJSON<Profile | null>(env, `crew:${sub}`, null);
@@ -57,40 +54,7 @@ async function profile(env: Env, sub: string, name?: string): Promise<Profile> {
 const normCode = (s: string) => s.toUpperCase().replace(/^KEEL-?/, "").replace(/[^A-Z0-9]/g, "");
 
 async function alert(env: Env, sub: string, title: string, body: string, deeplink: string): Promise<void> {
-  if (!apnsReady(env)) return;
-  const devices = await getJSON<Device[]>(env, `cpush:${sub}`, []);
-  if (!devices.length) return;
-  const jwt = await providerToken(env);
-  const keep: Device[] = [];
-  for (const d of devices) {
-    const host = d.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
-    const r = await fetch(`https://${host}/3/device/${d.token}`, {
-      method: "POST",
-      headers: { authorization: `bearer ${jwt}`, "apns-topic": TOPIC, "apns-push-type": "alert", "apns-priority": "10", "content-type": "application/json" },
-      body: JSON.stringify({ aps: { alert: { title: clip(title, 120), body: clip(body, 240) }, sound: "default", "thread-id": "crew" }, deeplink }),
-    }).catch(() => null);
-    if (r?.status !== 410) keep.push(d);
-  }
-  if (keep.length !== devices.length) await env.KEEL.put(`cpush:${sub}`, JSON.stringify(keep));
-}
-
-async function addSpace(env: Env, sub: string, ref: SpaceRef): Promise<void> {
-  const mine = await getJSON<SpaceRef[]>(env, `cspaces:${sub}`, []);
-  await env.KEEL.put(`cspaces:${sub}`, JSON.stringify([ref, ...mine.filter((s) => s.id !== ref.id)].slice(0, 100)));
-}
-
-/** Adds this person to the space's crew (who may invite, and who counts as a crewmate). */
-async function joinSpace(env: Env, id: string, sub: string, name: string): Promise<Space | null> {
-  const raw = await env.KEEL.get(`space:${id}`);
-  if (!raw) return null;
-  const space = JSON.parse(raw) as Space;
-  space.crew = space.crew ?? [];
-  let changed = false;
-  if (!space.crew.includes(sub) && space.crew.length < 50) { space.crew.push(sub); changed = true; }
-  const n = name.slice(0, 40);
-  if (n && !space.members.includes(n) && space.members.length < 50) { space.members.push(n); changed = true; }
-  if (changed) await env.KEEL.put(`space:${id}`, JSON.stringify(space));
-  return space;
+  await pushPerson(env, sub, { aps: { alert: { title: clip(title, 120), body: clip(body, 240) }, sound: "default", "thread-id": "crew" }, deeplink });
 }
 
 export async function handleCrew(req: Request, env: Env, url: URL, me: string | null): Promise<Response | null> {
@@ -146,60 +110,91 @@ export async function handleCrew(req: Request, env: Env, url: URL, me: string | 
   }
 
   if (p === "/crew/mates" && req.method === "GET") {
-    const mine = await getJSON<SpaceRef[]>(env, `cspaces:${me}`, []);
+    const mine = (await getJSON<SpaceRef[]>(env, `cspaces:${me}`, [])).filter((s) => s.kind !== "dm");
     const seen = new Map<string, { code: string; name: string; spaces: string[] }>();
     for (const s of mine.slice(0, 40)) {
-      const space = await getJSON<Space | null>(env, `space:${s.id}`, null);
-      for (const sub of space?.crew ?? []) {
-        if (sub === me) continue;
-        const have = seen.get(sub);
+      for (const m of await team(env, s.id).people(s.id, me)) {
+        if (m.sub === me) continue;
+        const have = seen.get(m.sub);
         if (have) { have.spaces.push(s.id); continue; }
-        const prof = await getJSON<Profile | null>(env, `crew:${sub}`, null);
-        if (prof) seen.set(sub, { code: prof.code, name: prof.name, spaces: [s.id] });
+        const prof = await getJSON<Profile | null>(env, `crew:${m.sub}`, null);
+        if (prof) seen.set(m.sub, { code: prof.code, name: prof.name, spaces: [s.id] });
       }
     }
     return json({ mates: [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)) });
   }
 
+  // Everything your teams have for you, in one go: people, channels, unread counts, tasks, events and what changed.
+  if (p === "/crew/home" && req.method === "GET") {
+    const mine = await getJSON<SpaceRef[]>(env, `cspaces:${me}`, []);
+    const got = await Promise.all(mine.slice(0, 60).map(async (s) => ({ s, t: await team(env, s.id).home(s.id, me).catch(() => "error") })));
+    const teams = got.filter((g) => g.t && g.t !== "error").map((g) => ({ ...(JSON.parse(g.t as string) as object), url: g.s.url }));
+    // `missed`: teams that didn't answer this time, so the app keeps what it had instead of thinking you left.
+    return json({ teams, missed: got.filter((g) => g.t === "error").map((g) => g.s.id) });
+  }
+
+  // A direct message: a team of two, only with someone you already share a team with.
+  if (p === "/crew/dm" && req.method === "POST") {
+    const b = (await req.json().catch(() => ({}))) as { space?: string; member?: string; name?: string };
+    if (!/^[a-f0-9]{32}$/.test(b.space ?? "") || !/^[a-f0-9]{12}$/.test(b.member ?? "")) return json({ error: "bad request" }, 400);
+    const other = await team(env, b.space!).resolve(b.space!, me, b.member!);
+    if (!other || other.sub === me) return json({ error: "not found" }, 404);
+    const mine = await profile(env, me, b.name);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("dm:" + [me, other.sub].sort().join(":")));
+    const id = Array.from(new Uint8Array(hash).slice(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
+    const url = `${base}/space/${id}`;
+    if (!(await env.KEEL.get(`space:${id}`))) {
+      await env.KEEL.put(`space:${id}`, JSON.stringify({ name: "Direct message", kind: "dm" }));
+      await team(env, id).create(id, "Direct message", [{ sub: me, name: mine.name }, { sub: other.sub, name: other.name }], "dm", true);
+      await addSpace(env, other.sub, { id, name: mine.name, url, kind: "dm" });
+    }
+    // Someone who left this conversation isn't pulled back in by the other person.
+    if (!(await team(env, id).has(id, me))) return json({ error: "You left this conversation." }, 403);
+    const ref: SpaceRef = { id, name: other.name, url, kind: "dm" };
+    await addSpace(env, me, ref);
+    return json(ref);
+  }
+
   if (p === "/crew/spaces") {
-    if (req.method === "GET") return json({ spaces: await getJSON<SpaceRef[]>(env, `cspaces:${me}`, []) });
+    if (req.method === "GET") {
+      // Older versions of Keel don't know direct messages.
+      const all = await getJSON<SpaceRef[]>(env, `cspaces:${me}`, []);
+      return json({ spaces: url.searchParams.get("v") === "2" ? all : all.filter((s) => s.kind !== "dm") });
+    }
     if (req.method === "POST") {
       const b = (await req.json().catch(() => ({}))) as { id?: string; name?: string };
       if (!b.id || !/^[a-f0-9]{32}$/.test(b.id)) return json({ error: "bad space" }, 400);
       const prof = await profile(env, me, b.name);
-      const space = await joinSpace(env, b.id, me, prof.name);
-      if (!space) return json({ error: "not found" }, 404);
-      const ref = { id: b.id, name: space.name, url: `${base}/space/${b.id}` };
+      if (!(await env.KEEL.get(`space:${b.id}`))) return json({ error: "not found" }, 404);
+      const got = await team(env, b.id).joinByLink(b.id, me, prof.name);
+      if (got.status === "no") return json({ error: "This team isn't open to join by link. Ask someone in it to invite you." }, 403);
+      const ref = { id: b.id, name: got.name, url: `${base}/space/${b.id}` };
       await addSpace(env, me, ref);
-      return json(ref);
+      return json({ ...ref, pending: got.status === "pending" });
     }
   }
   const leave = p.match(/^\/crew\/spaces\/([a-f0-9]{32})$/);
   if (leave && req.method === "DELETE") {
-    const mine = await getJSON<SpaceRef[]>(env, `cspaces:${me}`, []);
-    await env.KEEL.put(`cspaces:${me}`, JSON.stringify(mine.filter((s) => s.id !== leave[1])));
-    const space = await getJSON<Space | null>(env, `space:${leave[1]}`, null);
-    if (space?.crew?.includes(me)) {
-      space.crew = space.crew.filter((s) => s !== me);
-      await env.KEEL.put(`space:${leave[1]}`, JSON.stringify(space));
-    }
+    await dropSpace(env, me, leave[1]);
+    await team(env, leave[1]).leave(leave[1], me, false, url.searchParams.get("v") === "2");
     return json({ ok: true });
   }
 
   if (p === "/crew/invite" && req.method === "POST") {
-    const b = (await req.json().catch(() => ({}))) as { space?: string; code?: string };
+    const b = (await req.json().catch(() => ({}))) as { space?: string; code?: string; role?: string; channels?: string[] };
     if (!b.space || !/^[a-f0-9]{32}$/.test(b.space) || !b.code) return json({ error: "bad request" }, 400);
-    const space = await getJSON<Space | null>(env, `space:${b.space}`, null);
-    if (!space) return json({ error: "not found" }, 404);
-    if (!(space.crew ?? []).includes(me)) return json({ error: "Only people in this space can invite to it." }, 403);
+    if (!(await env.KEEL.get(`space:${b.space}`))) return json({ error: "not found" }, 404);
+    const role: Role = b.role === "admin" || b.role === "guest" ? b.role : "member";
+    const space = await team(env, b.space).mayInvite(b.space, me, role);
+    if (!space.ok) return json({ error: "Ask an admin of this team to invite people." }, 403);
     const target = await env.KEEL.get(`crewcode:${normCode(b.code)}`);
     if (!target) return json({ error: "No crewmate has that code." }, 404);
     if (target === me) return json({ error: "That's your own code." }, 400);
-    if ((space.crew ?? []).includes(target)) return json({ ok: true, already: true });
+    if (await team(env, b.space).has(b.space, target)) return json({ ok: true, already: true });
     const from = await profile(env, me);
     const waiting = await getJSON<Invite[]>(env, `cinv:${target}`, []);
     if (!waiting.some((i) => i.space === b.space)) {
-      const inv: Invite = { id: rid(), space: b.space, spaceName: space.name, from: from.name, at: Date.now() };
+      const inv: Invite = { id: rid(), space: b.space, spaceName: space.name, from: from.name, at: Date.now(), role, channels: (b.channels ?? []).filter((c) => typeof c === "string").slice(0, 50) };
       await env.KEEL.put(`cinv:${target}`, JSON.stringify([inv, ...waiting].slice(0, 50)));
       await alert(env, target, "Invite to join " + space.name, `${from.name} invited you to ${space.name}. Tap to join.`, "com.keel.app://messages");
     }
@@ -218,12 +213,12 @@ export async function handleCrew(req: Request, env: Env, url: URL, me: string | 
     await env.KEEL.put(`cinv:${me}`, JSON.stringify(waiting.filter((i) => i.id !== inv.id)));
     if (!b.accept) return json({ ok: true });
     const prof = await profile(env, me, b.name);
-    const space = await joinSpace(env, inv.space, me, prof.name);
-    if (!space) return json({ error: "That space was deleted." }, 404);
+    const space = (await env.KEEL.get(`space:${inv.space}`)) ? await team(env, inv.space).admit(inv.space, me, prof.name, inv.role ?? "member", inv.channels ?? []) : null;
+    if (!space) return json({ error: "That team was deleted." }, 404);
     const ref = { id: inv.space, name: space.name, url: `${base}/space/${inv.space}` };
     await addSpace(env, me, ref);
     // Let the rest of the space know (only people in it, on their own devices).
-    for (const sub of (space.crew ?? []).filter((s) => s !== me).slice(0, 20)) {
+    for (const sub of space.others.slice(0, 20)) {
       await alert(env, sub, space.name, `${prof.name} joined ${space.name}.`, "com.keel.app://messages");
     }
     return json(ref);
@@ -236,11 +231,7 @@ export async function deleteCrew(env: Env, sub: string): Promise<void> {
   const prof = await getJSON<Profile | null>(env, `crew:${sub}`, null);
   if (prof) await env.KEEL.delete(`crewcode:${prof.code}`);
   for (const s of await getJSON<SpaceRef[]>(env, `cspaces:${sub}`, [])) {
-    const space = await getJSON<Space | null>(env, `space:${s.id}`, null);
-    if (space?.crew?.includes(sub)) {
-      space.crew = space.crew.filter((x) => x !== sub);
-      await env.KEEL.put(`space:${s.id}`, JSON.stringify(space));
-    }
+    await team(env, s.id).leave(s.id, sub, true, true).catch(() => undefined);
   }
   for (const k of [`crew:${sub}`, `cpush:${sub}`, `cinv:${sub}`, `cspaces:${sub}`]) await env.KEEL.delete(k);
 }

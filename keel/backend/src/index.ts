@@ -10,14 +10,15 @@ import { handleSupport } from "./support";
 import { handleRead } from "./read";
 import { handleMembers } from "./members";
 import { handleCrew } from "./crew";
-export { SpaceChat } from "./chat";
-export { SharedDoc } from "./doc";
+import { SpaceChat } from "./chat";
+import { SharedDoc } from "./doc";
+export { SpaceChat, SharedDoc };
 import { handleOAuth, mcpUser, mcpUnauthorized, newConnectCode } from "./oauth";
 
 export interface Env {
   KEEL: KVNamespace;
-  CHAT: DurableObjectNamespace;   // messages and projects in shared spaces (chat.ts)
-  DOCS: DurableObjectNamespace;   // shared pages edited together (doc.ts)
+  CHAT: DurableObjectNamespace<SpaceChat>;   // teams: people, channels, tasks and shared things (chat.ts)
+  DOCS: DurableObjectNamespace<SharedDoc>;   // shared pages edited together (doc.ts)
   ANTHROPIC_API_KEY: string;
   KEEL_DEVICE_TOKEN: string;
   KEEL_MCP_TOKEN: string;
@@ -81,9 +82,10 @@ export default {
       const r = await handleMembers(req, env, url, isOwner, uid, device);
       if (r) return r;
     }
+    // Teams go by Apple account. The owner's access-code devices count as the owner's Apple account.
+    const person = async () => who?.sub ?? (ownerCode ? (env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"))) : null);
     if (url.pathname.startsWith("/crew")) {
-      // Crewmates are Apple accounts. The owner's access-code devices count as the owner's Apple account.
-      const me = who?.sub ?? (ownerCode ? (env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"))) : null);
+      const me = await person();
       const r = await handleCrew(req, env, url, me);
       if (r) return r;
     }
@@ -101,7 +103,7 @@ export default {
       if (r) return r;
     }
     if (/^\/(share|l|publish|p|diagnostics|space|spage)(\/|$)/.test(url.pathname)) {
-      const r = await handleShare(req, env, url, device);
+      const r = await handleShare(req, env, url, device, await person());
       if (r) return r;
     }
 
