@@ -78,6 +78,10 @@ enum ScheduledBlocks {
         let cal = Calendar.current
         let end = start.addingTimeInterval(Double(minutes * 60))
         let comps: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
+        // Remembered, so a weekly window ending in the middle of it doesn't lift this block.
+        var windows = (group?.dictionary(forKey: BlockWindow.oneOffsKey) as? [String: [Double]] ?? [:]).filter { ($0.value.last ?? 0) > Date().timeIntervalSince1970 }
+        windows[id.uuidString] = [start.timeIntervalSince1970, end.timeIntervalSince1970]
+        group?.set(windows, forKey: BlockWindow.oneOffsKey)
         let sched = DeviceActivitySchedule(intervalStart: cal.dateComponents(comps, from: start), intervalEnd: cal.dateComponents(comps, from: end), repeats: false)
         try? DeviceActivityCenter().startMonitoring(DeviceActivityName("keel.block.\(id.uuidString)"), during: sched)
         #endif
@@ -89,23 +93,24 @@ enum ScheduledBlocks {
 
     private static func weeklyNames(_ schedules: [BlockSchedule]) -> [DeviceActivityName: (BlockSchedule, Int)] {
         var out: [DeviceActivityName: (BlockSchedule, Int)] = [:]
-        for s in schedules where s.on && s.end > s.start {
+        for s in schedules where s.on && BlockWindow.length(start: s.start, end: s.end) >= BlockWindow.shortest {
+            // Every day is one repeating window: iOS allows an app only 20, and three daily schedules used to need 21.
+            if s.weekdays.count >= 7 { out[DeviceActivityName("keel.\(s.id.uuidString).0")] = (s, 0); continue }
             for day in s.weekdays { out[DeviceActivityName("keel.\(s.id.uuidString).\(day)")] = (s, day) }
         }
         return out
     }
 
     private static func window(_ s: BlockSchedule, day: Int) -> DeviceActivitySchedule {
-        DeviceActivitySchedule(intervalStart: DateComponents(hour: s.start / 60, minute: s.start % 60, weekday: day),
-                               intervalEnd: DateComponents(hour: s.end / 60, minute: s.end % 60, weekday: day), repeats: true)
+        var from = DateComponents(hour: s.start / 60, minute: s.start % 60)
+        var until = DateComponents(hour: s.end / 60, minute: s.end % 60)
+        if day > 0 {
+            from.weekday = day
+            until.weekday = s.end > s.start ? day : day % 7 + 1          // overnight: ends the next morning
+        }
+        return DeviceActivitySchedule(intervalStart: from, intervalEnd: until, repeats: true)
     }
 
-    /// A schedule covers this minute.
-    private static func coversNow(_ schedules: [BlockSchedule]) -> Bool {
-        let c = Calendar.current.dateComponents([.weekday, .hour, .minute], from: Date())
-        let now = (c.hour ?? 0) * 60 + (c.minute ?? 0)
-        return schedules.contains { $0.on && $0.weekdays.contains(c.weekday ?? 0) && now >= $0.start && now < $0.end }
-    }
     #endif
 
     /// One repeating window per weekday per schedule.
@@ -121,7 +126,7 @@ enum ScheduledBlocks {
         for (name, v) in weeklyNames(schedules) {
             try? center.startMonitoring(name, during: window(v.0, day: v.1))
         }
-        if coversNow(schedules) { shieldNow() }
+        if BlockWindow.blocking(group) { shieldNow() }
         #endif
     }
 
@@ -140,7 +145,7 @@ enum ScheduledBlocks {
         // Windows that were deleted or switched off but are still registered.
         let stale = running.filter { !$0.rawValue.hasPrefix("keel.block.") && wanted[$0] == nil }
         if !stale.isEmpty { center.stopMonitoring(Array(stale)) }
-        if coversNow(schedules) { shieldNow() } else if !stale.isEmpty { scheduleStore.clearAllSettings() }
+        if BlockWindow.blocking(group) { shieldNow() } else if !stale.isEmpty { scheduleStore.clearAllSettings() }
         #endif
     }
 
@@ -188,6 +193,7 @@ struct ScheduledBlocksView: View {
                             }
                         }
                         .font(.caption)
+                        if let note = Self.note(s) { Text(note).font(.caption).foregroundStyle(DS.Palette.inkSoft) }
                     }
                 }
                 .onDelete { schedules.remove(atOffsets: $0) }
@@ -203,6 +209,11 @@ struct ScheduledBlocksView: View {
         .navigationTitle("Scheduled blocks")
         .onChange(of: schedules) { _, new in ScheduledBlocks.shareSelection(); ScheduledBlocks.all = new }
         .onAppear { if schedules.isEmpty && ScheduledBlocks.available { schedules = [BlockSchedule()] } }
+    }
+
+    static func note(_ s: BlockSchedule) -> String? {
+        if BlockWindow.length(start: s.start, end: s.end) < BlockWindow.shortest { return "Needs at least 15 minutes, so this one won't run yet." }
+        return s.end < s.start ? "Runs overnight, until the next morning." : nil
     }
 
     private func time(_ minutes: Binding<Int>) -> Binding<Date> {

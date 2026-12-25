@@ -25,13 +25,12 @@ enum MedEngine {
     /// marked tonight's as taken and silenced its reminder).
     static func take(_ m: Medication, slot: Int, when: Date = Date(), ctx: ModelContext) {
         let day = Calendar.current.startOfDay(for: when)
-        let all = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let all = Recent.doses(ctx, since: day)
         guard taken(m, slot: slot, on: day, doses: all) == nil else { return }
         ctx.insert(MedDose(medicationId: m.id, slot: slot, day: day))
         if let left = m.pillsLeft { m.pillsLeft = max(0, left - 1) }
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [nagId(m, slot, day)])
-        center.removeDeliveredNotifications(withIdentifiers: [mainId(m, slot), nagId(m, slot, day)])
+        clearAlerts(m, slot: slot, day: day)
         if let left = m.pillsLeft, left == m.refillAt {
             let c = UNMutableNotificationContent()
             c.title = "Time to refill \(m.name)"
@@ -40,14 +39,18 @@ enum MedEngine {
         }
         try? ctx.save()
         if m.pillsLeft != nil { MedSafety.scheduleRefills((try? ctx.fetch(FetchDescriptor<Medication>())) ?? [m]) }
+        reminderChanged(slot: slot, day: day, ctx: ctx)
         Haptics.success()
         WidgetSync.update(ctx)        // Lock Screen widget shows the next dose
     }
 
     static func undo(_ dose: MedDose, med: Medication?, ctx: ModelContext) {
         if let m = med, let left = m.pillsLeft { m.pillsLeft = left + 1 }
+        let slot = dose.slot, day = dose.day
         ctx.delete(dose)
         try? ctx.save()
+        reminderChanged(slot: slot, day: day, ctx: ctx)
+        WidgetSync.update(ctx)
     }
 
     private static func mainId(_ m: Medication, _ slot: Int) -> String { "med.\(m.id).\(slot)" }
@@ -55,50 +58,82 @@ enum MedEngine {
         "med.nag.\(m.id).\(slot).\(Int(day.timeIntervalSince1970))"
     }
 
-    /// Daily repeating reminders, plus one-off nudges for today and tomorrow (refreshed every launch).
+    /// Today's dose is logged before its reminder went off (or the log was undone): set the reminders again, so you
+    /// aren't told to take a dose you've already had.
+    static func reminderChanged(slot: Int, day: Date, ctx: ModelContext) {
+        let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        guard Calendar.current.isDateInToday(day), slot >= (now.hour ?? 0) * 60 + (now.minute ?? 0) else { return }
+        scheduleAll(ctx: ctx)
+    }
+
+    /// Clears a dose's reminder from the Lock Screen and its later nudge.
+    static func clearAlerts(_ m: Medication, slot: Int, day: Date) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [nagId(m, slot, day)])
+        center.removeDeliveredNotifications(withIdentifiers: DailyReminder.suffixes.map { mainId(m, slot) + $0 } + [nagId(m, slot, day)])
+    }
+
+    private static var scheduling: Task<Void, Never>?
+
+    /// Daily repeating reminders, plus one-off nudges for today and tomorrow (refreshed every few hours).
+    /// One at a time, reading your doses when its turn comes. New reminders go in before old ones come out, so
+    /// stopping halfway (iPhone closing Keel) never leaves you without any.
     static func scheduleAll(ctx: ModelContext) {
-        let meds = (try? ctx.fetch(FetchDescriptor<Medication>())) ?? []
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
-        let cal = Calendar.current
-        MedSafety.scheduleRefills(meds)            // "order a refill" five days before each runs out
-        Task { @MainActor in
+        MedSafety.scheduleRefills((try? ctx.fetch(FetchDescriptor<Medication>())) ?? [])   // "order a refill" five days before each runs out
+        let earlier = scheduling
+        scheduling = Task { @MainActor in
+            await earlier?.value
+            let wanted = requests(ctx: ctx)
             let center = UNUserNotificationCenter.current()
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("med.") }
-            center.removePendingNotificationRequests(withIdentifiers: old)
-            for m in meds where m.isActive && m.remind {
-                for slot in m.times {
-                    let c = UNMutableNotificationContent()
-                    c.title = "💊 \(m.name)"
-                    c.body = m.dose.isEmpty ? "Time to take it." : "Time to take \(m.dose)."
-                    c.categoryIdentifier = category
-                    c.sound = .default
-                    c.interruptionLevel = .timeSensitive
-                    c.userInfo = ["medId": m.id.uuidString, "slot": slot]
-                    let comps = DateComponents(hour: slot / 60, minute: slot % 60)
-                    try? await center.add(UNNotificationRequest(identifier: mainId(m, slot), content: c,
-                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)))
-                    for offset in 0...1 {
-                        let day = cal.startOfDay(for: cal.date(byAdding: .day, value: offset, to: Date())!)
-                        guard taken(m, slot: slot, on: day, doses: doses) == nil,
-                              let fire = cal.date(byAdding: .minute, value: slot + nagMinutes, to: day), fire > Date() else { continue }
-                        let n = UNMutableNotificationContent()
-                        n.title = "Did you take \(m.name)?"
-                        n.body = "Tap Taken if you did, so Keel can tell you later."
-                        n.categoryIdentifier = category
-                        n.userInfo = c.userInfo
-                        try? await center.add(UNNotificationRequest(identifier: nagId(m, slot, day), content: n,
-                            trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)))
-                    }
+            for r in wanted { try? await center.add(r) }
+            let stale = Set(old).subtracting(wanted.map { $0.identifier })
+            center.removePendingNotificationRequests(withIdentifiers: Array(stale))
+        }
+    }
+
+    private static func requests(ctx: ModelContext) -> [UNNotificationRequest] {
+        let meds = (try? ctx.fetch(FetchDescriptor<Medication>())) ?? []
+        let doses = Recent.doses(ctx)
+        let cal = Calendar.current
+        var out: [UNNotificationRequest] = []
+        for m in meds where m.isActive && m.remind {
+            for slot in m.times {
+                let c = UNMutableNotificationContent()
+                c.title = "💊 \(m.name)"
+                c.body = m.dose.isEmpty ? "Time to take it." : "Time to take \(m.dose)."
+                c.categoryIdentifier = category
+                c.sound = .default
+                c.interruptionLevel = .timeSensitive
+                c.userInfo = ["medId": m.id.uuidString, "slot": slot]
+                let doneToday = taken(m, slot: slot, doses: doses) != nil
+                for s in DailyReminder.slots(minute: slot, doneToday: doneToday) {
+                    out.append(UNNotificationRequest(identifier: mainId(m, slot) + s.suffix, content: c,
+                                                     trigger: UNCalendarNotificationTrigger(dateMatching: s.comps, repeats: s.repeats)))
+                }
+                for offset in 0...1 {
+                    let day = cal.startOfDay(for: cal.date(byAdding: .day, value: offset, to: Date())!)
+                    guard taken(m, slot: slot, on: day, doses: doses) == nil,
+                          let fire = cal.date(byAdding: .minute, value: slot + nagMinutes, to: day), fire > Date() else { continue }
+                    let n = UNMutableNotificationContent()
+                    n.title = "Did you take \(m.name)?"
+                    n.body = "Tap Taken if you did, so Keel can tell you later."
+                    n.categoryIdentifier = category
+                    n.userInfo = c.userInfo
+                    let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                    out.append(UNNotificationRequest(identifier: nagId(m, slot, day), content: n,
+                                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
                 }
             }
         }
+        return out
     }
 
     /// Plain-English answer for Siri, Ask Keel and the watch.
     static func statusSentence(ctx: ModelContext) -> String {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         guard !meds.isEmpty else { return "You haven't added any medications in Keel." }
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = Recent.doses(ctx)
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
         let nowMin = (now.hour ?? 0) * 60 + (now.minute ?? 0)
         var parts: [String] = []

@@ -101,7 +101,7 @@ enum MorningRollover {
     static func runIfDue(ctx: ModelContext) {
         guard isOn else { return }
         let today = Calendar.current.startOfDay(for: Date())
-        let stamp = today.formatted(.iso8601.year().month().day())
+        let stamp = LocalDay.string(today)
         guard UserDefaults.standard.string(forKey: dayKey) != stamp else { return }
         UserDefaults.standard.set(stamp, forKey: dayKey)
         let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []

@@ -803,7 +803,7 @@ enum MeetingAI {
         w.questions = unique(parts.flatMap(\.questions))
         var seenActions = Set<String>()
         w.actions = parts.flatMap(\.actions).filter { seenActions.insert($0.task.lowercased()).inserted }.map {
-            .init(task: $0.task, owner: $0.owner, due: try? Date($0.due, strategy: .iso8601.year().month().day()))
+            .init(task: $0.task, owner: $0.owner, due: LocalDay.date($0.due))
         }
         if parts.count > 1, let tight = await AIRouter.shared.write("Combine these into one 3 to 4 sentence meeting summary. Reply with only the summary.\n\(w.summary)") {
             w.summary = tight
@@ -827,7 +827,7 @@ enum MeetingAI {
         w.topics = r.topics.map { .init(title: $0.title, points: $0.points) }
         w.decisions = r.decisions
         w.questions = r.questions
-        w.actions = r.actions.map { .init(task: $0.task, owner: $0.owner, due: try? Date($0.due, strategy: .iso8601.year().month().day())) }
+        w.actions = r.actions.map { .init(task: $0.task, owner: $0.owner, due: LocalDay.date($0.due)) }
         w.enhancedNotes = mine.isEmpty ? [] : (r.enhancedNotes.isEmpty ? mine : r.enhancedNotes)
         return w
     }

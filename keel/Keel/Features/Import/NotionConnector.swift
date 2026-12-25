@@ -306,7 +306,7 @@ struct NotionConnector: Sendable {
         return (p["page_id"] as? String) ?? (p["database_id"] as? String) ?? (p["block_id"] as? String)
     }
 
-    private func date(_ any: Any?) -> Date? { (any as? String).flatMap { try? Date($0, strategy: .iso8601) } }
+    private func date(_ any: Any?) -> Date? { (any as? String).flatMap { LocalDay.moment($0) } }
 
     private func fileURL(_ v: [String: Any]) -> URL? {
         let s = ((v["file"] as? [String: Any])?["url"] as? String) ?? ((v["external"] as? [String: Any])?["url"] as? String)

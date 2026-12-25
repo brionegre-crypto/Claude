@@ -500,7 +500,7 @@ final class BodyEngine {
         let cal = Calendar.current
         guard let t = today, let wake = t.wake, wake < Date(), cal.component(.hour, from: Date()) < 12 else { return }
         let key = BodyMath.dayKey(Date())
-        let todayStr = Date().formatted(.iso8601.year().month().day())
+        let todayStr = LocalDay.string(Date())
         if let tide = t.tide, UserDefaults.standard.string(forKey: "energy.day") != todayStr {
             UserDefaults.standard.set(Self.energy(forTide: tide).rawValue, forKey: "energy")
         }

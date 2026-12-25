@@ -13,19 +13,19 @@ enum Momentum {
         guard UserDefaults.standard.double(forKey: dayKey) != today else { return }
         UserDefaults.standard.set(today, forKey: dayKey)
         UserDefaults.standard.set(UserDefaults.standard.integer(forKey: key) + 1, forKey: key)
+        HabitEngine.fire(.afterInboxZero)
     }
     static var inboxZeroDays: Int { UserDefaults.standard.integer(forKey: "stats.inboxZeroDays") }
 
     /// 0–100: tasks up to 40, focus up to 30, habits up to 20, check-in 10.
     static func today(ctx: ModelContext) -> Score {
         let cal = Calendar.current
-        let tasks = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []).filter {
-            ($0.completedAt.map(cal.isDateInToday) ?? false) || ($0.lastCompletedOccurrence.map(cal.isDateInToday) ?? false)
-        }.count
-        let focus = ((try? ctx.fetch(FetchDescriptor<FocusSession>())) ?? []).filter { cal.isDateInToday($0.startedAt) && $0.endedAt != nil }
+        let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
+        let tasks = Recent.tasksDoneToday(ctx, open: open)
+        let focus = Recent.focus(ctx).filter { cal.isDateInToday($0.startedAt) && $0.endedAt != nil }
             .reduce(0) { $0 + Int(($1.endedAt!.timeIntervalSince($1.startedAt)) / 60) }
-        let habits = ((try? ctx.fetch(FetchDescriptor<HabitLog>())) ?? []).filter { cal.isDateInToday($0.day) }.count
-        let checked = ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).contains { cal.isDateInToday($0.day) }
+        let habits = Recent.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.count
+        let checked = Recent.checkIns(ctx).contains { cal.isDateInToday($0.day) }
         let s = Score(total: 0, tasks: min(40, tasks * 10), focus: min(30, focus / 2), habits: min(20, habits * 5), checkIn: checked ? 10 : 0)
         return Score(total: s.tasks + s.focus + s.habits + s.checkIn, tasks: s.tasks, focus: s.focus, habits: s.habits, checkIn: s.checkIn)
     }
@@ -41,14 +41,16 @@ enum Momentum {
     }
 
     static func achievements(ctx: ModelContext) -> [Achievement] {
-        let tasks = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? [])
-        let done = tasks.filter(\.isDone).count + tasks.reduce(0) { $0 + $1.completionCount }
+        // Counted by the database: loading every note in full just to count them was slow.
+        let finished = (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0
+        let repeating = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.completionCount > 0 }))) ?? []
+        let done = finished + repeating.reduce(0) { $0 + $1.completionCount }
         let focusHours = ((try? ctx.fetch(FetchDescriptor<FocusSession>())) ?? [])
             .reduce(0) { $0 + Int((($1.endedAt ?? $1.startedAt).timeIntervalSince($1.startedAt)) / 60) } / 60
         let bestStreak = ((try? ctx.fetch(FetchDescriptor<Habit>())) ?? []).map(\.bestStreak).max() ?? 0
-        let checkIns = ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).count
-        let medDoses = ((try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []).count
-        let notes = ((try? ctx.fetch(FetchDescriptor<Note>())) ?? []).count
+        let checkIns = (try? ctx.fetchCount(FetchDescriptor<CheckIn>())) ?? 0
+        let medDoses = (try? ctx.fetchCount(FetchDescriptor<MedDose>())) ?? 0
+        let notes = (try? ctx.fetchCount(FetchDescriptor<Note>())) ?? 0
         func tier(_ id: String, _ icon: String, _ name: String, _ unit: String, _ value: Int, _ targets: [Int]) -> [Achievement] {
             targets.map { t in Achievement(id: "\(id).\(t)", title: "\(name) · \(t)", icon: icon, detail: "\(t) \(unit)", current: value, target: t) }
         }

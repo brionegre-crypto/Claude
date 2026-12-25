@@ -35,7 +35,7 @@ enum AppointmentFinder {
         if AIRouter.shared.onDeviceAvailable {
             let session = LanguageModelSession(instructions: """
             Find the appointment or event being booked or confirmed in this email. Resolve relative dates against when it was sent: \
-            \(e.receivedAt.formatted(.iso8601.year().month().day())), a \(e.receivedAt.formatted(.dateTime.weekday(.wide))). \
+            \(LocalDay.string(e.receivedAt)), a \(e.receivedAt.formatted(.dateTime.weekday(.wide))). \
             If there's no specific appointment, answer with an empty start.
             """)
             if let f = try? await session.respond(to: "From: \(e.fromName)\nSubject: \(e.subject)\n\(e.bodyPlain.prefix(3_000))", generating: EmailToEvent.Found.self).content,

@@ -136,11 +136,13 @@ enum RestMode {
         var set = restDays
         for i in 0..<max(1, days) { set.insert(cal.date(byAdding: .day, value: i, to: today)!) }
         UserDefaults.standard.set(set.filter { $0 > today.addingTimeInterval(-400 * 86_400) }.map(\.timeIntervalSince1970), forKey: daysKey)
+        HabitEngine.schedule(ctx: KeelStore.container.mainContext)       // habit nudges pause
         Haptics.success()
     }
 
-    static func end() {
+    @MainActor static func end() {
         UserDefaults.standard.removeObject(forKey: untilKey)
+        HabitEngine.schedule(ctx: KeelStore.container.mainContext)       // and come back
         // Today still counts as a rest day for habits: you rested for at least part of it.
     }
 
@@ -211,7 +213,7 @@ struct DayCheckCard: View {
     @State private var choosing = false
     @State private var picking = false
 
-    private var todayKey: String { Calendar.current.startOfDay(for: Date()).formatted(.iso8601.year().month().day()) }
+    private var todayKey: String { LocalDay.string(Date()) }
 
     var body: some View {
         VStack(spacing: 0) { content }

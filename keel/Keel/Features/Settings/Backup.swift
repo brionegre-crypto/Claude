@@ -123,7 +123,7 @@ struct BackupSection: View {
             Text("Saves everything Keel keeps on this iPhone (tasks, notes, habits, meds, attachments, workouts, health logs and settings) to Files or iCloud Drive. Email re-syncs from your accounts, and you'll sign in to them again on a new iPhone.")
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .folder,
-                      defaultFilename: "Keel Backup \(Date().formatted(.iso8601.year().month().day()))") { result in
+                      defaultFilename: "Keel Backup \(LocalDay.string(Date()))") { result in
             switch result {
             case .success: lastBackup = Date().timeIntervalSince1970; message = "Backup saved."
             case .failure(let e): message = e.localizedDescription

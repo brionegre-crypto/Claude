@@ -203,6 +203,7 @@ final class ShutdownManager {
         }
         #endif
         scheduleTransitionNudges(minutes: minutes)
+        HabitEngine.focusStarted(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)))
         startLiveActivity(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)), task: task?.title)
         FocusSound.shared.play(FocusSound.Kind(rawValue: UserDefaults.standard.string(forKey: "focus.sound") ?? "off") ?? .off)
         FocusMusic.shared.focusStarted()                // your music (Apple Music, Spotify…), mixed with the focus sound
@@ -232,6 +233,7 @@ final class ShutdownManager {
 
     func end(early: Bool) {
         defer { BreakReminders.schedule(skipUntil: Date()) }
+        if active != nil { HabitEngine.focusEnded(early: early, endsAt: endsAt) }
         if active != nil { Automations.focusEnded(ctx: KeelStore.container.mainContext) }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["now.half"])
         // Focus Room check-ins stop whenever the session ends, wherever it was ended from.

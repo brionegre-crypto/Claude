@@ -57,9 +57,8 @@ enum NotesDatabase {
         return r
     }
 
-    static let dateFormat: Date.ISO8601FormatStyle = .iso8601.year().month().day()
-    static func date(_ s: String?) -> Date? { s.flatMap { try? Date($0, strategy: dateFormat) } }
-    static func string(_ d: Date) -> String { d.formatted(dateFormat) }
+    static func date(_ s: String?) -> Date? { s.flatMap { LocalDay.date($0) } }
+    static func string(_ d: Date) -> String { LocalDay.string(d) }
 }
 
 struct DatabaseView: View {

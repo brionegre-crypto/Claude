@@ -33,10 +33,16 @@ enum RoutineAlarms {
     /// A deleted routine never rings again (`refresh` only knows the routines that are left).
     static func cancel(_ ids: Set<UUID>) { for id in ids { try? AlarmManager.shared.cancel(id: id) } }
 
+    private static func snoozeKey(_ id: UUID) -> String { "kitlocal.alarm.snooze.\(id.uuidString)" }
+    static func setSnooze(_ id: UUID, until: Date?) { UserDefaults.standard.set(until, forKey: snoozeKey(id)) }
+    private static func snoozed(_ id: UUID) -> Bool { (UserDefaults.standard.object(forKey: snoozeKey(id)) as? Date ?? .distantPast) > Date() }
+
     static func refresh() {
         Task {
-            for r in RoutineStore.all { try? AlarmManager.shared.cancel(id: id(r)) }
-            let due = RoutineStore.all.filter { $0.alarm == true && $0.startMinute != nil }
+            // A snoozed alarm is left alone: opening Keel within the 10 minutes used to cancel it.
+            let waiting = Set(RoutineStore.all.filter { $0.alarm == true && snoozed($0.id) }.map(\.id))
+            for r in RoutineStore.all where !waiting.contains(r.id) { try? AlarmManager.shared.cancel(id: id(r)) }
+            let due = RoutineStore.all.filter { $0.alarm == true && $0.startMinute != nil && !waiting.contains($0.id) }
             guard !due.isEmpty, await TaskAlarms.authorize() else { return }
             for r in due { await schedule(r, at: nextStart(r)) }
         }
@@ -80,7 +86,7 @@ struct StartRoutineFromAlarmIntent: LiveActivityIntent {
     init() {}
     init(routineId: String) { self.routineId = routineId }
     @MainActor func perform() async throws -> some IntentResult {
-        if let id = UUID(uuidString: routineId) { RoutineLaunch.shared.start(id) }
+        if let id = UUID(uuidString: routineId) { RoutineAlarms.setSnooze(id, until: nil); RoutineLaunch.shared.start(id) }
         RoutineAlarms.refresh()                       // set tomorrow's
         return .result()
     }
@@ -94,6 +100,7 @@ struct SnoozeRoutineAlarmIntent: LiveActivityIntent {
     init(routineId: String) { self.routineId = routineId }
     @MainActor func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: routineId), let r = RoutineStore.all.first(where: { $0.id == id }) {
+            RoutineAlarms.setSnooze(id, until: Date().addingTimeInterval(600))
             await RoutineAlarms.schedule(r, at: Date().addingTimeInterval(600))
         }
         return .result()

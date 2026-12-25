@@ -105,7 +105,7 @@ enum SpaceChatAPI {
         case .task:
             let t = TaskItem(title: item.title)
             if let b = item.body { t.notes = b }
-            if let due = item.due, let d = ISO8601DateFormatter().date(from: due) { t.dueDate = d }
+            if let due = item.due, let d = LocalDay.moment(due) { t.dueDate = d }
             for s in item.items ?? [] { t.microSteps.append(MicroStep(text: s, minutes: 5)) }
             ctx.insert(t)
             try? ctx.save()
@@ -240,7 +240,7 @@ struct SpaceChatView: View {
         let icon = switch item.kind { case .task: "checkmark.circle"; case .note: "doc.text"; case .list, .checklist: "checklist" }
         return VStack(alignment: .leading, spacing: 6) {
             Label(item.title, systemImage: icon).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
-            if let due = item.due, let d = ISO8601DateFormatter().date(from: due) {
+            if let due = item.due, let d = LocalDay.moment(due) {
                 Text("Due \(d.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(DS.Palette.inkSoft)
             }
             if let steps = item.items, !steps.isEmpty {

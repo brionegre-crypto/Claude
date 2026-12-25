@@ -301,15 +301,8 @@ enum TaskAlerts {
     }
 
     static func schedule(_ t: TaskItem) {
-        cancel(t)
-        // Extra reminders ("1 day before" + "1 hour before"…), as plain notifications.
-        if !t.isDone, let due = t.dueDate {
-            let base = t.hasDueTime ? due : (Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: due) ?? due)
-            for m in TaskMeta.extraReminders(t) {
-                let fire = base.addingTimeInterval(-Double(m * 60))
-                if fire > Date() { add(t, at: fire, id: id(t) + "-r\(m)") }
-            }
-        }
+        clear(t, place: t.isDone)
+        scheduleExtras(t)
         // A timed task with full-screen alarms on rings at its time even if no reminder time was picked
         // (before, those never rang at all).
         let alarmDefault: Int? = (t.hasDueTime && TaskAlarms.wanted(t)) ? 0 : nil
@@ -327,6 +320,32 @@ enum TaskAlerts {
         }
     }
 
+    /// Extra reminders ("1 day before" + "1 hour before"…), as plain notifications.
+    private static func scheduleExtras(_ t: TaskItem) {
+        for (id, fire) in extraDates(t) where fire > Date() { add(t, at: fire, id: id) }
+    }
+
+    /// Each extra reminder's alert id and time (none once the task is done).
+    static func extraDates(_ t: TaskItem) -> [(String, Date)] {
+        guard !t.isDone, let due = t.dueDate else { return [] }
+        let base = t.hasDueTime ? due : (Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: due) ?? due)
+        return TaskMeta.extraReminders(t).filter { $0 != t.alertOffsetMinutes }
+            .map { (id(t) + "-r\($0)", base.addingTimeInterval(-Double($0 * 60))) }
+    }
+
+    /// "Due 3:00 PM", or with the day when the reminder comes on a different one ("Due tomorrow at 3:00 PM").
+    static func dueText(_ due: Date, hasTime: Bool, seen: Date) -> String {
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: seen), to: cal.startOfDay(for: due)).day ?? 0
+        let time = due.formatted(date: .omitted, time: .shortened)
+        if days == 0 { return hasTime ? "Due \(time)" : "Due today" }
+        let day: String
+        if days == 1 { day = "tomorrow" }
+        else if days > 1 && days < 7 { day = due.formatted(.dateTime.weekday(.wide)) }
+        else { day = due.formatted(.dateTime.month().day()) }
+        return (days < 0 ? "Was due " : "Due ") + day + (hasTime ? " at \(time)" : "")
+    }
+
     static func snooze(_ t: TaskItem, minutes: Int = 10) {
         add(t, at: Date().addingTimeInterval(Double(minutes * 60)), id: id(t))
     }
@@ -334,7 +353,7 @@ enum TaskAlerts {
     private static func add(_ t: TaskItem, at fire: Date, id: String) {
         let c = UNMutableNotificationContent()
         c.title = t.title
-        var body = t.hasDueTime ? "Due \(t.dueDate?.formatted(date: .omitted, time: .shortened) ?? "")" : "Due today"
+        var body = t.dueDate.map { dueText($0, hasTime: t.hasDueTime, seen: fire) } ?? "Reminder"
         if let step = t.microSteps.first(where: { !$0.done }) { body += " · Start with: \(step.text)" }
         c.body = body
         c.sound = .default
@@ -346,9 +365,14 @@ enum TaskAlerts {
             identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
     }
 
-    static func cancel(_ t: TaskItem) {
-        let extras = [5, 15, 30, 60, 120, 1_440, 2_880, 10_080].map { id(t) + "-r\($0)" }
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id(t)] + extras)
+    /// The task is finished or going away: nothing about it goes off again.
+    static func cancel(_ t: TaskItem) { clear(t, place: true) }
+
+    private static func clear(_ t: TaskItem, place: Bool) {
+        let minutes = Set([0, 5, 15, 30, 60, 120, 1_440, 2_880, 10_080] + TaskMeta.extraReminders(t))
+        var ids = [id(t)] + minutes.map { id(t) + "-r\($0)" }
+        if place { ids.append("loc.task.\(t.id)") }        // no "you're at the store" for it either
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
         TaskAlarms.cancel(t)
     }
 
@@ -370,7 +394,7 @@ enum TaskAlerts {
         // 40 tasks' alerts on every sync froze the screen for up to 4 seconds (Slow moments, build 272).
         var h = Hasher()
         for t in tasks {
-            h.combine(t.id); h.combine(t.dueDate); h.combine(t.alertOffsetMinutes); h.combine(t.isDone)
+            h.combine(t.id); h.combine(t.title); h.combine(t.dueDate); h.combine(t.alertOffsetMinutes); h.combine(t.isDone)
             h.combine(t.useAlarm); h.combine(TaskMeta.extraReminders(t)); h.combine(t.recurrence != nil)
         }
         h.combine(Int(Date().timeIntervalSince1970 / 3600))
@@ -378,14 +402,28 @@ enum TaskAlerts {
         if !force && signature == lastSignature { return }
         lastSignature = signature
         let now = Date()
-        let wanted = tasks.compactMap { t in fireDate(t).map { (t, $0) } }
-            .filter { $0.1 > now }
-            .sorted { $0.1 < $1.1 }
-            .prefix(40)
-        let keep = Set(wanted.map { id($0.0) })
+        // Every alert each task should have: its main one and its extra reminders. (The extras used to be left out here,
+        // so "1 day before" was cleared as leftover the next time this ran.)
         var correct: [String: Date] = [:]
-        for t in tasks { if let f = fireDate(t) { correct[id(t)] = f } }
-        for (t, _) in wanted { schedule(t) }
+        var soonest: [(task: TaskItem, at: Date, main: Bool)] = []
+        for t in tasks {
+            let main = fireDate(t)
+            if let main { correct[id(t)] = main }
+            let extras = extraDates(t)
+            for (key, at) in extras { correct[key] = at }
+            let mainAhead = main.map { $0 > now } ?? false
+            var times = extras.map { $0.1 }.filter { $0 > now }
+            if let main, mainAhead { times.append(main) }
+            if let next = times.min() { soonest.append((task: t, at: next, main: mainAhead)) }
+        }
+        soonest.sort { $0.at < $1.at }
+        var keep = Set<String>()
+        for w in soonest.prefix(40) {
+            keep.insert(id(w.task))
+            for (key, _) in extraDates(w.task) { keep.insert(key) }
+            // Main alert already gone: only the extras, so a snooze that's waiting isn't cleared.
+            if w.main { schedule(w.task) } else { scheduleExtras(w.task) }
+        }
         Task { @MainActor in
             let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
             let stale = pending.filter { r in

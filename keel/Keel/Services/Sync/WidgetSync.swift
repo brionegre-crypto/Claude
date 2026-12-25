@@ -30,10 +30,10 @@ enum WidgetSync {
         let cal = Calendar.current
         let now = Date()
         let endOfDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
-        let all = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
-        let open = all.filter { !$0.isDone }
+        let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
         let dueToday = open.filter { ($0.dueDate ?? .distantFuture) < endOfDay }
-        let doneToday = all.filter { ($0.completedAt.map { cal.isDateInToday($0) } ?? false) || ($0.lastCompletedOccurrence.map { cal.isDateInToday($0) } ?? false) }
+        let doneToday = Recent.tasksDoneToday(ctx, open: open)
+        let med = nextMed(ctx)
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
         let next = ADHDCoach.nextThing(tasks: open, energy: energy)
         let xp = Rewards.xp(ctx: ctx)
@@ -53,14 +53,14 @@ enum WidgetSync {
             tasks: dueToday.sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }.prefix(6)
                 .map { WidgetSnapshot.TaskLine(title: $0.title, due: $0.dueDate, priority: $0.priority.rawValue, id: $0.id) },
             tasksLeftToday: dueToday.count,
-            tasksDoneToday: doneToday.count,
+            tasksDoneToday: doneToday,
             countdowns: ((try? ctx.fetch(FetchDescriptor<Countdown>(sortBy: [SortDescriptor(\.date)]))) ?? [])
                 .filter { $0.daysLeft >= 0 }.prefix(5)
                 .map { WidgetSnapshot.CountdownLine(title: $0.title, emoji: $0.emoji, date: $0.date) },
             habits: habitLines(ctx),
             briefing: Briefing.latest,
-            nextMed: nextMed(ctx)?.name,
-            nextMedAt: nextMed(ctx)?.at,
+            nextMed: med?.name,
+            nextMedAt: med?.at,
             medsLeftToday: medsLeft(ctx),
             momentum: Momentum.today(ctx: ctx).total,
             groceries: open.filter { $0.listName == MealPlanner.groceryList }.sorted { $0.createdAt < $1.createdAt }.prefix(12)
@@ -100,7 +100,7 @@ enum WidgetSync {
         let weekday = cal.component(.weekday, from: Date())
         let stacks = ((try? ctx.fetch(FetchDescriptor<HabitStack>())) ?? []).filter { $0.isActive && $0.weekdays.contains(weekday) }
         let ids = Set(stacks.map(\.id))
-        let doneToday = Set(((try? ctx.fetch(FetchDescriptor<HabitLog>())) ?? []).filter { cal.isDateInToday($0.day) }.map(\.habitId))
+        let doneToday = Set(Recent.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.map(\.habitId))
         return ((try? ctx.fetch(FetchDescriptor<Habit>())) ?? [])
             .filter { $0.stackId.map(ids.contains) ?? false }
             .sorted { $0.orderInStack < $1.orderInStack }
@@ -111,7 +111,7 @@ enum WidgetSync {
     /// The next untaken dose today.
     private static func nextMed(_ ctx: ModelContext) -> (name: String, at: Date)? {
         let cal = Calendar.current
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = Recent.doses(ctx)
         let due = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive).flatMap { m in
             m.times.compactMap { slot -> (String, Date)? in
                 guard MedEngine.taken(m, slot: slot, doses: doses) == nil,
@@ -125,7 +125,7 @@ enum WidgetSync {
     private static func medsLeft(_ ctx: ModelContext) -> Int? {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         guard !meds.isEmpty else { return nil }
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = Recent.doses(ctx)
         return meds.flatMap { m in m.times.filter { MedEngine.taken(m, slot: $0, doses: doses) == nil } }.count
     }
 
@@ -234,6 +234,9 @@ final class AppRouter {
         case "person":
             if let id = url.pathComponents.dropFirst().first, UUID(uuidString: id) != nil { openTool = ToolRoute(id: "person:" + id) }
         case "inbox-capture": openTool = ToolRoute(id: "capture")
+        case "block":      // a copied link to one line: opens its page
+            guard let link = BlockLinks.parse(url) else { return false }
+            openNoteId = link.0
         case "note":
             if let id = url.pathComponents.dropFirst().first.flatMap(UUID.init(uuidString:)) { openNoteId = id }
         case "nownext":    // Start the next task with a Now timer

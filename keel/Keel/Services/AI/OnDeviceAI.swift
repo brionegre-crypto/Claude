@@ -120,7 +120,7 @@ final class OnDeviceAI {
 
     func extractPromises(body: String, sentAt: Date) async throws -> [PromiseCandidate] {
         let session = LanguageModelSession(instructions: Self.promiseInstructions)
-        let prompt = "Sent on \(sentAt.formatted(.iso8601.year().month().day())) (\(sentAt.formatted(.dateTime.weekday(.wide))))\n\n\(body.prefix(3_000))"
+        let prompt = "Sent on \(LocalDay.string(sentAt)) (\(sentAt.formatted(.dateTime.weekday(.wide))))\n\n\(body.prefix(3_000))"
         let r = try await session.respond(to: prompt, generating: PromiseScan.self).content
         return r.promises.map { PromiseCandidate(promise: $0.promise, quote: $0.quote, dueDateISO: $0.dueDate.isEmpty ? nil : $0.dueDate) }
     }

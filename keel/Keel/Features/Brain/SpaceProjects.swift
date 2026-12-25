@@ -228,7 +228,7 @@ struct SharedProjectView: View {
     private func next(_ s: String) -> String { s == "todo" ? "doing" : s == "doing" ? "done" : "todo" }
 
     private func dueText(_ s: String) -> String? {
-        guard !s.isEmpty, let d = ISO8601DateFormatter().date(from: s) ?? DateFormatter.yyyyMMdd.date(from: String(s.prefix(10))) else { return nil }
+        guard !s.isEmpty, let d = LocalDay.moment(s) ?? LocalDay.date(s) else { return nil }
         return "Due \(d.formatted(date: .abbreviated, time: .omitted))"
     }
 
@@ -320,7 +320,7 @@ struct ProjectTaskEditor: View {
             }
             .onAppear {
                 title = task.title; assignee = task.assignee; notes = task.notes
-                if let d = ISO8601DateFormatter().date(from: task.due) { hasDue = true; due = d }
+                if let d = LocalDay.moment(task.due) { hasDue = true; due = d }
             }
         }
     }

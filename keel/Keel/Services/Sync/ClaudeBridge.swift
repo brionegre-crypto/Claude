@@ -118,7 +118,7 @@ enum ClaudeBridge {
                 let existing = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone && $0.title == title }))) ?? []
                 guard existing.isEmpty else { continue }
                 let t = TaskItem(title: args["title"] as? String ?? "From Claude",
-                                 dueDate: (args["due"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) })
+                                 dueDate: (args["due"] as? String).flatMap { LocalDay.moment($0) })
                 t.listName = args["list"] as? String ?? "Inbox"
                 ctx.insert(t)
                 try? CalendarService.shared.push(t)
@@ -155,7 +155,7 @@ enum ClaudeBridge {
                 notify("Claude drafted a text", "To \(args["to"] as? String ?? "someone"). Open Keel to check and send it.")
             case "add_event":
                 guard let title = args["title"] as? String,
-                      let start = (args["start"] as? String).flatMap({ ISO8601DateFormatter().date(from: $0) }) else { continue }
+                      let start = (args["start"] as? String).flatMap({ LocalDay.moment($0) }) else { continue }
                 let minutes = args["minutes"] as? Int ?? 60
                 let store = CalendarService.shared.store
                 let dupes = CalendarService.shared.events(from: start.addingTimeInterval(-60), to: start.addingTimeInterval(60)).filter { $0.title == title }

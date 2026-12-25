@@ -165,7 +165,7 @@ enum ExportAll {
             [iso.string(from: $0.date), $0.name, $0.meal, $0.facts.calories.map { String(Int($0)) } ?? "", $0.facts.protein.map { String(Int($0)) } ?? "", $0.verdictRaw]
         }))
         zip.add("README.txt", Data("Exported from Keel on \(Date().formatted()).\nNotes are Markdown files in their folders. Locked notes are not included.\n".utf8))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Keel Export \(Date().formatted(.iso8601.year().month().day())).zip")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Keel Export \(LocalDay.string(Date())).zip")
         try zip.finish().write(to: url)
         return url
     }

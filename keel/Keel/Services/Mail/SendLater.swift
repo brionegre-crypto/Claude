@@ -36,17 +36,24 @@ enum SendLater {
     }
 
     /// Sends everything that's due. Called at the start of every sync.
+    /// Being sent right now, so "Send now" during a sync can't send the same email twice.
+    private static var sending = Set<UUID>()
+
     static func sendDue(ctx: ModelContext) async {
         let now = Date()
-        let due = ((try? ctx.fetch(FetchDescriptor<ScheduledMail>())) ?? []).filter { $0.sendAt <= now }
+        let due = ((try? ctx.fetch(FetchDescriptor<ScheduledMail>())) ?? []).filter { $0.sendAt <= now && !sending.contains($0.id) }
         guard !due.isEmpty else { return }
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
-        for s in due {
+        let ids = Set(due.map(\.id))
+        sending.formUnion(ids)
+        defer { sending.subtract(ids) }
+        for s in due where !s.isDeleted {                    // cancelled while an earlier one was going out
             guard let account = accounts.first(where: { $0.id == s.accountId }) else { s.lastError = "Account removed"; continue }
             do {
                 try await MailProviderFactory.make(for: account).send(outgoing(s))
                 UserDefaults.standard.removeObject(forKey: "sendlater.alias.\(s.id)")
                 ctx.delete(s)
+                try? ctx.save()                              // gone at once: closing Keel here can't send it again
             } catch {
                 s.lastError = error.localizedDescription
                 let c = UNMutableNotificationContent()

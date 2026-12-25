@@ -36,7 +36,7 @@ enum MedLog {
     @discardableResult
     static func log(_ m: Medication, slot: Int?, at time: Date, ctx: ModelContext) -> MedDose {
         let day = Calendar.current.startOfDay(for: time)
-        let all = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let all = Recent.doses(ctx, since: day)
         let s: Int
         if let slot, MedEngine.taken(m, slot: slot, on: day, doses: all) == nil { s = slot }
         else { s = extraSlot(at: time, existing: all, medId: m.id, day: day) }
@@ -45,11 +45,10 @@ enum MedLog {
         ctx.insert(dose)
         if let left = m.pillsLeft { m.pillsLeft = max(0, left - 1) }
         if s < extraBase, Calendar.current.isDateInToday(day) {
-            let center = UNUserNotificationCenter.current()
-            center.removeDeliveredNotifications(withIdentifiers: ["med.\(m.id).\(s)"])
-            center.removePendingNotificationRequests(withIdentifiers: ["med.nag.\(m.id).\(s).\(Int(day.timeIntervalSince1970))"])
+            MedEngine.clearAlerts(m, slot: s, day: day)
         }
         try? ctx.save()
+        MedEngine.reminderChanged(slot: s, day: day, ctx: ctx)
         WidgetSync.update(ctx)
         return dose
     }

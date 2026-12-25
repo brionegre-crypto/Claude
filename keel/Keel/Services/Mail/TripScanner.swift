@@ -46,7 +46,7 @@ enum TripScanner {
             var found: [Reservation] = []
             if AIRouter.shared.onDeviceAvailable, budget > 0 {
                 budget -= 1
-                let session = LanguageModelSession(instructions: "Extract travel and booking reservations from a confirmation email. Never invent details. The email arrived \(e.receivedAt.formatted(.iso8601.year().month().day())).")
+                let session = LanguageModelSession(instructions: "Extract travel and booking reservations from a confirmation email. Never invent details. The email arrived \(LocalDay.string(e.receivedAt)).")
                 if let r = try? await session.respond(to: "Subject: \(e.subject)\n\(e.bodyPlain.prefix(3_500))", generating: Scan.self).content {
                     found = r.items.compactMap { f in
                         guard let start = parseDate(f.start) else { return nil }

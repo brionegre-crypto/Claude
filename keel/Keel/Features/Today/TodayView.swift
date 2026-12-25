@@ -99,7 +99,7 @@ struct TodayView: View {
             guard cards.contains(.energy), sleepHours == nil else { return }
             try? await Task.sleep(for: .milliseconds(400))
             sleepHours = await HealthService.shared.lastNightSleepHours()
-            let today = Date().formatted(.iso8601.year().month().day())
+            let today = LocalDay.string(Date())
             if energyDay != today, let tide = BodyScores.today()?.tide {
                 energyRaw = BodyEngine.energy(forTide: tide).rawValue
                 tideForEnergy = tide
@@ -199,7 +199,7 @@ struct TodayView: View {
                 guard sleepHours == nil else { return }
                 try? await Task.sleep(for: .milliseconds(400))
                 sleepHours = await HealthService.shared.lastNightSleepHours()
-                let today = Date().formatted(.iso8601.year().month().day())
+                let today = LocalDay.string(Date())
                 // Tide (recovery) is the better guide when there is one; otherwise hours of sleep.
                 if energyDay != today, let tide = BodyScores.today()?.tide {
                     energyRaw = BodyEngine.energy(forTide: tide).rawValue
@@ -369,7 +369,7 @@ struct TodayView: View {
             ForEach(EnergyLevel.allCases) { level in
                 Button {
                     withAnimation(DS.spring) { energyRaw = level.rawValue }; Haptics.tap()
-                    energyDay = Date().formatted(.iso8601.year().month().day())
+                    energyDay = LocalDay.string(Date())
                 } label: {
                     Label(level.label, systemImage: level.icon).font(DS.Font.caption)
                         .padding(.horizontal, 10).padding(.vertical, 6)

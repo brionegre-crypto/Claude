@@ -25,7 +25,7 @@ enum EmailToEvent {
         ev.notes = "From \(e.fromName.isEmpty ? e.from : e.fromName): \(e.aiSummary ?? e.snippet)"
         var start: Date?, end: Date?
         if AIRouter.shared.onDeviceAvailable {
-            let session = LanguageModelSession(instructions: "Find the event being arranged in this email. Resolve relative dates against when it was sent: \(e.receivedAt.formatted(.iso8601.year().month().day())), a \(e.receivedAt.formatted(.dateTime.weekday(.wide))).")
+            let session = LanguageModelSession(instructions: "Find the event being arranged in this email. Resolve relative dates against when it was sent: \(LocalDay.string(e.receivedAt)), a \(e.receivedAt.formatted(.dateTime.weekday(.wide))).")
             if let f = try? await session.respond(to: "Subject: \(e.subject)\n\(e.bodyPlain.prefix(3_000))", generating: Found.self).content {
                 if !f.title.isEmpty { ev.title = f.title }
                 if !f.location.isEmpty { ev.location = f.location }

@@ -8,6 +8,7 @@ struct HabitsView: View {
     @Query private var habits: [Habit]
     @Query(sort: \HabitLog.day, order: .reverse) private var logs: [HabitLog]
     @State private var showNew = false
+    @State private var deleting: HabitStack?
 
     var body: some View {
             ScrollView {
@@ -32,7 +33,13 @@ struct HabitsView: View {
                 Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
             }
             .sheet(isPresented: $showNew) { NewStackView() }
-            .onAppear { HabitEngine.scheduleEventAnchoredStacks(stacks, habits: habits) }
+            .onChange(of: stacks.count, initial: true) { HabitEngine.schedule(ctx: ctx) }
+            .confirmationDialog("Delete “\(deleting?.name ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete stack and its history", role: .destructive) {
+                    if let s = deleting { HabitEngine.delete(s, ctx: ctx) }
+                    deleting = nil
+                }
+            }
     }
 
     private func setGoal(_ h: Habit, _ goal: String?) {
@@ -51,16 +58,25 @@ struct HabitsView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(stack.name).font(DS.Font.title)
-                        Label(stack.anchor.label, systemImage: "bolt.horizontal").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        Label(stack.isActive ? stack.anchor.label : "Paused", systemImage: "bolt.horizontal").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                     Spacer()
                     Text("\(chain.reduce(0) { $0 + $1.minutes }) min").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                    Menu {
+                        Button(stack.isActive ? "Pause this stack" : "Turn it back on", systemImage: stack.isActive ? "pause.circle" : "play.circle") {
+                            stack.isActive.toggle()
+                            HabitEngine.schedule(ctx: ctx)
+                        }
+                        Button("Delete stack", systemImage: "trash", role: .destructive) { deleting = stack }
+                    } label: { Image(systemName: "ellipsis.circle").foregroundStyle(DS.Palette.inkSoft) }
+                    .accessibilityLabel("Options for \(stack.name)")
                 }
                 ForEach(Array(chain.enumerated()), id: \.element.id) { i, h in
                     let doneToday = logs.contains { $0.habitId == h.id && $0.day == today }
                     HStack(spacing: DS.Space.m) {
                         CompletionCheck(isDone: Binding(get: { doneToday }, set: { done in
-                            guard done, !doneToday else { return }
+                            if !done { HabitEngine.undoToday(h, ctx: ctx); return }        // ticked by mistake
+                            guard !doneToday else { return }
                             let last = logs.first { $0.habitId == h.id }?.day
                             HabitEngine.complete(h, lastCompletedDay: last, ctx: ctx)
                         }))

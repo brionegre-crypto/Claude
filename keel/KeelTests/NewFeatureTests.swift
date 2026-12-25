@@ -475,4 +475,59 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(ChatFromAlert.parse("\(id)/c1").channel, "c1")
         XCTAssertTrue(ChatFromAlert.parse("team:\(id)").isTeam)
     }
+
+    // MARK: Dates, reminders and schedules
+
+    private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    func testWrittenDaysStayTheSameDay() {
+        XCTAssertEqual(LocalDay.string(at(2026, 12, 25, 23, 30)), "2026-12-25")
+        XCTAssertEqual(LocalDay.string(at(2026, 12, 25, 0, 5)), "2026-12-25")
+        XCTAssertEqual(LocalDay.date("2026-12-25"), at(2026, 12, 25))
+        XCTAssertEqual(NotesDatabase.date(NotesDatabase.string(at(2026, 3, 1, 22))), at(2026, 3, 1))
+        XCTAssertNil(LocalDay.date("2026-02-31"))
+        XCTAssertNil(LocalDay.date("soon"))
+        XCTAssertEqual(LocalDay.moment("2026-12-25"), at(2026, 12, 25))
+        XCTAssertEqual(LocalDay.moment("2026-12-25T15:00"), at(2026, 12, 25, 15))
+        XCTAssertEqual(LocalDay.moment("2026-12-25T15:00:00Z"), ISO8601DateFormatter().date(from: "2026-12-25T15:00:00Z"))
+    }
+
+    func testReminderSaysTheRightDay() {
+        let due = at(2026, 12, 25, 15)
+        XCTAssertEqual(TaskAlerts.dueText(due, hasTime: false, seen: at(2026, 12, 25, 9)), "Due today")
+        XCTAssertTrue(TaskAlerts.dueText(due, hasTime: true, seen: at(2026, 12, 24, 15)).hasPrefix("Due tomorrow at "))
+        XCTAssertFalse(TaskAlerts.dueText(due, hasTime: true, seen: at(2026, 12, 25, 14)).contains("tomorrow"))
+        XCTAssertTrue(TaskAlerts.dueText(due, hasTime: false, seen: at(2026, 12, 28, 9)).hasPrefix("Was due "))
+    }
+
+    func testDoseTakenEarlyIsNotAskedForAgainToday() {
+        let morning = at(2026, 12, 25, 7)                       // a Friday
+        XCTAssertEqual(DailyReminder.slots(minute: 480, doneToday: false, now: morning).count, 1)
+        let early = DailyReminder.slots(minute: 480, doneToday: true, now: morning)
+        XCTAssertEqual(early.count, 7)                          // six other weekdays, plus next Friday once
+        XCTAssertFalse(early.contains { $0.repeats && $0.comps.weekday == 6 })
+        XCTAssertEqual(early.last?.comps.month, 1)
+        XCTAssertEqual(early.last?.comps.day, 1)
+        XCTAssertEqual(DailyReminder.slots(minute: 480, doneToday: true, now: at(2026, 12, 25, 9)).count, 1)   // already rung
+    }
+
+    func testOvernightBlockCoversTheNextMorning() {
+        let friday: Set<Int> = [6]
+        XCTAssertTrue(BlockWindow.covers(start: 1320, end: 360, weekdays: friday, weekday: 6, minute: 1380))
+        XCTAssertTrue(BlockWindow.covers(start: 1320, end: 360, weekdays: friday, weekday: 7, minute: 300))
+        XCTAssertFalse(BlockWindow.covers(start: 1320, end: 360, weekdays: friday, weekday: 6, minute: 300))
+        XCTAssertTrue(BlockWindow.covers(start: 1320, end: 360, weekdays: [7], weekday: 1, minute: 0))
+        XCTAssertTrue(BlockWindow.covers(start: 540, end: 600, weekdays: friday, weekday: 6, minute: 599))
+        XCTAssertFalse(BlockWindow.covers(start: 540, end: 600, weekdays: friday, weekday: 6, minute: 600))
+        XCTAssertEqual(BlockWindow.length(start: 1320, end: 360), 480)
+    }
+
+    func testSearchIsReadOnceAndStillMatches() {
+        let q = SmartQueryParser.current("Café budget")
+        XCTAssertEqual(q.foldedWords.count, q.words.count)
+        XCTAssertTrue(q.matches("The cafe's budget"))
+        XCTAssertFalse(q.matches("The cafe"))
+    }
 }

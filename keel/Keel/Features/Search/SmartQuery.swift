@@ -6,6 +6,7 @@ import FoundationModels
 struct SmartQuery: Equatable {
     var kinds: Set<String> = []          // task | note | email | event
     var words: [String] = []             // remaining keywords (all must match)
+    var foldedWords: [String] = []       // the same words prepared for matching, once per search
     var from: String?
     var range: DateInterval?
     var rangeLabel: String?
@@ -22,6 +23,7 @@ struct SmartQuery: Equatable {
     /// For text that's already been prepared (lowercased, accents removed), like each email's cached search text.
     func matches(folded hay: String) -> Bool {
         guard !words.isEmpty else { return true }
+        if foldedWords.count == words.count { return foldedWords.allSatisfy { hay.contains($0) } }
         return words.allSatisfy { hay.contains(NoteText.fold($0)) }
     }
 
@@ -49,6 +51,24 @@ enum SmartQueryParser {
     ]
     private static let stop: Set<String> = ["about", "with", "in", "the", "my", "show", "find", "all", "me", "and", "a", "an",
                                             "of", "for", "on", "to", "any", "that", "what", "were", "was", "i", "have", "had"]
+
+    @MainActor private static var last: (raw: String, minute: Int, query: SmartQuery)?
+
+    /// The same reading, kept while you look at one search. Search asks for it for every task and email it checks, and
+    /// used to work it out again each time: thousands of times per letter.
+    @MainActor static func current(_ raw: String) -> SmartQuery {
+        let minute = Int(Date().timeIntervalSince1970 / 60)
+        if let l = last, l.raw == raw, l.minute == minute { return l.query }
+        let q = prepared(parse(raw))
+        last = (raw, minute, q)
+        return q
+    }
+
+    static func prepared(_ query: SmartQuery) -> SmartQuery {
+        var q = query
+        q.foldedWords = q.words.map { NoteText.fold($0) }
+        return q
+    }
 
     static func parse(_ raw: String, now: Date = Date()) -> SmartQuery {
         var q = SmartQuery()
@@ -108,7 +128,7 @@ enum SmartQueryParser {
     @MainActor
     static func refine(_ raw: String) async -> SmartQuery? {
         guard AIRouter.shared.onDeviceAvailable else { return nil }
-        let session = LanguageModelSession(instructions: "Turn a search request for a personal productivity app into filters. Today is \(Date().formatted(.iso8601.year().month().day())), \(Date().formatted(.dateTime.weekday(.wide))).")
+        let session = LanguageModelSession(instructions: "Turn a search request for a personal productivity app into filters. Today is \(LocalDay.string(Date())), \(Date().formatted(.dateTime.weekday(.wide))).")
         guard let p = try? await session.respond(to: raw, generating: Parsed.self).content else { return nil }
         var q = SmartQuery()
         q.kinds = Set(p.kinds.map { $0.lowercased() }.filter { ["task", "note", "email", "event"].contains($0) })

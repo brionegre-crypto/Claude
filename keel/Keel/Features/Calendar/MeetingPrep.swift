@@ -28,16 +28,15 @@ enum MeetingPrep {
         let emails = Set(people.map(\.email).filter { !$0.isEmpty })
         let names = people.map(\.name).compactMap { $0.split(separator: " ").first.map { String($0).lowercased() } }.filter { $0.count > 2 }
         let titleWords = (e.title ?? "").lowercased().split(separator: " ").map(String.init).filter { $0.count > 3 }
-        let since = Date().addingTimeInterval(-45 * 86_400)
-        let mail = ((try? ctx.fetch(FetchDescriptor<EmailMessage>(sortBy: [SortDescriptor(\.receivedAt, order: .reverse)]))) ?? [])
-            .filter { $0.receivedAt > since && emails.contains($0.from.lowercased()) }
+        let mail = (emails.isEmpty ? [] : Recent.mail(ctx, days: 45))
+            .filter { emails.contains($0.from.lowercased()) }
             .prefix(6)
         let eventId = e.eventIdentifier
         let notes = ((try? ctx.fetch(FetchDescriptor<Note>())) ?? []).filter { n in
             !n.isLocked && (n.linkedEventId == eventId || (!titleWords.isEmpty && titleWords.allSatisfy { n.title.lowercased().contains($0) }))
         }
-        let tasks = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []).filter { t in
-            !t.isDone && (names.contains { t.title.lowercased().contains($0) } || titleWords.contains { t.title.lowercased().contains($0) })
+        let tasks = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []).filter { t in
+            (names.contains { t.title.lowercased().contains($0) } || titleWords.contains { t.title.lowercased().contains($0) })
         }
         let promises = ((try? ctx.fetch(FetchDescriptor<Commitment>())) ?? []).filter { $0.status == .open && emails.contains($0.recipient.lowercased()) }
         return Pack(attendees: people, emails: Array(mail), notes: notes, tasks: Array(tasks.prefix(6)), promises: promises)

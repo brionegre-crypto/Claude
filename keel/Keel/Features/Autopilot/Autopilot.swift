@@ -15,6 +15,13 @@ enum Autopilot {
 
     // MARK: Prepare
 
+    /// The last 60 days, plus anything older still in the inbox: all that Autopilot looks at (not the whole archive).
+    static func recentOrWaiting(_ ctx: ModelContext) -> [EmailMessage] {
+        let since = Date().addingTimeInterval(-60 * 86_400)
+        return (try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.receivedAt > since || !$0.isArchived },
+                                                             sortBy: [SortDescriptor(\EmailMessage.receivedAt, order: .reverse)]))) ?? []
+    }
+
     static func refresh(ctx: ModelContext) async {
         guard isOn else { return }
         let existing = (try? ctx.fetch(FetchDescriptor<Suggestion>())) ?? []
@@ -30,7 +37,7 @@ enum Autopilot {
         let endToday = cal.date(byAdding: .day, value: 1, to: startToday)!
         let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []
         let open = tasks.filter { !$0.isDone && !$0.isSomeday }
-        let mail = (try? ctx.fetch(FetchDescriptor<EmailMessage>(sortBy: [SortDescriptor(\.receivedAt, order: .reverse)]))) ?? []
+        let mail = recentOrWaiting(ctx)
         let accounts = Set(((try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []).map { $0.address.lowercased() })
 
         // 1. Replies you owe, with a draft already written (at most 3 drafts per run: AI time is precious).

@@ -802,7 +802,7 @@ enum ImportDates {
     static func parse(_ s: String) -> Date? {
         let t = s.trimmingCharacters(in: .whitespaces)
         guard t.count >= 6, t.count <= 40, t.rangeOfCharacter(from: .decimalDigits) != nil else { return nil }
-        if let d = try? Date(t, strategy: .iso8601) { return d }
+        if let d = LocalDay.moment(t) { return d }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         for fmt in ["yyyy-MM-dd", "MMMM d, yyyy", "MMMM d, yyyy h:mm a", "MMM d, yyyy", "MM/dd/yyyy", "d MMMM yyyy", "yyyy/MM/dd"] {

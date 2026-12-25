@@ -168,6 +168,14 @@ enum KindleImport {
             books[book, default: []].append(lines[2...].joined(separator: " "))
         }
         for (book, quotes) in books {
+            // The Kindle file holds everything you've ever highlighted, so a second import adds only what's new.
+            let had = ((try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.title == book }))) ?? []).first { $0.icon == "📚" }
+            if let had {
+                let have = Set(had.blocks.map(\.text))
+                let new = Set(quotes).subtracting(have).sorted()
+                if !new.isEmpty { had.blocks += new.map { NoteBlock(kind: .quote, text: $0) }; had.updatedAt = Date() }
+                continue
+            }
             let n = Note(title: book, blocks: [NoteBlock(kind: .text, text: "#book")] + Array(Set(quotes)).sorted().map { NoteBlock(kind: .quote, text: $0) })
             n.icon = "📚"
             n.folder = NotePath.make("Resources", "Books")

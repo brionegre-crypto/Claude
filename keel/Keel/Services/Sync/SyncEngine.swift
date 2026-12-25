@@ -225,6 +225,8 @@ final class SyncEngine {
         let mac = ProcessInfo.processInfo.isMacCatalystApp
         let jobs: [@MainActor () async -> Void] = [
             { if Throttle.due("fg.morningplan", every: 3600) { MorningPlan.scheduleReminders() } },
+            { HabitEngine.schedule(ctx: ctx) },
+            { if Throttle.due("launch.meds", every: 3 * 3600) { MedEngine.scheduleAll(ctx: ctx) } },
             { if Throttle.due("fg.daywrap", every: 900) { DayWrap.reschedule(ctx: ctx) } },
             { if Throttle.due("fg.goalReminders", every: 86_400) { PeriodGoals.scheduleReminders() } },
             { if Throttle.due("backup", every: 6 * 3600) { BrainBackup.backupIfDue(ctx: ctx) } },
@@ -525,7 +527,6 @@ final class SyncEngine {
 }
 
 extension ISO8601DateFormatter {
-    static let dateOnly: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withFullDate]; return f
-    }()
+    /// "2026-12-25", in your own time zone.
+    static let dateOnly = LocalDay()
 }

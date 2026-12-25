@@ -27,7 +27,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         let stacks = (try? ctx.fetch(FetchDescriptor<HabitStack>())) ?? []
         let habits = (try? ctx.fetch(FetchDescriptor<Habit>())) ?? []
         let today = cal.startOfDay(for: Date())
-        let logs = ((try? ctx.fetch(FetchDescriptor<HabitLog>())) ?? []).filter { $0.day == today }
+        let logs = Recent.habitLogs(ctx).filter { $0.day == today }
         let habitRows: [WatchPayload.HabitRow] = stacks.filter(\.isActive).flatMap { s in
             habits.filter { $0.stackId == s.id }.sorted { $0.orderInStack < $1.orderInStack }.map { h in
                 WatchPayload.HabitRow(id: h.id, name: h.name, icon: h.icon, stack: s.name, doneToday: logs.contains { $0.habitId == h.id })
@@ -45,8 +45,8 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
         // Everything else the watch shows
         payload.energy = energy.rawValue
-        payload.checkedInMood = ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).first { cal.isDateInToday($0.day) }?.mood
-        payload.mail = ((try? ctx.fetch(FetchDescriptor<EmailMessage>(sortBy: [SortDescriptor(\.priorityScore, order: .reverse)]))) ?? [])
+        payload.checkedInMood = Recent.checkIns(ctx).first { cal.isDateInToday($0.day) }?.mood
+        payload.mail = Recent.unread(ctx)
             .filter { !$0.isRead && !$0.isArchived && ($0.category == .important || $0.category == .actionable) && !MailNoise.isAutomated($0) }
             .prefix(8)
             .map { .init(id: $0.id, from: $0.fromName.isEmpty ? $0.from : $0.fromName, subject: $0.subject, summary: $0.aiSummary ?? $0.snippet) }
@@ -66,19 +66,20 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             return .init(name: p.name, emoji: p.emoji, done: pt.filter(\.isDone).count, total: pt.count)
         }
         let weekStart = cal.date(byAdding: .day, value: -6, to: today)!
-        payload.focusMinutesWeek = ((try? ctx.fetch(FetchDescriptor<FocusSession>())) ?? [])
+        let weekFocus = Recent.focus(ctx, since: cal.date(byAdding: .day, value: -1, to: weekStart) ?? weekStart)
+        payload.focusMinutesWeek = weekFocus
             .filter { ($0.endedAt ?? .distantPast) >= weekStart }
             .reduce(0) { $0 + Int((($1.endedAt ?? $1.startedAt).timeIntervalSince($1.startedAt)) / 60) }
-        let sessions = ((try? ctx.fetch(FetchDescriptor<FocusSession>())) ?? []).filter { $0.endedAt != nil }
+        let sessions = weekFocus.filter { $0.endedAt != nil }
         payload.focusDays = (0..<7).reversed().map { i in
             let d = cal.date(byAdding: .day, value: -i, to: today)!
             return sessions.filter { cal.isDate($0.startedAt, inSameDayAs: d) }
                 .reduce(0) { $0 + Int((($1.endedAt ?? $1.startedAt).timeIntervalSince($1.startedAt)) / 60) }
         }
-        payload.moodWeek = ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? [])
+        payload.moodWeek = Recent.checkIns(ctx, since: weekStart)
             .filter { $0.day >= weekStart }.sorted { $0.day < $1.day }
             .map { .init(day: $0.day, mood: $0.mood, energy: $0.energy) }
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = Recent.doses(ctx)
         payload.meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive).flatMap { m in
             m.times.sorted().map { slot in
                 WatchPayload.MedRow(id: m.id, name: m.name, slot: slot, takenAt: MedEngine.taken(m, slot: slot, doses: doses)?.takenAt)
@@ -94,7 +95,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         }
         let meds = (try? ctx.fetch(FetchDescriptor<Medication>())) ?? []
         if meds.contains(where: { FocusForecast.timing(for: $0).profile != .none }) {
-            let todayCheckIn = ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).first(where: { cal.isDateInToday($0.day) })
+            let todayCheckIn = Recent.checkIns(ctx).first(where: { cal.isDateInToday($0.day) })
             let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
             let sessions = (try? ctx.fetch(FetchDescriptor<FocusSession>(sortBy: [SortDescriptor(\.startedAt)]))) ?? []
             let f = FocusForecast.build(meds: meds, doses: doses, sleepHours: todayCheckIn?.sleepHours, sessions: sessions)
@@ -127,7 +128,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             payload.nextTrip = [r.title, r.start.formatted(.dateTime.weekday(.abbreviated).hour().minute()), r.confirmation.isEmpty ? nil : r.confirmation]
                 .compactMap { $0 }.joined(separator: " · ")
         }
-        payload.unreadCount = ((try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isRead && !$0.isArchived }))) ?? []).count
+        payload.unreadCount = (try? ctx.fetchCount(FetchDescriptor<EmailMessage>(predicate: #Predicate { !$0.isRead && !$0.isArchived }))) ?? 0
         let subs = ((try? ctx.fetch(FetchDescriptor<Subscription>())) ?? []).filter { !$0.isHidden && $0.kind == "subscription" }
         if !subs.isEmpty {
             payload.subscriptionsMonthly = String(format: "%@%.0f/mo", subs[0].currency, subs.reduce(0) { $0 + $1.monthlyCost })
@@ -173,7 +174,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             }
         case .setEnergy(let level):
             UserDefaults.standard.set(level, forKey: "energy")
-            UserDefaults.standard.set(Date().formatted(.iso8601.year().month().day()), forKey: "energy.day")
+            UserDefaults.standard.set(LocalDay.string(Date()), forKey: "energy.day")
         case .checkIn(let mood):
             let day = Calendar.current.startOfDay(for: Date())
             if ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).first(where: { $0.day == day }) == nil {

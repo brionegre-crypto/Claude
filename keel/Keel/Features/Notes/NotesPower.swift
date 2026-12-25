@@ -89,7 +89,7 @@ enum PaperworkVault {
 
     static func read(_ text: String) async -> Read {
         if case .available = SystemLanguageModel.default.availability, text.count > 20 {
-            let s = LanguageModelSession(instructions: "You file personal paperwork. Today is \(Date().formatted(.iso8601.year().month().day())). Read the document text.")
+            let s = LanguageModelSession(instructions: "You file personal paperwork. Today is \(LocalDay.string(Date())). Read the document text.")
             if let r = try? await s.respond(to: String(text.prefix(4_000)), generating: Read.self).content { return r }
         }
         let low = text.lowercased()

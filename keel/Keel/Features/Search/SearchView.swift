@@ -25,7 +25,7 @@ struct SearchView: View {
     @State private var refined: SmartQuery?
 
     /// Typed text parsed locally; Apple Intelligence's reading replaces it after you press Search.
-    private var smart: SmartQuery { refined ?? SmartQueryParser.parse(live) }
+    private var smart: SmartQuery { refined ?? SmartQueryParser.current(live) }
     private func taskOK(_ t: TaskItem) -> Bool {
         let s = smart
         guard s.allows("task"), s.words.isEmpty || s.matches(folded: TaskSearch.text(t)) else { return false }
@@ -122,9 +122,9 @@ struct SearchView: View {
                         Text(noteHits.count > n.count ? "Notes · \(noteHits.count) pages" : "Notes")
                     }
                 }
-                let m = mail.filter(mailOK).prefix(smart.isStructured ? 30 : 8)
+                let m = Array(mail.lazy.filter { mailOK($0) }.prefix(smart.isStructured ? 30 : 8))      // stops as soon as it has enough
                 if !m.isEmpty {
-                    Section("Email") { ForEach(Array(m)) { e in NavigationLink { LazyView(EmailDetailView(email: e)) } label: { EmailRow(email: e) } } }
+                    Section("Email") { ForEach(m) { e in NavigationLink { LazyView(EmailDetailView(email: e)) } label: { EmailRow(email: e) } } }
                 }
                 if !events.isEmpty {
                     Section("Calendar") {
@@ -169,7 +169,7 @@ struct SearchView: View {
         .onSubmit(of: .search) {
             let q = query
             Task {
-                if let r = await SmartQueryParser.refine(q), q == query { refined = r; loadEvents() }
+                if let r = await SmartQueryParser.refine(q), q == query { refined = SmartQueryParser.prepared(r); loadEvents() }
             }
         }
         .sheet(item: $viewing) { ref in EventSheet(event: ref.event) { viewing = nil } }

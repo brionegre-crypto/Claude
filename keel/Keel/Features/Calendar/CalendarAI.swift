@@ -229,7 +229,7 @@ enum CalendarAI {
            let jsonText = raw.range(of: #"\{[\s\S]*\}"#, options: .regularExpression).map({ String(raw[$0]) }),
            let obj = try? JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any],
            let a = CalendarChange.Action(rawValue: ((obj["action"] as? String) ?? "").lowercased()) {
-            let start = (obj["start"] as? String).flatMap { iso.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+            let start = (obj["start"] as? String).flatMap { iso.date(from: $0) ?? LocalDay.moment($0) }
             let minutes = (obj["minutes"] as? Int) ?? (obj["minutes"] as? Double).map(Int.init)
             return CalendarChange(action: a, match: (obj["match"] as? String) ?? "", start: start,
                                   minutes: (minutes ?? 0) > 0 ? minutes : nil, title: (obj["title"] as? String).flatMap { $0.isEmpty ? nil : $0 })

@@ -938,7 +938,7 @@ struct DataSettings: View {
         let habits = ((try? ctx.fetch(FetchDescriptor<Habit>())) ?? []).map { ["name": $0.name, "streak": $0.currentStreak, "total": $0.totalCompletions] as [String: Any] }
         let payload: [String: Any] = ["exportedAt": iso.string(from: Date()), "tasks": tasks, "notes": notes, "goals": goals, "habits": habits]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Keel Export \(Date().formatted(.iso8601.year().month().day())).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Keel Export \(LocalDay.string(Date())).json")
         return (try? data.write(to: url)) != nil ? url : nil
     }
 

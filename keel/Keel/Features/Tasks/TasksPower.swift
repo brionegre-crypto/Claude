@@ -403,7 +403,7 @@ enum Rewards {
     /// XP: 10 per task, 5 per habit, 1 per focus minute.
     static func xp(ctx: ModelContext) -> Int {
         let done = ((try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0)
-        let repeats = ((try? ctx.fetch(FetchDescriptor<TaskItem>())) ?? []).reduce(0) { $0 + $1.completionCount }
+        let repeats = ((try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.completionCount > 0 }))) ?? []).reduce(0) { $0 + $1.completionCount }
         let habits = (try? ctx.fetchCount(FetchDescriptor<HabitLog>())) ?? 0
         let focus = ((try? ctx.fetch(FetchDescriptor<FocusSession>())) ?? []).reduce(0) { total, s in
             total + Int(((s.endedAt ?? s.startedAt).timeIntervalSince(s.startedAt)) / 60)

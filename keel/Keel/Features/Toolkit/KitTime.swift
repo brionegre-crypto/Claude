@@ -266,14 +266,20 @@ enum KitChimes {
         return Array(stride(from: from * 60 + every, through: to * 60, by: every))
     }
 
-    static func apply() {
+    @MainActor private static var applying: Task<Void, Never>?
+
+    @MainActor static func apply() {
         let d = UserDefaults.standard
-        Kit.cancel(prefix: "kit.chime.")
-        guard d.bool(forKey: "kit.chimes.on") else { return }
         let every = max(15, d.integer(forKey: "kit.chimes.every"))
         let from = d.object(forKey: "kit.chimes.from") as? Int ?? 9, to = d.object(forKey: "kit.chimes.to") as? Int ?? 18
         let center = UNUserNotificationCenter.current()
-        Task {
+        let on = d.bool(forKey: "kit.chimes.on")
+        let earlier = applying
+        applying = Task { @MainActor in
+            await earlier?.value                             // the old ones are gone before the new ones go in
+            let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("kit.chime.") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            guard on else { return }
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
             for m in slots(every: every, from: from, to: to).prefix(50) {
                 let c = UNMutableNotificationContent()

@@ -395,7 +395,7 @@ enum BrainBackup {
         let file = BrainBackupFile(made: Date(), notes: notes, tasks: tasks, people: people)
         guard let data = try? JSONEncoder().encode(file) else { return nil }
         return await MainActor.run {
-            let url = folder.appendingPathComponent("Keel backup \(Date().formatted(.iso8601.year().month().day())).keelbackup")
+            let url = folder.appendingPathComponent("Keel backup \(LocalDay.string(Date())).keelbackup")
             guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
             for old in backups.dropFirst(7) { try? FileManager.default.removeItem(at: old) }
             return url
@@ -413,7 +413,7 @@ enum BrainBackup {
             PersonSnapshot(id: $0.id, name: $0.name, email: $0.email, phone: $0.phone, cadenceDays: $0.cadenceDays, lastContact: $0.lastContact, notes: $0.notes)
         }
         let file = BrainBackupFile(made: Date(), notes: notes, tasks: tasks, people: people)
-        let url = folder.appendingPathComponent("Keel backup \(Date().formatted(.iso8601.year().month().day())).keelbackup")
+        let url = folder.appendingPathComponent("Keel backup \(LocalDay.string(Date())).keelbackup")
         guard let data = try? JSONEncoder().encode(file), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         UserDefaults.standard.set(Date(), forKey: lastKey)
         // Keep the newest 7.

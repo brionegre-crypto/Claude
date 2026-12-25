@@ -56,7 +56,7 @@ enum Importer {
             task.notes = v(notes)
             let dueText = v(due)
             if !dueText.isEmpty {
-                task.dueDate = (try? Date(dueText, strategy: .iso8601))
+                task.dueDate = LocalDay.moment(dueText)
                     ?? detector?.firstMatch(in: dueText, range: NSRange(dueText.startIndex..., in: dueText))?.date
             }
             switch v(priority).lowercased() {

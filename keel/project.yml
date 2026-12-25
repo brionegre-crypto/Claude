@@ -306,7 +306,7 @@ targets:
   KeelFocusMonitor:                 # scheduled app blocks: applies your blocked apps on a schedule, even when Keel is closed
     type: app-extension
     platform: iOS
-    sources: [KeelFocusMonitor]
+    sources: [KeelFocusMonitor, Keel/Shared/BlockWindow.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.FocusMonitor

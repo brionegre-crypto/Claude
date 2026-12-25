@@ -32,16 +32,19 @@ enum MedSafety {
         let center = UNUserNotificationCenter.current()
         Task { @MainActor in
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("medrefill.") }
-            center.removePendingNotificationRequests(withIdentifiers: old)
+            var keep = Set<String>()
             let cal = Calendar.current
-            for m in meds {
+            for m in meds where !m.isDeleted {
                 guard let out = runsOut(m), let days = daysLeft(m) else { continue }
                 let fireDay = cal.date(byAdding: .day, value: -refillLeadDays, to: out) ?? out
                 guard var fire = cal.date(bySettingHour: 10, minute: 0, second: 0, of: fireDay) else { continue }
                 if fire < Date() {
                     guard days <= refillLeadDays else { continue }
                     fire = Date().addingTimeInterval(3600)          // already inside the window: remind within the hour, once a day
-                    if UserDefaults.standard.string(forKey: "medrefill.told.\(m.id)") == BodyMath.dayKey(Date()) { continue }
+                    if UserDefaults.standard.string(forKey: "medrefill.told.\(m.id)") == BodyMath.dayKey(Date()) {
+                        keep.insert("medrefill.\(m.id)")            // today's is already set: logging a dose mustn't cancel it
+                        continue
+                    }
                     UserDefaults.standard.set(BodyMath.dayKey(Date()), forKey: "medrefill.told.\(m.id)")
                 }
                 let c = UNMutableNotificationContent()
@@ -49,9 +52,12 @@ enum MedSafety {
                 c.body = "About \(max(0, min(days, refillLeadDays))) days left (runs out around \(out.formatted(.dateTime.weekday(.wide).month().day()))). Pharmacies often need 2–3 days."
                 c.sound = .default
                 c.userInfo = ["deeplink": "com.keel.app://tool/meds"]
-                try? await center.add(UNNotificationRequest(identifier: "medrefill.\(m.id)", content: c,
+                let id = "medrefill.\(m.id)"
+                keep.insert(id)
+                try? await center.add(UNNotificationRequest(identifier: id, content: c,
                     trigger: UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)))
             }
+            center.removePendingNotificationRequests(withIdentifiers: old.filter { !keep.contains($0) })
         }
     }
 
@@ -186,7 +192,7 @@ enum MedSafety {
     static func checkMissed(ctx: ModelContext) async {
         guard let board = alertBoard else { return }
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter { $0.isActive && $0.remind }
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = Recent.doses(ctx)
         let cal = Calendar.current
         let day = cal.startOfDay(for: Date())
         let nowMin = cal.component(.hour, from: Date()) * 60 + cal.component(.minute, from: Date())

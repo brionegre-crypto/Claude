@@ -108,7 +108,7 @@ extension Autopilot {
         switch s.kind {
         case "unsubscribe":
             let senders = Set(s.payload.split(separator: "\n").map(String.init))
-            let mail = (try? ctx.fetch(FetchDescriptor<EmailMessage>())) ?? []
+            let mail = recentOrWaiting(ctx)
             let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
             var left = 0, archived = 0
             for c in UnsubscribeSuggestions.candidates(mail) where senders.contains(c.sender) {

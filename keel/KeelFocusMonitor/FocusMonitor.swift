@@ -21,6 +21,8 @@ final class FocusMonitor: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        // Another window (or a focus block on your calendar) is still running: its block stays.
+        if BlockWindow.blocking(defaults, except: activity.rawValue) { return }
         store.clearAllSettings()
     }
 }
