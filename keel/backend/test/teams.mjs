@@ -148,6 +148,61 @@ try {
   await refused("alex", `/space/${dm.id}?v=2`); await refused("eve", "/crew/dm", { space: t.id, member: jo });
   assert.equal((await ok("sam", "/crew/spaces")).spaces.some((s) => s.id === dm.id), false, "older Keel isn't shown direct messages");
 
+  // Leaving a direct message: the other person can't pull you back, but you can come back, and see what you missed.
+  await ok("jo", `/crew/spaces/${dm.id}?v=2`, undefined, "DELETE");
+  await refused("jo", `/space/${dm.id}/chat?v=2`);
+  await ok("sam", "/crew/dm", { space: t.id, member: jo });
+  await ok("sam", `/space/${dm.id}/chat?v=2`, { text: "still there?" });
+  await refused("jo", `/space/${dm.id}/chat?v=2`);
+  assert.equal((await ok("jo", "/crew/dm", { space: t.id, member: uid("sam") })).id, dm.id);
+  assert.equal((await ok("jo", `/space/${dm.id}/chat?v=2`)).messages.length, 2);
+  const again = (await ok("jo", "/crew/home")).teams.find((x) => x.id === dm.id);
+  assert.equal(again.kind, "dm"); assert.equal(again.channels[0].unread, 1);
+  await refused("alex", `/space/${dm.id}?v=2`);
+  // Both leave: it's gone, and writing again starts a new, empty one.
+  for (const p of ["jo", "sam"]) await ok(p, `/crew/spaces/${dm.id}?v=2`, undefined, "DELETE");
+  await ok("jo", "/crew/dm", { space: t.id, member: uid("sam") });
+  assert.equal((await ok("jo", `/space/${dm.id}/chat?v=2`)).messages.length, 0);
+  assert.equal((await ok("jo", `/space/${dm.id}?v=2`)).kind, "dm");
+
+  // Let into a private channel later: you can read back, but none of it is unread. What comes next is.
+  const leads = async (who) => (await ok(who, `${T}?v=2`)).channels.find((c) => c.id === secret);
+  await ok("sam", `${T}/channels/${secret}?v=2`, { people: [jo] });
+  assert.equal((await leads("jo")).unread, 0);
+  assert.ok((await ok("jo", `${T}/chat?v=2&channel=${secret}`)).messages.length >= 2);
+  await ok("sam", `${T}/chat?v=2`, { channel: secret, text: "welcome" });
+  assert.equal((await leads("jo")).unread, 1);
+  await ok("sam", `${T}/channels/${secret}?v=2`, { people: [jo] });
+  assert.equal((await leads("jo")).unread, 1, "saving the same people again keeps what's unread");
+  // The same for a guest who is given another channel.
+  const ops = (await ok("sam", `${T}/channels?v=2`, { name: "ops" })).channels.find((c) => c.name === "ops").id;
+  await ok("sam", `${T}/chat?v=2`, { channel: ops, text: "older" });
+  const guest = (await ok("sam", `${T}?v=2`)).people.find((p) => p.name === "alex").id;
+  await ok("sam", `${T}/people/${guest}?v=2`, { role: "guest", channels: ["general", ops] });
+  assert.equal((await ok("alex", `${T}?v=2`)).channels.find((c) => c.id === ops).unread, 0);
+
+  // Deleting a channel takes its pages with it, and leaves everyone else's alone.
+  const opsPage = await ok("sam", `${T}/page?v=2`, { title: "Runbook", blocks: [{ id: "r1", text: "x" }], channel: ops });
+  const opsMeet = await ok("sam", `${T}/page?v=2`, { title: "Standup", kind: "meeting", blocks: [], channel: ops });
+  await ok("sam", `/spage/${opsPage.id}`);
+  await ok("sam", `${T}/channels/${ops}?v=2`, { delete: true });
+  for (const p of [opsPage, opsMeet]) for (const who of ["sam", null]) assert.equal((await call(who, `/spage/${p.id}`)).s, 404);
+  await ok("sam", `/spage/${note.id}`);
+
+  // Inviting again with another role changes the invite that's waiting; an ordinary member can't change an admin's.
+  const waits = async () => (await ok("eve", "/crew/invites")).invites;
+  const code = (await ok("eve", "/crew/me?name=eve")).code;
+  await ok("sam", "/crew/invite", { space: t.id, code, role: "admin" });
+  const first = (await waits())[0];
+  await ok("sam", "/crew/invite", { space: t.id, code, role: "guest", channels: ["general"] });
+  assert.deepEqual((await waits()).map((i) => [i.id, i.role, i.channels]), [[first.id, "guest", ["general"]]]);
+  await ok("sam", `${T}/settings?v=2`, { invite: "members" });
+  await ok("jo", "/crew/invite", { space: t.id, code });
+  assert.equal((await waits())[0].role, "guest");
+  await ok("eve", `/crew/invites/${first.id}`, { accept: true, name: "eve" });
+  assert.equal((await ok("eve", `${T}?v=2`)).me.role, "guest");
+  await ok("eve", `/crew/spaces/${t.id}?v=2`, undefined, "DELETE");
+
   // Removing someone ends everything at once, and the link doesn't bring them back.
   await ok("sam", `${T}/people/${jo}?v=2`, { remove: true });
   for (const p of [`${T}?v=2`, `${T}/chat?v=2`, `/spage/${note.id}`, `/share/list/${l.id}`, `${T}/file/${file.id}?v=2`]) await refused("jo", p);

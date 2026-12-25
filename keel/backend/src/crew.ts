@@ -143,13 +143,10 @@ export async function handleCrew(req: Request, env: Env, url: URL, me: string | 
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("dm:" + [me, other.sub].sort().join(":")));
     const id = Array.from(new Uint8Array(hash).slice(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
     const url = `${base}/space/${id}`;
-    if (!(await env.KEEL.get(`space:${id}`))) {
+    if ((await team(env, id).openDM(id, { sub: me, name: mine.name }, other)).created) {
       await env.KEEL.put(`space:${id}`, JSON.stringify({ name: "Direct message", kind: "dm" }));
-      await team(env, id).create(id, "Direct message", [{ sub: me, name: mine.name }, { sub: other.sub, name: other.name }], "dm", true);
       await addSpace(env, other.sub, { id, name: mine.name, url, kind: "dm" });
     }
-    // Someone who left this conversation isn't pulled back in by the other person.
-    if (!(await team(env, id).has(id, me))) return json({ error: "You left this conversation." }, 403);
     const ref: SpaceRef = { id, name: other.name, url, kind: "dm" };
     await addSpace(env, me, ref);
     return json(ref);
@@ -193,8 +190,16 @@ export async function handleCrew(req: Request, env: Env, url: URL, me: string | 
     if (await team(env, b.space).has(b.space, target)) return json({ ok: true, already: true });
     const from = await profile(env, me);
     const waiting = await getJSON<Invite[]>(env, `cinv:${target}`, []);
-    if (!waiting.some((i) => i.space === b.space)) {
-      const inv: Invite = { id: rid(), space: b.space, spaceName: space.name, from: from.name, at: Date.now(), role, channels: (b.channels ?? []).filter((c) => typeof c === "string").slice(0, 50) };
+    const channels = (Array.isArray(b.channels) ? b.channels : []).filter((c) => typeof c === "string").slice(0, 50);
+    const have = waiting.find((i) => i.space === b.space);
+    if (have) {
+      // Asked again with another role or other channels: the invite that's waiting becomes that. Only an admin's word changes it.
+      if (space.boss && ((have.role ?? "member") !== role || JSON.stringify(have.channels ?? []) !== JSON.stringify(channels))) {
+        Object.assign(have, { role, channels, from: from.name, spaceName: space.name });
+        await env.KEEL.put(`cinv:${target}`, JSON.stringify(waiting));
+      }
+    } else {
+      const inv: Invite = { id: rid(), space: b.space, spaceName: space.name, from: from.name, at: Date.now(), role, channels };
       await env.KEEL.put(`cinv:${target}`, JSON.stringify([inv, ...waiting].slice(0, 50)));
       await alert(env, target, "Invite to join " + space.name, `${from.name} invited you to ${space.name}. Tap to join.`, "com.keel.app://messages");
     }

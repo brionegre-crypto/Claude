@@ -137,11 +137,18 @@ export class SpaceChat extends DurableObject<Env> {
     this.sql.exec(`INSERT INTO member (sub, uid, name, role, status, channels, notify, share, health, joined, seen, v2) VALUES (?, ?, ?, ?, ?, ?, 'all', '{}', NULL, ?, 0, 0)
       ON CONFLICT (sub) DO UPDATE SET name = excluded.name, role = excluded.role, status = excluded.status, channels = excluded.channels, joined = excluded.joined`,
       sub, hex(6), name.slice(0, 40) || "Member", role, status, JSON.stringify(channels), Date.now());
-    // What was said before you came isn't unread.
-    for (const c of this.rows(`SELECT id FROM channel`)) {
-      const last = this.rows(`SELECT MAX(id) AS m FROM msg WHERE channel = ?`, c.id)[0].m ?? 0;
-      this.sql.exec(`INSERT OR IGNORE INTO mark VALUES (?, ?, ?)`, sub, c.id, last);
+    this.caughtUp(sub, this.rows(`SELECT id FROM channel`).map((c) => c.id as string));
+  }
+  /** What was said before you came isn't unread. */
+  private caughtUp(sub: string, channels: string[]) {
+    for (const c of channels) {
+      const last = this.rows(`SELECT MAX(id) AS m FROM msg WHERE channel = ?`, c)[0].m ?? 0;
+      this.sql.exec(`INSERT INTO mark VALUES (?, ?, ?) ON CONFLICT (sub, channel) DO UPDATE SET last = MAX(last, excluded.last)`, sub, c, last);
     }
+  }
+  private channelsOf(sub: string): string[] {
+    const me = this.meFor(sub);
+    return me?.sub ? this.rows(`SELECT id FROM channel`).map((c) => c.id as string).filter((c) => this.inChannel(me, c)) : [];
   }
   private member(sub: string): Row | undefined { return this.rows(`SELECT * FROM member WHERE sub = ?`, sub)[0]; }
   private active(): Row[] { return this.rows(`SELECT * FROM member WHERE status = 'active' ORDER BY joined`); }
@@ -161,6 +168,15 @@ export class SpaceChat extends DurableObject<Env> {
     }
   }
 
+  /** Opening a direct message. If you had left it you're back, with what was written meanwhile unread; the other person isn't pulled back in. */
+  async openDM(id: string, me: { sub: string; name: string }, other: { sub: string; name: string }): Promise<{ created: boolean }> {
+    if (!this.meta("seeded")) { await this.create(id, "Direct message", [me, other], "dm", true); return { created: true }; }
+    this.id = id;
+    if (!this.member(me.sub)) this.put(me.sub, me.name, "owner", "active");
+    else this.sql.exec(`UPDATE member SET status = 'active', name = ? WHERE sub = ? AND status = 'left'`, me.name.slice(0, 40) || "Member", me.sub);
+    return { created: false };
+  }
+
   /** You followed the team's link. Someone who was removed can only come back by invitation. */
   async joinByLink(id: string, sub: string, name: string): Promise<{ status: "active" | "pending" | "no"; name: string }> {
     if (!(await this.seed(id))) return { status: "no", name: "" };
@@ -178,12 +194,12 @@ export class SpaceChat extends DurableObject<Env> {
     return { status: open ? "active" : "pending", name: this.name };
   }
 
-  async mayInvite(id: string, sub: string, role: Role): Promise<{ ok: boolean; name: string }> {
-    if (!(await this.seed(id)) || this.dm) return { ok: false, name: "" };
+  async mayInvite(id: string, sub: string, role: Role): Promise<{ ok: boolean; boss: boolean; name: string }> {
+    if (!(await this.seed(id)) || this.dm) return { ok: false, boss: false, name: "" };
     const me = this.meFor(sub);
     const boss = me?.role === "owner" || me?.role === "admin";
     const ok = !!me && (boss || (me.role === "member" && this.settings.invite === "members" && role === "member"));
-    return { ok, name: this.name };
+    return { ok, boss, name: this.name };
   }
   async has(id: string, sub: string): Promise<boolean> { return (await this.seed(id)) && this.member(sub)?.status === "active"; }
 
@@ -483,12 +499,14 @@ export class SpaceChat extends DurableObject<Env> {
       const role = String(b.role) as Role;
       if (role === "owner" && me.role !== "owner") return no("Only an owner can make someone an owner.");
       if (m.role === "owner" && role !== "owner" && owners < 2) return no("Make someone else the owner first.", 409);
+      const before = this.channelsOf(sub);
       this.sql.exec(`UPDATE member SET role = ?, channels = ? WHERE uid = ?`, role, JSON.stringify(role === "guest" ? list(b.channels) : []), uid);
+      this.caughtUp(sub, this.channelsOf(sub).filter((c) => !before.includes(c)));
     }
     return json(this.overview(this.meFor(me.sub)!));
   }
 
-  private channel(me: Me, cid: string | undefined, b: Record<string, unknown>): Response {
+  private async channel(me: Me, cid: string | undefined, b: Record<string, unknown>): Promise<Response> {
     if (!me.sub || this.dm || me.role === "guest") return no("You can't change channels here.");
     if (!this.boss(me) && this.settings.channels !== "members") return no("Only admins can change channels here.");
     const name = str(b.name, 40).trim().replace(/^#+/, "").trim();
@@ -504,15 +522,25 @@ export class SpaceChat extends DurableObject<Env> {
       if (b.delete === true) {
         if (cid === "general") return no("Every team keeps one channel.", 400);
         if (!this.boss(me) && c.by !== me.uid) return no("Only admins can delete this channel.");
+        // Its pages first: if one can't be erased the channel is still here to try again. Repeats for any added meanwhile.
+        for (let pages; (pages = this.rows(`SELECT id FROM item WHERE channel = ? AND kind IN ('note', 'meeting')`, cid).map((p) => p.id as string)).length;) {
+          await Promise.all(pages.map((p) => this.env.DOCS.get(this.env.DOCS.idFromName(p)).erase(p)));
+          for (const p of pages) this.sql.exec(`DELETE FROM item WHERE id = ?`, p);
+        }
         this.sql.exec(`DELETE FROM react WHERE msg IN (SELECT id FROM msg WHERE channel = ?)`, cid);
         this.sql.exec(`DELETE FROM msg WHERE channel = ?`, cid);
         this.sql.exec(`DELETE FROM chunk WHERE file IN (SELECT id FROM item WHERE channel = ?)`, cid);
         this.sql.exec(`DELETE FROM item WHERE channel = ?`, cid);
         this.sql.exec(`DELETE FROM ptask WHERE channel = ?`, cid);
+        this.sql.exec(`DELETE FROM mark WHERE channel = ?`, cid);
         this.sql.exec(`DELETE FROM channel WHERE id = ?`, cid);
       } else {
         if (name) this.sql.exec(`UPDATE channel SET name = ? WHERE id = ?`, name, cid);
-        if (c.private && Array.isArray(b.people)) this.sql.exec(`UPDATE channel SET people = ? WHERE id = ?`, JSON.stringify([...new Set([me.uid, ...people])]), cid);
+        if (c.private && Array.isArray(b.people)) {
+          const before = parse<string[]>(c.people, []);
+          this.sql.exec(`UPDATE channel SET people = ? WHERE id = ?`, JSON.stringify([...new Set([me.uid, ...people])]), cid);
+          for (const m of this.active()) if (people.includes(m.uid as string) && !before.includes(m.uid as string)) this.caughtUp(m.sub as string, [cid]);
+        }
       }
     }
     return json(this.overview(me));
@@ -787,6 +815,7 @@ export class SpaceChat extends DurableObject<Env> {
     const blocks = Array.isArray(b.blocks) ? b.blocks.slice(0, 2000) : [];
     const doc = this.env.DOCS.get(this.env.DOCS.idFromName(pid));
     await doc.start(pid, title, blocks as { id: string }[], this.locked ? this.id : null);
+    if (channel && !this.inChannel(me, channel)) { await doc.erase(pid); return no("That channel is gone.", 404); }   // deleted meanwhile
     this.save(me, pid, b.kind === "meeting" ? "meeting" : "note", title, {}, channel, str(b.perm, 5));
     return json({ id: pid });
   }

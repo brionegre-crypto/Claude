@@ -26,6 +26,7 @@ export class SharedDoc extends DurableObject<Env> {
     if (this.page) return this.page;
     const stored = await this.ctx.storage.get<Page>("page");
     if (stored) { this.page = stored; return stored; }
+    if (await this.ctx.storage.get("gone")) return null;      // the plain copy can linger for a minute after it's deleted
     // Pages made before this lived in plain storage: bring them over once.
     const old = await this.env.KEEL.get(`spage:${id}`, "json") as Page | null;
     if (old) { this.page = { ...old, blocks: (old.blocks ?? []) as Block[] }; await this.ctx.storage.put("page", this.page); }
@@ -56,6 +57,7 @@ export class SharedDoc extends DurableObject<Env> {
   async erase(id: string): Promise<void> {
     this.page = null;
     await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put("gone", true);
     await this.env.KEEL.delete(`spage:${id}`);
   }
 
