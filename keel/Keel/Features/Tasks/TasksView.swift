@@ -429,6 +429,7 @@ struct TasksView: View {
                         }
                         Button("Print this list", systemImage: "printer") { printList() }
                         NavigationLink { LazyView(TasksCustomizeView()) } label: { Label("Tasks settings: layout, sections, list…", systemImage: "slider.horizontal.3") }
+                        NavigationLink { LazyView(TaskCleanupView()) } label: { Label("Delete from a list…", systemImage: "text.badge.minus") }
                         NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
                         Button("Delete completed tasks…", systemImage: "trash.slash") {
                             doneCount = (try? ctx.fetchCount(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isDone }))) ?? 0

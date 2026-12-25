@@ -258,6 +258,7 @@ struct TasksCustomizeView: View {
                 NavigationLink { LazyView(TaskSettings()) } label: { Label("Default list, alerts and alarms", systemImage: "bell") }
                 NavigationLink { LazyView(TaskDurationSettings()) } label: { Label("Default task length", systemImage: "clock") }
                 NavigationLink { LazyView(SwipeSettingsView()) } label: { Label("Swipe actions", systemImage: "hand.draw") }
+                NavigationLink { LazyView(TaskCleanupView()) } label: { Label("Delete from a list…", systemImage: "text.badge.minus") }
                 NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
             }
         }

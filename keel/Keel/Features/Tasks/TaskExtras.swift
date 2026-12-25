@@ -33,6 +33,12 @@ enum TaskTrash {
         LocalLog.save(Array(list.suffix(300)), key)
         return d
     }
+    /// Many at once: out of Tasks, Reminders and the calendar in one go, with a copy of each kept here.
+    @MainActor static func move(_ tasks: [TaskItem], ctx: ModelContext) -> [DeletedTask] {
+        let kept = tasks.map { keep($0) }
+        TaskActions.deleteForever(tasks, ctx: ctx)
+        return kept
+    }
     @discardableResult
     static func restore(_ d: DeletedTask, ctx: ModelContext) -> TaskItem {
         let r = TaskItem(title: d.title, dueDate: d.due, priority: d.priority)

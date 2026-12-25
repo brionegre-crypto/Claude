@@ -657,4 +657,14 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(second.todo.first?["at"] as? String, "2026-01-05T10:05:00.000Z")
         XCTAssertEqual(ClaudeBridge.unseen([a, b], done: second.done).todo.count, 0)
     }
+
+    // Tasks → ⋯ → Delete from a list: whole titles only, and a title in two lists is left for you to choose.
+    func testDeletingFromAPastedList() {
+        let open = [CleanupText.Open(title: "Mop floors", list: "Household"), .init(title: "Empty trash", list: "Household"),
+                    .init(title: "Empty trash", list: "Bathroom"), .init(title: "Check Sam’s bag", list: "Weekly"), .init(title: "Tips: read", list: "Weekly")]
+        XCTAssertEqual(CleanupText.find("- [ ] mop  floors\nMop\nEmpty trash", in: open), .init(sure: [0], check: [1, 2], missing: ["Mop"]))
+        XCTAssertEqual(CleanupText.find("Empty trash [Bathroom]\nCheck Sam's bag\nTips: read", in: open), .init(sure: [2, 3, 4]))
+        XCTAssertEqual(CleanupText.find("Household:\n1. Empty trash\n\nEverything in Weekly.\nEverything in Garden", in: open),
+                       .init(sure: [1, 3, 4], missing: ["Everything in Garden"]))
+    }
 }

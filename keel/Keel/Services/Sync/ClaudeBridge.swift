@@ -219,8 +219,7 @@ enum ClaudeBridge {
         let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
         let gone = open.filter { isMatch(title: $0.title, list: $0.listName, asked: asked) }
         guard !gone.isEmpty else { return }
-        let kept = gone.map { TaskTrash.keep($0) }
-        TaskActions.deleteForever(gone, ctx: ctx)           // out of Tasks, Reminders and the calendar; the copies stay in Recently deleted
+        let kept = TaskTrash.move(gone, ctx: ctx)
         let n = kept.count == 1 ? "1 task" : "\(kept.count) tasks"
         UndoCenter.shared.offer("Claude deleted \(n)", seconds: 8, undo: { for k in kept { TaskTrash.restore(k, ctx: ctx) } })
         notify("Claude deleted \(n)", "They're in Tasks → ⋯ → Recently deleted for 30 days.", link: "com.keel.app://tasks")
