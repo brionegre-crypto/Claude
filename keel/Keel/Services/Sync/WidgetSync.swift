@@ -32,7 +32,7 @@ enum WidgetSync {
         let endOfDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now))!
         let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
         let dueToday = open.filter { ($0.dueDate ?? .distantFuture) < endOfDay }
-        let doneToday = Recent.tasksDoneToday(ctx, open: open)
+        let doneToday = RecentData.tasksDoneToday(ctx, open: open)
         let med = nextMed(ctx)
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
         let next = ADHDCoach.nextThing(tasks: open, energy: energy)
@@ -100,7 +100,7 @@ enum WidgetSync {
         let weekday = cal.component(.weekday, from: Date())
         let stacks = ((try? ctx.fetch(FetchDescriptor<HabitStack>())) ?? []).filter { $0.isActive && $0.weekdays.contains(weekday) }
         let ids = Set(stacks.map(\.id))
-        let doneToday = Set(Recent.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.map(\.habitId))
+        let doneToday = Set(RecentData.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.map(\.habitId))
         return ((try? ctx.fetch(FetchDescriptor<Habit>())) ?? [])
             .filter { $0.stackId.map(ids.contains) ?? false }
             .sorted { $0.orderInStack < $1.orderInStack }
@@ -111,7 +111,7 @@ enum WidgetSync {
     /// The next untaken dose today.
     private static func nextMed(_ ctx: ModelContext) -> (name: String, at: Date)? {
         let cal = Calendar.current
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         let due = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive).flatMap { m in
             m.times.compactMap { slot -> (String, Date)? in
                 guard MedEngine.taken(m, slot: slot, doses: doses) == nil,
@@ -125,7 +125,7 @@ enum WidgetSync {
     private static func medsLeft(_ ctx: ModelContext) -> Int? {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         guard !meds.isEmpty else { return nil }
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         return meds.flatMap { m in m.times.filter { MedEngine.taken(m, slot: $0, doses: doses) == nil } }.count
     }
 

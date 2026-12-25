@@ -34,7 +34,7 @@ struct AgendaTool: Tool {
             let tasks = ((try? Store.ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? [])
                 .filter { ($0.dueDate.map { $0 < next } ?? false) }
                 .map { "\($0.title)\($0.hasDueTime ? " at \($0.dueDate!.formatted(date: .omitted, time: .shortened))" : "")\($0.dueDate! < day ? " (overdue)" : "")" }
-            let mail = Recent.unread(Store.ctx)
+            let mail = RecentData.unread(Store.ctx)
                 .filter { ($0.category == .important || $0.category == .actionable) && !MailNoise.isAutomated($0) }
                 .prefix(5).map { "\($0.fromName.isEmpty ? $0.from : $0.fromName): \($0.aiSummary ?? $0.subject)" }
             let promises = ((try? Store.ctx.fetch(FetchDescriptor<Commitment>())) ?? [])
@@ -310,12 +310,12 @@ struct LifeInfoTool: Tool {
                 return KeelWeather.shared.today?.plannerLine ?? "Weather isn't available right now."
             case let t where t.contains("habit"):
                 let today = cal.startOfDay(for: Date())
-                let logs = Recent.habitLogs(ctx).filter { $0.day == today }
+                let logs = RecentData.habitLogs(ctx).filter { $0.day == today }
                 let habits = (try? ctx.fetch(FetchDescriptor<Habit>())) ?? []
                 return habits.map { h in "\(h.name): \(logs.contains { $0.habitId == h.id } ? "done today" : "not yet"), streak \(h.currentStreak)" }.joined(separator: "; ")
             case let t where t.contains("focus"):
                 let week = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: Date()))!
-                let mins = Recent.focus(ctx, since: week).filter { $0.startedAt >= week && $0.endedAt != nil }
+                let mins = RecentData.focus(ctx, since: week).filter { $0.startedAt >= week && $0.endedAt != nil }
                     .reduce(0) { $0 + Int($1.endedAt!.timeIntervalSince($1.startedAt) / 60) }
                 return "Focused \(mins / 60)h \(mins % 60)m in the last 7 days."
             case let t where t.contains("mood"):

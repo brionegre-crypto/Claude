@@ -25,7 +25,7 @@ enum MedEngine {
     /// marked tonight's as taken and silenced its reminder).
     static func take(_ m: Medication, slot: Int, when: Date = Date(), ctx: ModelContext) {
         let day = Calendar.current.startOfDay(for: when)
-        let all = Recent.doses(ctx, since: day)
+        let all = RecentData.doses(ctx, since: day)
         guard taken(m, slot: slot, on: day, doses: all) == nil else { return }
         ctx.insert(MedDose(medicationId: m.id, slot: slot, day: day))
         if let left = m.pillsLeft { m.pillsLeft = max(0, left - 1) }
@@ -94,7 +94,7 @@ enum MedEngine {
 
     private static func requests(ctx: ModelContext) -> [UNNotificationRequest] {
         let meds = (try? ctx.fetch(FetchDescriptor<Medication>())) ?? []
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         let cal = Calendar.current
         var out: [UNNotificationRequest] = []
         for m in meds where m.isActive && m.remind {
@@ -133,7 +133,7 @@ enum MedEngine {
     static func statusSentence(ctx: ModelContext) -> String {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
         guard !meds.isEmpty else { return "You haven't added any medications in Keel." }
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
         let nowMin = (now.hour ?? 0) * 60 + (now.minute ?? 0)
         var parts: [String] = []

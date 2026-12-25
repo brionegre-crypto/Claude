@@ -192,7 +192,7 @@ enum MedSafety {
     static func checkMissed(ctx: ModelContext) async {
         guard let board = alertBoard else { return }
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter { $0.isActive && $0.remind }
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         let cal = Calendar.current
         let day = cal.startOfDay(for: Date())
         let nowMin = cal.component(.hour, from: Date()) * 60 + cal.component(.minute, from: Date())

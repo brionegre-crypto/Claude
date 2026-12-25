@@ -106,7 +106,7 @@ struct InboxSummaryIntent: AppIntent {
     static let title: LocalizedStringResource = "Check Keel Inbox"
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let mail = Recent.unread(KeelStore.container.mainContext)
+        let mail = RecentData.unread(KeelStore.container.mainContext)
             .filter { ($0.category == .important || $0.category == .actionable) }
             .sorted { $0.priorityScore > $1.priorityScore }
         guard !mail.isEmpty else { return .result(dialog: "Nothing important waiting. Inbox is calm.") }
@@ -198,7 +198,7 @@ enum MedsLogger {
     static func logNext(name: String, ctx: ModelContext) -> String {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
             .filter { name.isEmpty || $0.name.lowercased().contains(name.lowercased()) }
-        let doses = Recent.doses(ctx)
+        let doses = RecentData.doses(ctx)
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
         let nowMin = (now.hour ?? 0) * 60 + (now.minute ?? 0)
         let next = meds.flatMap { m in m.times.sorted().map { (m, $0) } }

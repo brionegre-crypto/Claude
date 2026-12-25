@@ -28,7 +28,7 @@ enum MeetingPrep {
         let emails = Set(people.map(\.email).filter { !$0.isEmpty })
         let names = people.map(\.name).compactMap { $0.split(separator: " ").first.map { String($0).lowercased() } }.filter { $0.count > 2 }
         let titleWords = (e.title ?? "").lowercased().split(separator: " ").map(String.init).filter { $0.count > 3 }
-        let mail = (emails.isEmpty ? [] : Recent.mail(ctx, days: 45))
+        let mail = (emails.isEmpty ? [] : RecentData.mail(ctx, days: 45))
             .filter { emails.contains($0.from.lowercased()) }
             .prefix(6)
         let eventId = e.eventIdentifier

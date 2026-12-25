@@ -3,7 +3,7 @@ import SwiftData
 
 /// Reads only the days a job needs, straight from the database. Widgets, the watch and medicine checks used to load
 /// everything ever logged and then keep today's.
-enum Recent {
+enum RecentData {
     private static var today: Date { Calendar.current.startOfDay(for: Date()) }
 
     static func doses(_ ctx: ModelContext, since: Date? = nil) -> [MedDose] {

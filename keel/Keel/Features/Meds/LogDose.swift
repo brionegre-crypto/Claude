@@ -36,7 +36,7 @@ enum MedLog {
     @discardableResult
     static func log(_ m: Medication, slot: Int?, at time: Date, ctx: ModelContext) -> MedDose {
         let day = Calendar.current.startOfDay(for: time)
-        let all = Recent.doses(ctx, since: day)
+        let all = RecentData.doses(ctx, since: day)
         let s: Int
         if let slot, MedEngine.taken(m, slot: slot, on: day, doses: all) == nil { s = slot }
         else { s = extraSlot(at: time, existing: all, medId: m.id, day: day) }

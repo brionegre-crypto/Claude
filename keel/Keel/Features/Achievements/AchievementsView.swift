@@ -21,11 +21,11 @@ enum Momentum {
     static func today(ctx: ModelContext) -> Score {
         let cal = Calendar.current
         let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
-        let tasks = Recent.tasksDoneToday(ctx, open: open)
-        let focus = Recent.focus(ctx).filter { cal.isDateInToday($0.startedAt) && $0.endedAt != nil }
+        let tasks = RecentData.tasksDoneToday(ctx, open: open)
+        let focus = RecentData.focus(ctx).filter { cal.isDateInToday($0.startedAt) && $0.endedAt != nil }
             .reduce(0) { $0 + Int(($1.endedAt!.timeIntervalSince($1.startedAt)) / 60) }
-        let habits = Recent.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.count
-        let checked = Recent.checkIns(ctx).contains { cal.isDateInToday($0.day) }
+        let habits = RecentData.habitLogs(ctx).filter { cal.isDateInToday($0.day) }.count
+        let checked = RecentData.checkIns(ctx).contains { cal.isDateInToday($0.day) }
         let s = Score(total: 0, tasks: min(40, tasks * 10), focus: min(30, focus / 2), habits: min(20, habits * 5), checkIn: checked ? 10 : 0)
         return Score(total: s.tasks + s.focus + s.habits + s.checkIn, tasks: s.tasks, focus: s.focus, habits: s.habits, checkIn: s.checkIn)
     }
