@@ -85,8 +85,52 @@ final class SettingsSync {
         pending = Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
+            pending = nil
             push(overwrite: true, deleteMissing: true)
         }
+    }
+
+    /// Sends what's waiting now, as you leave Keel: the two-second wait stopped with the app, so something logged just
+    /// before you put the phone down didn't go up until you next opened Keel.
+    func flush(always: Bool = false) {
+        guard started, always || pending != nil else { return }
+        pending?.cancel()
+        pending = nil
+        push(overwrite: true, deleteMissing: true)
+        kvs.synchronize()
+    }
+
+    /// Drinks are combined, never replaced or cleared: each device adds its own through the day.
+    private static let combined = [Drinks.key, Drinks.removedKey]
+    private func absorbDrinks() {
+        var changed = false
+        let mineGone = Drinks.removed
+        if let theirs = kvs.array(forKey: Self.prefix + Drinks.removedKey) as? [String] {
+            let both = Drinks.mergeRemoved(mine: mineGone, theirs: theirs)
+            if both != mineGone {
+                defaults.set(both, forKey: Drinks.removedKey)
+                for id in Set(both).subtracting(mineGone) {
+                    if let u = UUID(uuidString: id) { Task { await WaterHealth.remove(u) } }     // this device may be the one that saved it
+                }
+                changed = true
+            }
+            if both != theirs { sent[Drinks.removedKey] = nil }
+        }
+        let gone = Set(Drinks.removed)
+        let mine = defaults.data(forKey: Drinks.key)
+        if let theirs = kvs.data(forKey: Self.prefix + Drinks.key), theirs != mine {
+            let both = Drinks.merge(mine: mine, theirs: theirs, gone: gone)
+            if let both, both != mine { defaults.set(both, forKey: Drinks.key); changed = true }
+            if both != theirs { sent[Drinks.key] = nil }          // iCloud is missing some of ours: send them again
+        }
+        let left = Drinks.all.filter { !gone.contains($0.id.uuidString) }
+        if left.count != Drinks.all.count { Drinks.all = left; changed = true }
+        if changed { waterArrived() }
+    }
+    /// Water from another device: every water card and today's reminders catch up at once.
+    private func waterArrived() {
+        WaterHealth.announce()
+        Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge() }
     }
 
     private func blob(_ v: Any) -> Data? {
@@ -108,6 +152,7 @@ final class SettingsSync {
         // Stamp only when something went up: the stamp is itself a settings write, so stamping every time
         // scheduled another push 2 s later, forever (a main-thread pass over every setting every 2 seconds).
         defer { if changed { stamp() } }
+        absorbDrinks()                                         // before sending: iCloud may hold drinks this device hasn't seen
         let mine = defaults.dictionaryRepresentation().filter { Self.syncs($0.key) }
         var used = 0
         var count = 0
@@ -140,7 +185,7 @@ final class SettingsSync {
         if deleteMissing {
             for rk in kvs.dictionaryRepresentation.keys where rk.hasPrefix(Self.prefix) {
                 let k = String(rk.dropFirst(Self.prefix.count))
-                if Self.syncs(k) && mine[k] == nil { kvs.removeObject(forKey: rk); sent[k] = nil; changed = true }    // you cleared it here
+                if Self.syncs(k) && mine[k] == nil && !Self.combined.contains(k) && k != WaterHealth.sharedKey { kvs.removeObject(forKey: rk); sent[k] = nil; changed = true }    // you cleared it here
             }
         }
     }
@@ -149,24 +194,15 @@ final class SettingsSync {
     private func pull(_ changed: [String]?, onlyMissing: Bool = false) {
         defer { stamp() }
         let keys = changed ?? Array(kvs.dictionaryRepresentation.keys)
+        if keys.contains(where: { k in Self.combined.contains { Self.prefix + $0 == k } }) { absorbDrinks(); schedulePush() }
         for rk in keys where rk.hasPrefix(Self.prefix) {
             let k = String(rk.dropFirst(Self.prefix.count))
-            guard Self.syncs(k) else { continue }
+            guard Self.syncs(k), !Self.combined.contains(k) else { continue }
             if onlyMissing && defaults.object(forKey: k) != nil { continue }
             if let v = kvs.object(forKey: rk) {
                 if let cur = defaults.object(forKey: k), blob(cur) == blob(v) { continue }
-                // Drinks logged on two devices: keep both sides' drinks instead of the last one to sync winning.
-                if k == Drinks.key, let remote = v as? Data, let merged = Drinks.merge(remote: remote) {
-                    defaults.set(merged, forKey: k)
-                    continue
-                }
-                if k == Drinks.removedKey {
-                    defaults.set(v, forKey: k)
-                    let gone = Set(Drinks.removed)
-                    if Drinks.all.contains(where: { gone.contains($0.id.uuidString) }) { Drinks.all = Drinks.all.filter { !gone.contains($0.id.uuidString) } }
-                    continue
-                }
                 defaults.set(v, forKey: k)
+                if k == WaterHealth.sharedKey { waterArrived() }
             } else if changed != nil {
                 defaults.removeObject(forKey: k)
             }

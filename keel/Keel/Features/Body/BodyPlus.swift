@@ -1,5 +1,6 @@
 import HealthKit
 import SwiftUI
+import UIKit
 import SwiftData
 import EventKit
 import UserNotifications
@@ -47,6 +48,7 @@ struct Drink: Codable, Hashable, Identifiable {
     var at: Date
     var caffeine: Int          // mg
     var water: Int             // ml
+    var unsaved: Bool? = nil   // logged where there's no Apple Health (a Mac): your iPhone saves it there
 }
 
 @MainActor
@@ -93,7 +95,7 @@ enum Drinks {
         get { LocalLog.load(key) }
         set {
             let keep = newValue.filter { $0.at > Date().addingTimeInterval(-14 * 86_400) }
-            UserDefaults.standard.set(try? JSONEncoder().encode(keep), forKey: key)
+            UserDefaults.standard.set(encode(keep), forKey: key)
         }
     }
     static var today: [Drink] { all.filter { Calendar.current.isDateInToday($0.at) }.sorted { $0.at < $1.at } }
@@ -114,8 +116,7 @@ enum Drinks {
 
     /// Water of any size (the glass, a bottle…), saved to Apple Health too.
     static func addWater(ml: Int) {
-        let d = Drink(kind: "water", at: Date(), caffeine: 0, water: ml)
-        all = all + [d]
+        let d = record("water", caffeine: 0, water: ml)
         Haptics.tap()
         scheduleWaterNudge()
         Task { await WaterHealth.save(d); await WaterHealth.refresh() }   // the first drink asks for Health, then counts other apps
@@ -124,12 +125,30 @@ enum Drinks {
     /// "Log a glass" on a reminder: Keel runs only briefly in the background, so the Apple Health save and the
     /// re-planned reminders finish before it goes back to sleep (they used to be cut off, so reminders kept coming).
     static func addWaterNow(ml: Int) async {
-        let d = Drink(kind: "water", at: Date(), caffeine: 0, water: ml)
-        all = all + [d]
+        await finish(record("water", caffeine: 0, water: ml))
+    }
+    /// The same for any drink (Siri and Shortcuts).
+    static func addNow(_ p: Preset) async {
+        if p.kind == "water" { await addWaterNow(ml: usesOunces ? 237 : p.water) } else { await finish(note(p)) }
+    }
+    private static func finish(_ d: Drink) async {
+        SettingsSync.shared.flush(always: true)              // off to your other devices before Keel sleeps
         await WaterHealth.save(d)
         await WaterHealth.refresh()
         await planWaterNudges()
-        NotificationCenter.default.post(name: WaterHealth.changed, object: nil)
+        WaterHealth.announce()
+    }
+    private static func record(_ kind: String, caffeine: Int, water: Int) -> Drink {
+        let d = Drink(kind: kind, at: Date(), caffeine: caffeine, water: water, unsaved: WaterHealth.available ? nil : true)
+        all = all + [d]
+        WaterHealth.announce()
+        return d
+    }
+    /// The same drinks always give the same bytes, so two devices never see a difference that isn't there.
+    nonisolated private static func encode(_ d: [Drink]) -> Data? {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return try? e.encode(d)
     }
 
     /// Drinks removed here (undo), so another device's copy of the log doesn't bring them back.
@@ -139,12 +158,23 @@ enum Drinks {
         set { UserDefaults.standard.set(Array(newValue.suffix(200)), forKey: removedKey) }
     }
     /// Another device's log arrived: keep every drink from both (it used to replace this device's, losing drinks).
-    static func merge(remote: Data) -> Data? {
-        guard let theirs = try? JSONDecoder().decode([Drink].self, from: remote) else { return nil }
-        let gone = Set(removed)
+    /// When one side already has everything its own bytes are kept: re-writing them made two devices answer each other
+    /// without end, until iCloud slowed all syncing down.
+    nonisolated static func merge(mine: Data?, theirs: Data, gone: Set<String>, now: Date = Date()) -> Data? {
+        guard let remote = try? JSONDecoder().decode([Drink].self, from: theirs) else { return mine }
+        let local = mine.flatMap { try? JSONDecoder().decode([Drink].self, from: $0) } ?? []
+        let oldest = now.addingTimeInterval(-14 * 86_400)
         var byId: [UUID: Drink] = [:]
-        for d in all + theirs where !gone.contains(d.id.uuidString) { byId[d.id] = d }
-        return try? JSONEncoder().encode(byId.values.filter { $0.at > Date().addingTimeInterval(-14 * 86_400) }.sorted { $0.at < $1.at })
+        for d in local + remote where d.at > oldest && !gone.contains(d.id.uuidString) { byId[d.id] = d }
+        let both = Set(byId.values)
+        if both == Set(remote) { return theirs }
+        if both == Set(local) { return mine }
+        return encode(both.sorted { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) })
+    }
+    /// Undone on either device stays undone.
+    nonisolated static func mergeRemoved(mine: [String], theirs: [String]) -> [String] {
+        let extra = mine.filter { !theirs.contains($0) }
+        return extra.isEmpty || theirs.count + extra.count > 200 ? theirs : theirs + extra
     }
 
     /// Caffeine lasts: stop about 8 hours before tonight's bedtime.
@@ -152,21 +182,25 @@ enum Drinks {
 
     static func add(_ p: Preset) {
         if p.kind == "water" { addWater(ml: usesOunces ? 237 : p.water); return }
-        let d = Drink(kind: p.kind, at: Date(), caffeine: p.caffeine, water: p.water)
-        all = all + [d]
-        Task { await WaterHealth.save(d) }
+        let d = note(p)
+        Task { await WaterHealth.save(d); await WaterHealth.refresh() }
+        Haptics.tap()
+        scheduleWaterNudge()
+    }
+    private static func note(_ p: Preset) -> Drink {
+        let d = record(p.kind, caffeine: p.caffeine, water: p.water)
         if p.caffeine > 0, Calendar.current.component(.hour, from: Date()) >= 14 {
             let k = BodyMath.dayKey(Date())
             if !(BodyEngine.shared.journal[k] ?? []).contains("Caffeine after 2 PM") { BodyEngine.shared.toggle("Caffeine after 2 PM", on: Date()) }
         }
-        Haptics.tap()
-        scheduleWaterNudge()
+        return d
     }
     static func undoLast() {
         guard let last = today.last else { return }
         removed = removed + [last.id.uuidString]
         all = all.filter { $0.id != last.id }
         Task { await WaterHealth.remove(last.id) }
+        WaterHealth.announce()
         scheduleWaterNudge()
     }
 
@@ -266,7 +300,14 @@ struct DrinksCard: View {
                     ForEach(Drinks.extras, id: \.reason) { x in
                         Text("+\(Drinks.format(x.ml)) · \(x.reason)").font(.caption2).foregroundStyle(.cyan)
                     }
-                    if !WaterHealth.otherSources.isEmpty {
+                    if WaterHealth.canConnect {
+                        Button("Count water from Apple Health", systemImage: "heart.fill") {
+                            Task { await WaterHealth.refresh(ask: true); Drinks.scheduleWaterNudge(); tick += 1 }
+                        }
+                        .font(.caption.weight(.semibold)).buttonStyle(.bordered).tint(.cyan)
+                        Text("Adds water from your Apple Watch, smart bottle and other apps, and saves yours there.")
+                            .font(.caption2).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true)
+                    } else if !WaterHealth.otherSources.isEmpty {
                         Text("Includes " + WaterHealth.otherSources.joined(separator: ", ")).font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                     } else if WaterHealth.lastChecked != nil {
                         Text("No water from other apps today. Using HidrateSpark? Turn on Apple Health → Water in its settings, and in iPhone Settings → Health → Data Access → Keel, allow Water.")
@@ -420,80 +461,153 @@ struct MoodBodyCard: View {
 enum WaterHealth {
     private static let store = HKHealthStore()
     private static let water = HKQuantityType(.dietaryWater), caffeine = HKQuantityType(.dietaryCaffeine)
-    /// Water other apps logged today (ml). Refreshed when Body opens.
-    static var otherAppsToday = 0
+    static var available: Bool { HKHealthStore.isHealthDataAvailable() }
+    private static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
-    /// Asks once for saving water and caffeine and for READING water (so HidrateSpark, your Apple Watch and other
-    /// apps count). Asking only when saving was undecided meant phones that had answered before never got the
-    /// reading question, and water from other apps stayed at zero.
+    // MARK: What other apps logged today
+
+    private struct Found: Equatable { var day: String; var ml: Int; var names: [String] }
+    private static var found: Found?
+    /// Your iPhone's count, synced so a Mac (which has no Apple Health) and an iPad show the same total. It carries its
+    /// day, so yesterday's water never counts this morning.
+    static let sharedKey = "drinks.health"
+    private static var shared: Found? {
+        guard let d = UserDefaults.standard.dictionary(forKey: sharedKey), let day = d["day"] as? String, let ml = d["ml"] as? Int else { return nil }
+        return Found(day: day, ml: ml, names: d["from"] as? [String] ?? [])
+    }
+    private static var current: Found? {
+        let day = BodyMath.dayKey(Date())
+        if let f = found, f.day == day, f.ml > 0 || isPhone { return f }
+        guard let s = shared, s.day == day else { return nil }
+        return s
+    }
+    static var otherAppsToday: Int { current?.ml ?? 0 }
+    /// Names of the other apps that logged water today (e.g. "HidrateSpark"), for the water card.
+    static var otherSources: [String] { current?.names ?? [] }
+
+    // MARK: Permission
+
+    /// Health hasn't been asked about water on this device yet, so other apps' water can't be counted: the card offers it.
+    static var canConnect = false
+
+    /// Asks Health itself whether its permission sheet still needs showing. (Keel used to keep its own "asked" note, which
+    /// was also set when the question couldn't be shown, such as from a reminder's Log a glass: then it was never asked.)
+    nonisolated private static func needsAsking() async -> Bool {
+        let share: Set<HKSampleType> = [HKQuantityType(.dietaryWater), HKQuantityType(.dietaryCaffeine)]
+        let read: Set<HKObjectType> = [HKQuantityType(.dietaryWater), HKQuantityType(.dietaryCaffeine)]
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            HKHealthStore().getRequestStatusForAuthorization(toShare: share, read: read) { @Sendable status, _ in
+                c.resume(returning: status == .shouldRequest)
+            }
+        }
+    }
+    /// Shows the sheet if it's needed and Keel is on screen. True when Keel may save water.
     private static func authorize() async -> Bool {
-        guard HKHealthStore.isHealthDataAvailable() else { return false }
-        let d = UserDefaults.standard
-        if store.authorizationStatus(for: water) == .notDetermined || !d.bool(forKey: "water.health.asked.v3") {
+        guard available else { return false }
+        if await needsAsking(), UIApplication.shared.applicationState == .active {
             try? await store.requestAuthorization(toShare: [water, caffeine], read: [water, caffeine])
-            d.set(true, forKey: "water.health.asked.v3")
         }
         return store.authorizationStatus(for: water) == .sharingAuthorized
     }
 
-    /// Names of the other apps that logged water today (e.g. "HidrateSpark"), for the water card.
-    static var otherSources: [String] = []
+    // MARK: Saving
 
-    static func save(_ d: Drink) async {
-        guard await authorize() else { return }
+    @discardableResult
+    static func save(_ d: Drink) async -> Bool {
+        guard await authorize() else { return false }
+        return await write(d)
+    }
+    private static func write(_ d: Drink) async -> Bool {
         let meta: [String: Any] = [HKMetadataKeyExternalUUID: d.id.uuidString]
         var samples: [HKQuantitySample] = []
         if d.water > 0 { samples.append(HKQuantitySample(type: water, quantity: HKQuantity(unit: .literUnit(with: .milli), doubleValue: Double(d.water)), start: d.at, end: d.at, metadata: meta)) }
         if d.caffeine > 0, store.authorizationStatus(for: caffeine) == .sharingAuthorized {
             samples.append(HKQuantitySample(type: caffeine, quantity: HKQuantity(unit: .gramUnit(with: .milli), doubleValue: Double(d.caffeine)), start: d.at, end: d.at, metadata: meta))
         }
-        if !samples.isEmpty { try? await store.save(samples) }
+        guard !samples.isEmpty else { return true }
+        do { try await store.save(samples); return true } catch { return false }
     }
 
     static func remove(_ id: UUID) async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+        guard available else { return }
         let pred = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, allowedValues: [id.uuidString])
         for t in [water, caffeine] where store.authorizationStatus(for: t) == .sharingAuthorized {
             _ = try? await store.deleteObjects(of: t, predicate: pred)
         }
     }
 
-    /// Today's water from other apps (not Keel's own entries, which are already counted).
-    /// `ask`: allowed to show the Health permission sheet (only from Body or when you log a drink, never at launch).
-    static func refresh(ask: Bool = false) async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
-        if ask { _ = await authorize() } else if !UserDefaults.standard.bool(forKey: "water.health.asked.v3") { return }
-        let start = Calendar.current.startOfDay(for: Date())
-        let pred = HKQuery.predicateForSamples(withStart: start, end: Date().addingTimeInterval(60))
-        let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
-        guard let found = try? await desc.result(for: store) else { return }
-        // Skip only the drinks this iPhone already counts (matched by their id). Skipping everything "from Keel" also
-        // dropped water logged with Keel on your Apple Watch or another device: water that never showed up here.
-        let local = Set(await MainActor.run { Drinks.today.map(\.id.uuidString) })
-        let others = found.filter { s in !((s.metadata?[HKMetadataKeyExternalUUID] as? String).map(local.contains) ?? false) }
-        let total = Int(others.reduce(0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) })
-        let names = Array(Set(others.map { $0.sourceRevision.source.name })).sorted()
-        lastChecked = Date()
-        if total != otherAppsToday || names != otherSources {
-            otherAppsToday = total
-            otherSources = names
-            await MainActor.run { NotificationCenter.default.post(name: changed, object: nil) }     // water cards redraw
+    /// Drinks logged on your Mac can't reach Apple Health from there: your iPhone saves each of them, once.
+    private static let sentKey = "water.health.sent"      // stays on this device
+    private static func saveFromOtherDevices() async {
+        guard isPhone, store.authorizationStatus(for: water) == .sharingAuthorized else { return }
+        for d in Drinks.all where d.unsaved == true {
+            var sent = UserDefaults.standard.stringArray(forKey: sentKey) ?? []
+            guard !sent.contains(d.id.uuidString) else { continue }
+            sent.append(d.id.uuidString)                   // noted first, so two refreshes at once don't save it twice
+            UserDefaults.standard.set(Array(sent.suffix(500)), forKey: sentKey)
+            if await write(d) == false {
+                let left = (UserDefaults.standard.stringArray(forKey: sentKey) ?? []).filter { $0 != d.id.uuidString }
+                UserDefaults.standard.set(left, forKey: sentKey)
+            }
         }
     }
 
-    /// Posted when water from Apple Health changes, so every water card shows it at once.
+    // MARK: Counting
+
+    /// Today's water from other apps (not Keel's own entries, which are already counted).
+    /// `ask`: allowed to show the Health permission sheet (only when you tap for it, never at launch).
+    static func refresh(ask: Bool = false) async {
+        guard available else { return }
+        if ask { _ = await authorize() }
+        let waiting = await needsAsking()
+        if waiting != canConnect { canConnect = waiting; announce() }
+        guard !waiting else { return }
+        startObserving()
+        await saveFromOtherDevices()
+        let now = Date()
+        let pred = HKQuery.predicateForSamples(withStart: Calendar.current.startOfDay(for: now), end: now.addingTimeInterval(60))
+        let desc = HKSampleQueryDescriptor(predicates: [.quantitySample(type: water, predicate: pred)], sortDescriptors: [])
+        guard let samples = try? await desc.result(for: store) else { return }
+        // Skip only the drinks this device already counts (matched by their id), and ones you undid. Skipping everything
+        // "from Keel" also dropped water logged with Keel on another device: water that never showed up here.
+        let known = Set(Drinks.today.map(\.id.uuidString)).union(Drinks.removed)
+        let others = samples.filter { s in
+            guard let id = s.metadata?[HKMetadataKeyExternalUUID] as? String else { return true }
+            return !known.contains(id)
+        }
+        let total = others.reduce(0.0) { $0 + $1.quantity.doubleValue(for: .literUnit(with: .milli)) }
+        let names = Array(Set(others.map { $0.sourceRevision.source.name })).sorted()
+        lastChecked = now
+        let before = current
+        let f = Found(day: BodyMath.dayKey(now), ml: Int(total.rounded()), names: names)
+        found = f
+        if isPhone, shared != f {
+            let out: [String: Any] = ["day": f.day, "ml": f.ml, "from": f.names]
+            UserDefaults.standard.set(out, forKey: sharedKey)
+        }
+        if before != current { announce() }
+    }
+
+    /// Posted when today's water changes from anywhere, so every water card shows it at once.
     static let changed = Notification.Name("keel.water.changed")
+    static func announce() { NotificationCenter.default.post(name: changed, object: nil) }
     static var lastChecked: Date?
     private static var observer: HKObserverQuery?
 
     /// While Keel runs, Apple Health tells it the moment new water arrives (your HidrateSpark syncing, a glass on
-    /// your Apple Watch): the total updates and the day's reminders re-plan, without reopening Keel.
-    static func startObserving() {
-        guard observer == nil, HKHealthStore.isHealthDataAvailable(), UserDefaults.standard.bool(forKey: "water.health.asked.v3") else { return }
-        let q = HKObserverQuery(sampleType: water, predicate: nil) { _, done, _ in
+    /// your Apple Watch): the total updates and the day's reminders re-plan, without reopening Keel. Starts as soon as
+    /// you allow Health, and again after an error.
+    private static func startObserving() {
+        guard observer == nil else { return }
+        let q = HKObserverQuery(sampleType: water, predicate: nil) { _, done, error in
+            let failed = error != nil
             Task { @MainActor in
-                await WaterHealth.refresh()
-                Drinks.scheduleWaterNudge()
+                if failed {
+                    observer = nil
+                } else {
+                    await WaterHealth.refresh()
+                    Drinks.scheduleWaterNudge()
+                }
                 done()
             }
         }

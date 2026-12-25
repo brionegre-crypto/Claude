@@ -114,7 +114,7 @@ struct KeelApp: App {
                 #endif
                 MeetingAutopilot.syncActivity()                         // Lock Screen timer for a meeting in progress
                 KeyboardVoiceSession.shared.keelOpened()                 // keyboard mic ready without a trip to Keel (if chosen)
-                Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge(); WaterHealth.startObserving() }   // HidrateSpark, Apple Watch and other apps' water, live while Keel runs
+                Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge() }   // HidrateSpark, Apple Watch and other apps' water, live while Keel runs
                 // Shared items and the morning rollover: right after the first frame, they change what's on screen.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(300))
@@ -155,6 +155,7 @@ struct KeelApp: App {
                 }
             }
             if phase == .background {
+                SettingsSync.shared.flush()                              // a drink or setting from the last two seconds goes up now
                 SyncEngine.shared.syncOnLeave()                          // whole-library jobs now, not while you're using Keel
                 // Save now, after open pages have stored what was just typed, so nothing waits on autosave
                 // (iPhone may close Keel while it's in the background).

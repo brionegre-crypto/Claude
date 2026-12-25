@@ -530,4 +530,27 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertTrue(q.matches("The cafe's budget"))
         XCTAssertFalse(q.matches("The cafe"))
     }
+
+    // Water on two devices.
+    func testDrinksFromTwoDevicesSettle() throws {
+        let now = Date()
+        func pack(_ d: [Drink]) throws -> Data { try JSONEncoder().encode(d) }
+        let a = Drink(kind: "water", at: now.addingTimeInterval(-600), caffeine: 0, water: 250)
+        let b = Drink(kind: "water", at: now.addingTimeInterval(-60), caffeine: 0, water: 500)
+        let phone = try pack([a]), pad = try pack([b])
+        let both = try XCTUnwrap(Drinks.merge(mine: phone, theirs: pad, gone: [], now: now))
+        XCTAssertEqual(try JSONDecoder().decode([Drink].self, from: both).map(\.water), [250, 500])
+        XCTAssertEqual(Drinks.merge(mine: pad, theirs: phone, gone: [], now: now), both)      // the same on either side
+        XCTAssertEqual(Drinks.merge(mine: pad, theirs: both, gone: [], now: now), both)       // takes it as it is
+        XCTAssertEqual(Drinks.merge(mine: both, theirs: pad, gone: [], now: now), both)       // an older copy changes nothing
+        let undone = try XCTUnwrap(Drinks.merge(mine: both, theirs: pad, gone: [a.id.uuidString], now: now))
+        XCTAssertEqual(try JSONDecoder().decode([Drink].self, from: undone), [b])
+        XCTAssertEqual(Drinks.merge(mine: phone, theirs: Data("?".utf8), gone: [], now: now), phone)
+    }
+
+    func testUndoneDrinksStayUndoneOnBothDevices() {
+        XCTAssertEqual(Drinks.mergeRemoved(mine: ["a"], theirs: ["b"]), ["b", "a"])
+        XCTAssertEqual(Drinks.mergeRemoved(mine: ["a", "b"], theirs: ["b", "a"]), ["b", "a"])
+        XCTAssertEqual(Drinks.mergeRemoved(mine: [], theirs: ["b"]), ["b"])
+    }
 }

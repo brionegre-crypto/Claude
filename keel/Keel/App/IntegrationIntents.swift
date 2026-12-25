@@ -264,8 +264,8 @@ struct LogDrinkIntent: AppIntent {
     @Parameter(title: "Drink", default: .water) var drink: KeelDrinkChoice
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let p = Drinks.presets.first(where: { $0.kind == drink.rawValue }) else { return .result(dialog: "Logged.") }
-        Drinks.add(p)
-        return .result(dialog: "\(p.label) logged. \(Drinks.waterToday) ml today, \(Drinks.caffeineToday) mg caffeine.")
+        await Drinks.addNow(p)
+        return .result(dialog: "\(p.label) logged. \(Drinks.format(Drinks.waterToday)) today, \(Drinks.caffeineToday) mg caffeine.")
     }
 }
 
