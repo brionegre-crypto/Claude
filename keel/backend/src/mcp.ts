@@ -93,6 +93,47 @@ const TOOLS = [
     inputSchema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false },
   },
   {
+    name: "delete_tasks",
+    description: "Delete open Keel tasks. Only delete tasks the user has named or agreed to remove. Titles must match list_tasks exactly; give the list too when the same title is in more than one. Every open task with that title in that list is deleted. Deleted tasks stay in Recently deleted on the user's device for 30 days. To finish a task instead, use complete_task.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tasks: {
+          type: "array", minItems: 1, maxItems: 100,
+          items: { type: "object", properties: { title: { type: "string" }, list: { type: "string" } }, required: ["title"], additionalProperties: false },
+        },
+      },
+      required: ["tasks"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Delete tasks", readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
+    name: "list_routines",
+    description: "The user's Keel routines: name, start time, days, and each step with its minutes.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { title: "List routines", readOnlyHint: true },
+  },
+  {
+    name: "add_routine",
+    description: "Add a routine to Keel: named steps done in order, each with minutes. start is 24-hour HH:MM, local time. days are the days it runs (leave out for every day). Check list_routines first; a name already in use is refused.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        steps: {
+          type: "array", minItems: 1, maxItems: 30,
+          items: { type: "object", properties: { title: { type: "string" }, minutes: { type: "integer", minimum: 1, maximum: 120 } }, required: ["title"], additionalProperties: false },
+        },
+        start: { type: "string" },
+        days: { type: "array", items: { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] } },
+      },
+      required: ["name", "steps"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Add a routine", readOnlyHint: false, destructiveHint: false },
+  },
+  {
     name: "create_note",
     description: "Create a Keel note. Markdown-style text (headings, lists, checkboxes) is kept.",
     inputSchema: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"], additionalProperties: false },
@@ -157,7 +198,7 @@ const TOOLS = [
 /** Tools that change something: queued for the iPhone, which applies them on its next sync. */
 const QUEUED = new Set([
   "add_task", "start_focus", "complete_task", "create_note", "append_to_note", "draft_email", "draft_text",
-  "add_event", "log_medication", "add_to_top3", "log_drink", "save_idea",
+  "add_event", "log_medication", "add_to_top3", "log_drink", "save_idea", "delete_tasks", "add_routine",
 ]);
 
 type Snapshot = {
@@ -171,7 +212,55 @@ type Snapshot = {
   meds?: unknown[];
   people?: unknown[];
   top3?: { items?: string[]; done?: boolean[] };
+  routines?: { name: string; start: string; days: string[]; steps: { title: string; minutes: number }[] }[];
+  /** What this Keel can do and the user allows. Missing on versions from before these tools. */
+  can?: Record<string, boolean>;
 };
+
+const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const fold = (s: unknown) => String(s ?? "").trim().toLowerCase();
+
+/** An older Keel would drop an action it doesn't know, so say so instead of queueing it. */
+function notAllowed(snap: Snapshot, tool: string): string | null {
+  if (snap.can?.[tool] === undefined) return "Nothing changed. Keel on the user's iPhone needs updating first (then open it once so it syncs).";
+  return snap.can[tool] ? null : "Nothing changed. The user has turned this off in Keel: Settings → Use Keel in Claude.";
+}
+
+/** Exact titles only. Anything unclear is left alone and reported. */
+function planDelete(snap: Snapshot, asked: unknown): { tasks: { title: string; list: string }[]; skipped: string[] } {
+  const tasks = new Map<string, { title: string; list: string }>(), skipped: string[] = [];
+  for (const a of Array.isArray(asked) ? asked.slice(0, 100) : []) {
+    const hits = (snap.tasks ?? []).filter((t) => fold(t.title) === fold(a?.title) && (!a?.list || fold(t.list) === fold(a.list)));
+    const lists = [...new Set(hits.map((t) => t.list))];
+    if (!fold(a?.title) || !hits.length) skipped.push(`"${a?.title ?? ""}": no open task with exactly that title${a?.list ? ` in ${a.list}` : ""}`);
+    else if (lists.length > 1) skipped.push(`"${a.title}": in more than one list (${lists.join(", ")}); say which`);
+    else for (const t of hits) tasks.set(`${t.list}\n${t.title}`, { title: t.title, list: t.list });
+  }
+  return { tasks: [...tasks.values()], skipped };
+}
+
+type RoutineArgs = { name: string; steps: { title: string; minutes: number }[]; start?: number; days?: number[] };
+
+function planRoutine(snap: Snapshot, a: any): RoutineArgs | string {
+  const name = String(a?.name ?? "").trim().slice(0, 80);
+  const steps = (Array.isArray(a?.steps) ? a.steps : []).slice(0, 30)
+    .map((s: any) => ({ title: String(s?.title ?? "").trim().slice(0, 200), minutes: Math.min(120, Math.max(1, Math.round(Number(s?.minutes) || 5))) }))
+    .filter((s: { title: string }) => s.title);
+  if (!name || !steps.length) return "Nothing added. A routine needs a name and at least one step.";
+  if ((snap.routines ?? []).some((r) => fold(r.name) === fold(name))) return `Nothing added. There's already a routine called "${name}".`;
+  const out: RoutineArgs = { name, steps };
+  if (a.start) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(a.start).trim());
+    if (!m || +m[1] > 23 || +m[2] > 59) return "Nothing added. start must be 24-hour HH:MM, like 06:45.";
+    out.start = +m[1] * 60 + +m[2];
+  }
+  if (Array.isArray(a.days) && a.days.length) {
+    const days = a.days.map((d: unknown) => DAYS.indexOf(fold(d).slice(0, 3)) + 1);
+    if (days.includes(0)) return "Nothing added. days must be sun, mon, tue, wed, thu, fri or sat.";
+    out.days = [...new Set<number>(days)].sort((x, y) => x - y);
+  }
+  return out;
+}
 
 const emptyNote = "No snapshot yet: open Keel on the iPhone once (with Settings → Claude connector on).";
 
@@ -235,15 +324,33 @@ export async function handleMCP(req: Request, env: Env, uid = "owner"): Promise<
           return text(snap.people ?? emptyNote);
         case "get_top3":
           return text(snap.top3 && snap.top3.items ? snap.top3 : "No Top 3 picked today.");
+        case "list_routines":
+          return text(snap.routines ?? "No routines yet: update Keel on the iPhone and open it once.");
         default: {
           if (QUEUED.has(msg.params?.name)) {
+            let send: unknown = args, extra = "";
+            if (msg.params.name === "delete_tasks") {
+              const no = notAllowed(snap, "delete_tasks");
+              if (no) return text(no);
+              const plan = planDelete(snap, args.tasks);
+              const left = plan.skipped.length ? `\nLeft alone:\n- ${plan.skipped.join("\n- ")}` : "";
+              if (!plan.tasks.length) return text(`Nothing deleted.${left}`);
+              send = { tasks: plan.tasks };
+              extra = `\nTo be deleted (${plan.tasks.length}), kept in Recently deleted for 30 days:\n- ${plan.tasks.map((t) => `${t.title} (${t.list})`).join("\n- ")}${left}`;
+            } else if (msg.params.name === "add_routine") {
+              const no = notAllowed(snap, "add_routine");
+              if (no) return text(no);
+              const plan = planRoutine(snap, args);
+              if (typeof plan === "string") return text(plan);
+              send = plan;
+            }
             const queue = ((await env.KEEL.get(ns(uid, "actions"), "json")) ?? []) as unknown[];
-            queue.push({ type: msg.params.name, args, at: new Date().toISOString() });
+            queue.push({ type: msg.params.name, args: send, at: new Date().toISOString() });
             await env.KEEL.put(ns(uid, "actions"), JSON.stringify(queue.slice(-200)));
             const sendNote = msg.params.name === "draft_email" || msg.params.name === "draft_text"
               ? " It won't be sent: the user checks and sends it on their iPhone."
               : "";
-            return text(`Queued. Keel will apply it on the iPhone's next sync.${sendNote}`);
+            return text(`Queued. Keel will apply it on the iPhone's next sync.${sendNote}${extra}`);
           }
           return json({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "unknown tool" } });
         }

@@ -623,4 +623,13 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(PagePrefs.decode(p.encoded), p)
         XCTAssertEqual(PagePrefs.decode("not saved right"), PagePrefs())
     }
+
+    // Claude deleting tasks: the exact one, or nothing.
+    @MainActor func testClaudeOnlyDeletesTheExactTask() {
+        let asked = [(title: "Mop floors", list: "Household")]
+        XCTAssertTrue(ClaudeBridge.isMatch(title: "Mop floors", list: "Household", asked: asked))
+        XCTAssertFalse(ClaudeBridge.isMatch(title: "Mop floors and stairs", list: "Household", asked: asked))
+        XCTAssertFalse(ClaudeBridge.isMatch(title: "Mop floors", list: "Bathroom", asked: asked))
+        XCTAssertFalse(ClaudeBridge.isMatch(title: "Mop floors", list: "Household", asked: []))
+    }
 }

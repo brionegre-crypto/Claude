@@ -10,6 +10,8 @@ struct UseKeelInClaudeView: View {
     @State private var error: String?
     @State private var copied = ""
     @State private var account = KeelAccount.shared
+    @AppStorage(ClaudeBridge.deleteKey) private var mayDelete = true
+    @AppStorage(ClaudeBridge.routineKey) private var mayAddRoutines = true
     @Environment(\.colorScheme) private var scheme
 
     private var address: String { (KeelServer.baseURL?.appendingPathComponent("mcp").absoluteString) ?? "" }
@@ -19,7 +21,7 @@ struct UseKeelInClaudeView: View {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Use your own Claude plan", systemImage: "calendar.badge.clock").font(DS.Font.headline)
-                    Text("Add Keel to the Claude app you already use (Pro, Max, Team or free). Claude can then see your plan, tasks, notes and promises, and add tasks or start a focus session. No API key, and nothing extra to pay.")
+                    Text("Add Keel to the Claude app you already use (Pro, Max, Team or free). Claude can then see your plan, tasks, routines, notes and promises, and add tasks or start a focus session. No API key, and nothing extra to pay.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }
                 .padding(.vertical, 4)
@@ -63,10 +65,21 @@ struct UseKeelInClaudeView: View {
                 } header: { Text("Connect in four steps") } footer: {
                     Text("Claude sees a copy of your day that Keel refreshes after it syncs. Changes Claude asks for (like a new task) are added the next time Keel syncs. Remove it any time in Claude's Connectors.")
                 }
+                Section {
+                    Toggle("Delete tasks", isOn: $mayDelete)
+                    Toggle("Add routines", isOn: $mayAddRoutines)
+                } header: { Text("Claude may") } footer: {
+                    Text("Tasks Claude deletes stay in Tasks → ⋯ → Recently deleted for 30 days, and Keel tells you when it happens.")
+                }
+                .onChange(of: mayDelete) { _, _ in share() }
+                .onChange(of: mayAddRoutines) { _, _ in share() }
             }
         }
         .navigationTitle("Use Keel in Claude")
     }
+
+    /// Claude hears about a changed switch now, not at the next sync.
+    private func share() { Task { await ClaudeBridge.uploadSnapshot(ctx: KeelStore.container.mainContext) } }
 
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {

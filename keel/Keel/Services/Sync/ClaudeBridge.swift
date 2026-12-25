@@ -47,10 +47,65 @@ enum ClaudeBridge {
             "meds": medsToday(ctx: ctx),
             "people": people(ctx: ctx),
             "top3": top3(),
+            "routines": routines(),
+            // Tells the server this Keel knows these, and whether you allow them.
+            "can": ["delete_tasks": mayDeleteTasks, "add_routine": mayAddRoutines],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: snapshot),
               let req = request("snapshot", method: "POST", body: data) else { return }
         _ = try? await URLSession.shared.data(for: req)
+    }
+
+    // MARK: What Claude may change (Settings → Use Keel in Claude)
+
+    nonisolated static let deleteKey = "claude.may.deleteTasks", routineKey = "claude.may.addRoutines"
+    static var mayDeleteTasks: Bool { UserDefaults.standard.object(forKey: deleteKey) as? Bool ?? true }
+    static var mayAddRoutines: Bool { UserDefaults.standard.object(forKey: routineKey) as? Bool ?? true }
+
+    private static func routines() -> [[String: Any]] {
+        let names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+        return RoutineStore.all.prefix(60).map { r in [
+            "name": r.name,
+            "start": r.startMinute.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } ?? "",
+            "days": (r.days ?? []).filter { (1...7).contains($0) }.map { names[$0 - 1] },
+            "steps": r.steps.map { ["title": $0.title, "minutes": $0.minutes] as [String: Any] },
+        ] as [String: Any] }
+    }
+
+    /// Exactly this title in exactly this list. Never a near match: a delete has to be the one you agreed to.
+    static func isMatch(title: String, list: String, asked: [(title: String, list: String)]) -> Bool {
+        asked.contains { $0.title == title && $0.list == list }
+    }
+
+    /// Into Recently deleted (30 days), with one Undo and one alert for the lot.
+    private static func deleteTasks(_ args: [String: Any], ctx: ModelContext) {
+        guard mayDeleteTasks else { return }
+        let asked: [(title: String, list: String)] = (args["tasks"] as? [[String: Any]] ?? []).compactMap { d in
+            guard let t = d["title"] as? String, let l = d["list"] as? String, !t.isEmpty else { return nil }
+            return (title: t, list: l)
+        }
+        let open = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
+        let gone = open.filter { isMatch(title: $0.title, list: $0.listName, asked: asked) }
+        guard !gone.isEmpty else { return }
+        let kept = gone.map { TaskTrash.keep($0) }
+        TaskActions.deleteForever(gone, ctx: ctx)           // out of Tasks, Reminders and the calendar; the copies stay in Recently deleted
+        let n = kept.count == 1 ? "1 task" : "\(kept.count) tasks"
+        UndoCenter.shared.offer("Claude deleted \(n)", seconds: 8, undo: { for k in kept { TaskTrash.restore(k, ctx: ctx) } })
+        notify("Claude deleted \(n)", "They're in Tasks → ⋯ → Recently deleted for 30 days.", link: "com.keel.app://tasks")
+    }
+
+    private static func addRoutine(_ args: [String: Any]) {
+        guard mayAddRoutines, let name = args["name"] as? String, !name.isEmpty else { return }
+        let steps = (args["steps"] as? [[String: Any]] ?? []).compactMap { d -> Routine.Step? in
+            guard let t = d["title"] as? String, !t.isEmpty else { return nil }
+            return Routine.Step(title: t, minutes: min(120, max(1, d["minutes"] as? Int ?? 5)))
+        }
+        guard !steps.isEmpty, !RoutineStore.all.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { return }
+        let draft = ChecklistDraft(title: name, items: steps.map { $0.title }, minutes: steps.map { $0.minutes })
+        let days = (args["days"] as? [Int])?.filter { (1...7).contains($0) }
+        let start = (args["start"] as? Int).flatMap { (0..<1440).contains($0) ? $0 : nil }
+        let r = ChecklistSave.asRoutine(draft, days: days?.isEmpty == false ? days : nil, theme: false, start: start)
+        notify("Claude added a routine", "\(r.name), \(steps.count) \(steps.count == 1 ? "step" : "steps").", link: "com.keel.app://today")
     }
 
     // MARK: Extra context for the connector (read-only copies; nothing here can change your data)
@@ -128,6 +183,8 @@ enum ClaudeBridge {
                 if let t = open.first(where: { $0.title.lowercased() == q }) ?? open.first(where: { $0.title.lowercased().contains(q) && !q.isEmpty }) {
                     TaskActions.setDone(t, true)
                 }
+            case "delete_tasks": deleteTasks(args, ctx: ctx)
+            case "add_routine": addRoutine(args)
             case "create_note":
                 let title = args["title"] as? String ?? "From Claude"
                 let text = args["text"] as? String ?? ""
@@ -193,12 +250,14 @@ enum ClaudeBridge {
             default: break
             }
         }
+        // Claude sees the result straight away, not up to three hours later.
+        if !actions.isEmpty { try? ctx.save(); await uploadSnapshot(ctx: ctx) }
     }
 
-    private static func notify(_ title: String, _ body: String) {
+    private static func notify(_ title: String, _ body: String, link: String = "com.keel.app://claude-drafts") {
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body; c.sound = .default
-        c.userInfo = ["deeplink": "com.keel.app://claude-drafts"]
+        c.userInfo = ["deeplink": link]
         UNUserNotificationCenter.current().addKeel(UNNotificationRequest(identifier: "claude.draft.\(UUID().uuidString)", content: c, trigger: nil))
     }
 
