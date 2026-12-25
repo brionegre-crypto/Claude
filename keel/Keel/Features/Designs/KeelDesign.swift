@@ -28,7 +28,7 @@ enum KeelDesign: String, DesignOption {
         [ScreenDesign.today.layoutKey, ScreenDesign.tasks.layoutKey, InboxDesign.layoutKey, focusKey]
     }
     /// Puts this design on all four pages of this device.
-    func useEverywhere() {
+    @MainActor func useEverywhere() {
         for k in Self.pageKeys { UserDefaults.standard.set(rawValue, forKey: k) }
         Haptics.success()
     }
