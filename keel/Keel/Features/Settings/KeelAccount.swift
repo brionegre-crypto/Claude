@@ -90,6 +90,32 @@ final class KeelAccount {
         }
     }
 
+    enum ServerState { case connected, needsSignIn, unreachable(String) }
+
+    /// Asks the server whether this device's key still works. No AI, no sign-in.
+    func serverState() async -> ServerState {
+        guard let base = KeelServer.baseURL else { return .unreachable("This device has no server address.") }
+        guard let code = KeelServer.accessCode, !code.isEmpty else { return .needsSignIn }
+        switch await KeelServer.check(address: base.absoluteString, accessCode: code) {
+        case .ok: return .connected
+        case .badCode: return .needsSignIn
+        case .unreachable(let why): return .unreachable(why)
+        }
+    }
+
+    /// Apple confirmed it's you: get this device a new key, without signing out first. Returns what to show.
+    func reconnect(with cred: ASAuthorizationAppleIDCredential) async -> String {
+        guard cred.user == userID else { return "That's a different Apple Account from the one Keel uses here. Sign out first to switch." }
+        guard let data = cred.identityToken, let token = String(data: data, encoding: .utf8) else {
+            return "Apple didn't send the sign-in proof. Try again."
+        }
+        serverMessage = nil
+        await connectServer(identityToken: token)
+        let said = serverMessage ?? "The Keel server didn't answer. Try again in a moment."
+        serverMessage = nil                          // shown under the button, not at the top of the page
+        return said
+    }
+
     /// Your Keel server checks the Apple sign-in and hands this device its own access key.
     func connectServer(identityToken: String) async {
         guard let url = KeelServer.baseURL?.appendingPathComponent("auth/apple") else { return }
@@ -216,6 +242,9 @@ struct AccountView: View {
     @State private var bridge = RemindersBridge.isThisDevice
     @State private var schemaResult: String?
     @State private var confirmDelete = false
+    @State private var reconnecting = false
+    @State private var reconnectNote: String?
+    @Environment(\.authorizationController) private var authorization
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -275,8 +304,16 @@ struct AccountView: View {
 
             if account.isSignedIn {
                 Section {
-                    Button("Reconnect to Keel server", systemImage: "server.rack") {
-                        account.serverMessage = "Sign out and sign back in to reconnect; Apple only shares the sign-in proof at sign in."
+                    Button { Task { await reconnect() } } label: {
+                        HStack {
+                            Label("Reconnect to Keel server", systemImage: "server.rack")
+                            Spacer()
+                            if reconnecting { ProgressView() }
+                        }
+                    }
+                    .disabled(reconnecting)
+                    if let reconnectNote {
+                        Text(reconnectNote).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
                     Button("Sign Out on This Device", role: .destructive) { account.signOut() }
                     Button("Delete Account…", systemImage: "person.crop.circle.badge.xmark", role: .destructive) { confirmDelete = true }
@@ -305,6 +342,29 @@ struct AccountView: View {
             await account.refreshICloudStatus()
             await account.checkCredential()
             await KeelServer.refreshAccess(force: true)
+        }
+    }
+
+    /// Already connected: says so. Otherwise asks Apple to confirm it's you and gets this device a new key.
+    private func reconnect() async {
+        reconnecting = true
+        reconnectNote = nil
+        defer { reconnecting = false }
+        switch await account.serverState() {
+        case .connected:
+            reconnectNote = "Connected. This device can reach your Keel server, so there's nothing to fix."
+            Haptics.success()
+        case .unreachable(let why):
+            reconnectNote = "Couldn't reach the Keel server. \(why)"
+        case .needsSignIn:
+            do {
+                let result = try await authorization.performRequest(ASAuthorizationAppleIDProvider().createRequest())
+                guard case .appleID(let cred) = result else { reconnectNote = "Apple didn't confirm the sign-in. Try again."; return }
+                reconnectNote = await account.reconnect(with: cred)
+            } catch {
+                let canceled = (error as? ASAuthorizationError)?.code == .canceled
+                reconnectNote = canceled ? "Not reconnected: the Apple sign-in was closed." : "Apple couldn't sign you in: \(error.localizedDescription)"
+            }
         }
     }
 }
