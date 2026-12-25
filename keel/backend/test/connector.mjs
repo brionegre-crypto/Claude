@@ -9,7 +9,7 @@ const dir = mkdtempSync(join(tmpdir(), "keel-")), port = 8798, base = `http://12
 const kv = { owner_sub: "boss", "session:ks_boss": JSON.stringify({ sub: "boss", at: 1 }) };
 writeFileSync(join(dir, "kv.json"), JSON.stringify(Object.entries(kv).map(([key, value]) => ({ key, value }))));
 execFileSync("npx", ["wrangler", "kv", "bulk", "put", join(dir, "kv.json"), "--binding", "KEEL", "--local", "--persist-to", dir], { stdio: "pipe" });
-const server = spawn("npx", ["wrangler", "dev", "--local", "--port", String(port), "--persist-to", dir, "--var", "KEEL_MCP_TOKEN:local-test"], { stdio: "pipe", detached: true });
+const server = spawn("npx", ["wrangler", "dev", "--local", "--port", String(port), "--persist-to", dir, "--inspector-port", "9331", "--var", "KEEL_MCP_TOKEN:local-test"], { stdio: "pipe", detached: true });
 let logs = ""; server.stdout.on("data", (d) => (logs += d)); server.stderr.on("data", (d) => (logs += d));
 
 const send = async (token, path, body) => {
@@ -21,7 +21,7 @@ const tool = async (name, args = {}) => (await send("local-test", "/mcp", { json
 const queued = () => send("ks_boss", "/actions");
 const phone = (extra) => send("ks_boss", "/snapshot", {
   tasks: [["Mop floors", "Household"], ["Mop floors and stairs", "Household"], ["Empty trash", "Bathroom"], ["Empty trash", "Kitchen"]].map(([title, list]) => ({ title, list, energy: "Steady", steps: [] })),
-  routines: [{ name: "Morning", start: "06:45", days: [], steps: [{ title: "Water", minutes: 2 }] }], ...extra });
+  routines: [{ id: "r1", name: "Morning", start: "06:45", days: [], steps: [{ title: "Water", minutes: 2 }] }, ...["r2", "r3"].map((id) => ({ id, name: "Night", start: "", days: [], steps: [{ title: "Bed", minutes: 5 }] }))], ...extra });
 
 try {
   for (let i = 0; i < 120; i++) { try { await fetch(base + "/privacy"); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
@@ -52,6 +52,20 @@ try {
   assert.match(await tool("add_routine", { name: "Empty", steps: [] }), /at least one step/);
   await tool("add_routine", evening);
   assert.deepEqual((await queued()).map((a) => a.args), [{ name: "Evening", steps: [{ title: "Tidy up", minutes: 10 }, { title: "Bed", minutes: 5 }], start: 1230, days: [2, 6] }]);
+
+  // Deleting routines: exact names, and an id when two share one. The old name is free again straight away.
+  assert.match(await tool("delete_routines", { routines: [{ name: "Morning" }] }), /needs updating/);
+  await phone({ can: { delete_routines: false } });
+  assert.match(await tool("delete_routines", { routines: [{ name: "Morning" }] }), /turned this off/);
+  await phone({ can: { delete_routines: true, add_routine: true } });
+  assert.match(await tool("delete_routines", { routines: [{ name: "Morn" }, { name: "Night" }, { name: "Morning", id: "r2" }] }), /^Nothing deleted/);
+  assert.deepEqual(await queued(), []);
+  assert.match(await tool("delete_routines", { routines: [{ name: "morning" }, { name: "Night", id: "r3" }] }), /To be deleted \(2\)/);
+  assert.match(await tool("add_routine", { ...evening, name: "Night" }), /already a routine/);        // r2 still has that name
+  assert.match(await tool("add_routine", { ...evening, name: "Morning" }), /^Queued/);
+  const swap = await queued();
+  assert.deepEqual(swap.map((a) => a.type), ["delete_routines", "add_routine"]);
+  assert.deepEqual(swap[0].args, { routines: [{ id: "r1", name: "Morning" }, { id: "r3", name: "Night" }] });
 
   // Tools from before still work the same.
   assert.match(await tool("add_task", { title: "Call Sam" }), /^Queued/);

@@ -49,7 +49,7 @@ enum ClaudeBridge {
             "top3": top3(),
             "routines": routines(),
             // Tells the server this Keel knows these, and whether you allow them.
-            "can": ["delete_tasks": mayDeleteTasks, "add_routine": mayAddRoutines],
+            "can": ["delete_tasks": mayDeleteTasks, "add_routine": mayAddRoutines, "delete_routines": mayDeleteRoutines],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: snapshot),
               let req = request("snapshot", method: "POST", body: data) else { return }
@@ -58,14 +58,16 @@ enum ClaudeBridge {
 
     // MARK: What Claude may change (Settings → Use Keel in Claude)
 
-    nonisolated static let deleteKey = "claude.may.deleteTasks", routineKey = "claude.may.addRoutines"
+    nonisolated static let deleteKey = "claude.may.deleteTasks", routineKey = "claude.may.addRoutines", deleteRoutineKey = "claude.may.deleteRoutines"
     static var mayDeleteTasks: Bool { UserDefaults.standard.object(forKey: deleteKey) as? Bool ?? true }
     static var mayAddRoutines: Bool { UserDefaults.standard.object(forKey: routineKey) as? Bool ?? true }
+
+    static var mayDeleteRoutines: Bool { UserDefaults.standard.object(forKey: deleteRoutineKey) as? Bool ?? true }
 
     private static func routines() -> [[String: Any]] {
         let names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
         return RoutineStore.all.prefix(60).map { r in [
-            "name": r.name,
+            "id": r.id.uuidString, "name": r.name,
             "start": r.startMinute.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } ?? "",
             "days": (r.days ?? []).filter { (1...7).contains($0) }.map { names[$0 - 1] },
             "steps": r.steps.map { ["title": $0.title, "minutes": $0.minutes] as [String: Any] },
@@ -92,6 +94,21 @@ enum ClaudeBridge {
         let n = kept.count == 1 ? "1 task" : "\(kept.count) tasks"
         UndoCenter.shared.offer("Claude deleted \(n)", seconds: 8, undo: { for k in kept { TaskTrash.restore(k, ctx: ctx) } })
         notify("Claude deleted \(n)", "They're in Tasks → ⋯ → Recently deleted for 30 days.", link: "com.keel.app://tasks")
+    }
+
+    /// The routines you agreed to, by id. They wait in Routines → Recently deleted for 30 days; linked lists keep their tasks.
+    private static func deleteRoutines(_ args: [String: Any]) {
+        guard mayDeleteRoutines else { return }
+        let ids = Set((args["routines"] as? [[String: Any]] ?? []).compactMap { d in (d["id"] as? String).flatMap { UUID(uuidString: $0) } })
+        let before = RoutineStore.all
+        let gone = before.filter { ids.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        RoutineStore.all = before.filter { !ids.contains($0.id) }
+        let n = gone.count == 1 ? "“\(gone[0].name)”" : "\(gone.count) routines"
+        UndoCenter.shared.offer("Claude deleted \(n)", seconds: 8, undo: { for r in gone { RoutineTrash.restore(r) } }, commit: {
+            for r in gone where !RoutineStore.all.contains(where: { $0.name == r.name }) { RoutineCalendar.removeBlock(named: r.name) }
+        })
+        notify("Claude deleted \(n)", "You can put routines back for 30 days: Routines → Recently deleted.", link: "com.keel.app://today")
     }
 
     private static func addRoutine(_ args: [String: Any]) {
@@ -185,6 +202,7 @@ enum ClaudeBridge {
                 }
             case "delete_tasks": deleteTasks(args, ctx: ctx)
             case "add_routine": addRoutine(args)
+            case "delete_routines": deleteRoutines(args)
             case "create_note":
                 let title = args["title"] as? String ?? "From Claude"
                 let text = args["text"] as? String ?? ""

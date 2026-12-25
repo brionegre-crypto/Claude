@@ -13,7 +13,9 @@ enum RoutineStore {
             return defaults
         }
         set {
-            let gone = Set(all.map(\.id)).subtracting(newValue.map(\.id))
+            let before = all
+            let gone = Set(before.map(\.id)).subtracting(newValue.map(\.id))
+            RoutineTrash.keep(before.filter { gone.contains($0.id) })
             if let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: key) }
             RoutineProgress.shared.reload()                     // the Voyage shows the change at once
             Task { @MainActor in RoutineAlarms.cancel(gone); RoutineAlarms.refresh(); RoutinePopUps.refresh() }      // alarms and pop-ups follow your routine times
@@ -38,7 +40,39 @@ enum RoutineStore {
     ]
 }
 
+/// Every deleted routine, however it was deleted, for 30 days (Routines → Recently deleted).
+struct DeletedRoutine: Codable, Identifiable {
+    var id = UUID()
+    var routine: Routine
+    var deletedAt = Date()
+}
+
+enum RoutineTrash {
+    static let key = "routines.deleted"
+    /// Newest first; one that's back in your routines (Undo) isn't listed.
+    static var all: [DeletedRoutine] {
+        let saved: [DeletedRoutine] = LocalLog.load(key)
+        let here = Set(RoutineStore.all.map(\.id))
+        return saved.filter { Date().timeIntervalSince($0.deletedAt) < 30 * 86_400 && !here.contains($0.routine.id) }
+            .sorted { $0.deletedAt > $1.deletedAt }
+    }
+    static func keep(_ gone: [Routine]) {
+        guard !gone.isEmpty else { return }
+        let ids = Set(gone.map(\.id))
+        let rest = all.filter { !ids.contains($0.routine.id) }
+        LocalLog.save(Array((gone.map { DeletedRoutine(routine: $0) } + rest).prefix(100)), key)
+    }
+    static func restore(_ r: Routine) {
+        var list = RoutineStore.all
+        guard !list.contains(where: { $0.id == r.id }) else { return }
+        list.append(r)
+        RoutineStore.all = list
+        LocalLog.save(all, key)
+    }
+}
+
 struct RoutinesView: View {
+    @State private var showDeleted = false
     @State private var routines = RoutineStore.all
     @State private var editing: Routine?
     @State private var playing: Routine?
@@ -102,6 +136,23 @@ struct RoutinesView: View {
                     Label("New Routine", systemImage: "plus")
                 }
             }
+            let deleted = RoutineTrash.all
+            if !deleted.isEmpty {
+                Section {
+                    DisclosureGroup("Recently deleted (\(deleted.count))", isExpanded: $showDeleted) {
+                        ForEach(deleted) { d in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(d.routine.name).lineLimit(2)
+                                    Text("Deleted \(d.deletedAt.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                                }
+                                Spacer()
+                                Button("Restore") { RoutineTrash.restore(d.routine); routines = RoutineStore.all; Haptics.success() }.buttonStyle(.bordered).controlSize(.small)
+                            }
+                        }
+                    }
+                } footer: { Text("Kept for 30 days.") }
+            }
             Section {
                 Toggle(isOn: $autoFold) { Label("Fold routines for me", systemImage: "rectangle.stack") }
             } footer: {
@@ -123,6 +174,7 @@ struct RoutinesView: View {
         }
         .sheet(item: $fitting, onDismiss: { routines = RoutineStore.all; countFits() }) { r in RoutineFitSheet(routine: r) }
         .fullScreenCover(item: $playing) { r in RoutinePlayer(routine: r) }
+        .onChange(of: RoutineProgress.shared.routines) { _, new in if routines != new { routines = new } }   // changed elsewhere (another device, Claude)
         .task { RoutineLists.refresh(ctx); routines = RoutineStore.all; countFits() }
         .sheet(isPresented: $pickingList, onDismiss: { if let r = pendingEdit { pendingEdit = nil; editing = r } }) {
             RoutineListPicker { list in let r = RoutineLists.link(list, ctx: ctx); routines = RoutineStore.all; justLinked = r.id; pendingEdit = r }

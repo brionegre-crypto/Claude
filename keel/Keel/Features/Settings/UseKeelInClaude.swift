@@ -12,6 +12,7 @@ struct UseKeelInClaudeView: View {
     @State private var account = KeelAccount.shared
     @AppStorage(ClaudeBridge.deleteKey) private var mayDelete = true
     @AppStorage(ClaudeBridge.routineKey) private var mayAddRoutines = true
+    @AppStorage(ClaudeBridge.deleteRoutineKey) private var mayDeleteRoutines = true
     @Environment(\.colorScheme) private var scheme
 
     private var address: String { (KeelServer.baseURL?.appendingPathComponent("mcp").absoluteString) ?? "" }
@@ -68,11 +69,13 @@ struct UseKeelInClaudeView: View {
                 Section {
                     Toggle("Delete tasks", isOn: $mayDelete)
                     Toggle("Add routines", isOn: $mayAddRoutines)
+                    Toggle("Delete routines", isOn: $mayDeleteRoutines)
                 } header: { Text("Claude may") } footer: {
-                    Text("Tasks Claude deletes stay in Tasks → ⋯ → Recently deleted for 30 days, and Keel tells you when it happens.")
+                    Text("Tasks Claude deletes stay in Tasks → ⋯ → Recently deleted for 30 days, and routines in Routines → Recently deleted. Keel tells you when it happens.")
                 }
                 .onChange(of: mayDelete) { _, _ in share() }
                 .onChange(of: mayAddRoutines) { _, _ in share() }
+                .onChange(of: mayDeleteRoutines) { _, _ in share() }
             }
         }
         .navigationTitle("Use Keel in Claude")

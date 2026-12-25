@@ -110,7 +110,7 @@ const TOOLS = [
   },
   {
     name: "list_routines",
-    description: "The user's Keel routines: name, start time, days, and each step with its minutes.",
+    description: "The user's Keel routines: id, name, start time, days, and each step with its minutes.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { title: "List routines", readOnlyHint: true },
   },
@@ -132,6 +132,22 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: "Add a routine", readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: "delete_routines",
+    description: "Delete Keel routines. Only delete routines the user has named or agreed to remove. Names must match list_routines exactly; give the id too when two share a name. A routine made from a task list leaves that list and its tasks alone. Deleted routines can be put back for 30 days in Keel: Routines → Recently deleted.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        routines: {
+          type: "array", minItems: 1, maxItems: 60,
+          items: { type: "object", properties: { name: { type: "string" }, id: { type: "string" } }, required: ["name"], additionalProperties: false },
+        },
+      },
+      required: ["routines"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Delete routines", readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },
   {
     name: "create_note",
@@ -198,7 +214,7 @@ const TOOLS = [
 /** Tools that change something: queued for the iPhone, which applies them on its next sync. */
 const QUEUED = new Set([
   "add_task", "start_focus", "complete_task", "create_note", "append_to_note", "draft_email", "draft_text",
-  "add_event", "log_medication", "add_to_top3", "log_drink", "save_idea", "delete_tasks", "add_routine",
+  "add_event", "log_medication", "add_to_top3", "log_drink", "save_idea", "delete_tasks", "add_routine", "delete_routines",
 ]);
 
 type Snapshot = {
@@ -212,7 +228,7 @@ type Snapshot = {
   meds?: unknown[];
   people?: unknown[];
   top3?: { items?: string[]; done?: boolean[] };
-  routines?: { name: string; start: string; days: string[]; steps: { title: string; minutes: number }[] }[];
+  routines?: { id?: string; name: string; start: string; days: string[]; steps: { title: string; minutes: number }[] }[];
   /** What this Keel can do and the user allows. Missing on versions from before these tools. */
   can?: Record<string, boolean>;
 };
@@ -239,15 +255,27 @@ function planDelete(snap: Snapshot, asked: unknown): { tasks: { title: string; l
   return { tasks: [...tasks.values()], skipped };
 }
 
+function planDeleteRoutines(snap: Snapshot, asked: unknown): { routines: { id: string; name: string }[]; skipped: string[] } {
+  const routines = new Map<string, { id: string; name: string }>(), skipped: string[] = [];
+  for (const a of Array.isArray(asked) ? asked.slice(0, 60) : []) {
+    const hits = (snap.routines ?? []).filter((r) => r.id && fold(r.name) === fold(a?.name) && (!a?.id || fold(r.id) === fold(a.id)));
+    if (!fold(a?.name) || !hits.length) skipped.push(`"${a?.name ?? ""}": no routine with exactly that name${a?.id ? " and id" : ""}`);
+    else if (hits.length > 1) skipped.push(`"${a.name}": more than one has that name (${hits.map((r) => `${r.id}${r.start ? ` at ${r.start}` : ""}`).join(", ")}); say which id`);
+    else routines.set(hits[0].id!, { id: hits[0].id!, name: hits[0].name });
+  }
+  return { routines: [...routines.values()], skipped };
+}
+
 type RoutineArgs = { name: string; steps: { title: string; minutes: number }[]; start?: number; days?: number[] };
 
-function planRoutine(snap: Snapshot, a: any): RoutineArgs | string {
+/** `going`: ids already queued for deletion, so an old routine can be swapped for a new one with the same name. */
+function planRoutine(snap: Snapshot, a: any, going: Set<string>): RoutineArgs | string {
   const name = String(a?.name ?? "").trim().slice(0, 80);
   const steps = (Array.isArray(a?.steps) ? a.steps : []).slice(0, 30)
     .map((s: any) => ({ title: String(s?.title ?? "").trim().slice(0, 200), minutes: Math.min(120, Math.max(1, Math.round(Number(s?.minutes) || 5))) }))
     .filter((s: { title: string }) => s.title);
   if (!name || !steps.length) return "Nothing added. A routine needs a name and at least one step.";
-  if ((snap.routines ?? []).some((r) => fold(r.name) === fold(name))) return `Nothing added. There's already a routine called "${name}".`;
+  if ((snap.routines ?? []).some((r) => fold(r.name) === fold(name) && !going.has(r.id ?? ""))) return `Nothing added. There's already a routine called "${name}".`;
   const out: RoutineArgs = { name, steps };
   if (a.start) {
     const m = /^(\d{1,2}):(\d{2})$/.exec(String(a.start).trim());
@@ -328,6 +356,7 @@ export async function handleMCP(req: Request, env: Env, uid = "owner"): Promise<
           return text(snap.routines ?? "No routines yet: update Keel on the iPhone and open it once.");
         default: {
           if (QUEUED.has(msg.params?.name)) {
+            const queue = ((await env.KEEL.get(ns(uid, "actions"), "json")) ?? []) as { type: string; args: unknown; at: string }[];
             let send: unknown = args, extra = "";
             if (msg.params.name === "delete_tasks") {
               const no = notAllowed(snap, "delete_tasks");
@@ -340,11 +369,19 @@ export async function handleMCP(req: Request, env: Env, uid = "owner"): Promise<
             } else if (msg.params.name === "add_routine") {
               const no = notAllowed(snap, "add_routine");
               if (no) return text(no);
-              const plan = planRoutine(snap, args);
+              const going = queue.filter((q) => q.type === "delete_routines").flatMap((q) => (q.args as { routines: { id: string }[] }).routines.map((r) => r.id));
+              const plan = planRoutine(snap, args, new Set(going));
               if (typeof plan === "string") return text(plan);
               send = plan;
+            } else if (msg.params.name === "delete_routines") {
+              const no = notAllowed(snap, "delete_routines");
+              if (no) return text(no);
+              const plan = planDeleteRoutines(snap, args.routines);
+              const left = plan.skipped.length ? `\nLeft alone:\n- ${plan.skipped.join("\n- ")}` : "";
+              if (!plan.routines.length) return text(`Nothing deleted.${left}`);
+              send = { routines: plan.routines };
+              extra = `\nTo be deleted (${plan.routines.length}), kept in Routines → Recently deleted for 30 days:\n- ${plan.routines.map((r) => r.name).join("\n- ")}${left}`;
             }
-            const queue = ((await env.KEEL.get(ns(uid, "actions"), "json")) ?? []) as unknown[];
             queue.push({ type: msg.params.name, args: send, at: new Date().toISOString() });
             await env.KEEL.put(ns(uid, "actions"), JSON.stringify(queue.slice(-200)));
             const sendNote = msg.params.name === "draft_email" || msg.params.name === "draft_text"

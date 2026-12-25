@@ -632,4 +632,17 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertFalse(ClaudeBridge.isMatch(title: "Mop floors", list: "Bathroom", asked: asked))
         XCTAssertFalse(ClaudeBridge.isMatch(title: "Mop floors", list: "Household", asked: []))
     }
+
+    @MainActor func testADeletedRoutineCanBePutBack() {
+        let d = UserDefaults.standard
+        let old = d.data(forKey: RoutineStore.key), oldTrash = d.data(forKey: RoutineTrash.key)
+        defer { d.set(old, forKey: RoutineStore.key); d.set(oldTrash, forKey: RoutineTrash.key); RoutineProgress.shared.reload() }
+        let r = Routine(name: "Test evening", icon: "moon", steps: [.init(title: "Tidy up", minutes: 10)])
+        RoutineStore.all = [r]
+        RoutineStore.all = []
+        XCTAssertEqual(RoutineTrash.all.filter { $0.routine.id == r.id }.count, 1)
+        RoutineTrash.restore(r)
+        XCTAssertEqual(RoutineStore.all, [r])
+        XCTAssertFalse(RoutineTrash.all.contains { $0.routine.id == r.id })
+    }
 }
