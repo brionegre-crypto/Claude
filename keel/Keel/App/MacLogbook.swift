@@ -384,7 +384,12 @@ struct MacTodayPage: View {
     @State private var jot = ""
     @State private var jotted: [String] = []
     @State private var pickingTop3 = false
+    @AppStorage("mac.today.timeline") private var showTimeline = true
     @FocusState private var jotting: Bool
+
+    private static let arrangeKey = "mac.today.arrange"
+    private static let parts = [ArrangePiece(id: "title", title: "Date and title", icon: "calendar"), ArrangePiece(id: "plan", title: "The plan", icon: "3.circle"),
+                                ArrangePiece(id: "meetings", title: "Today's meetings", icon: "waveform"), ArrangePiece(id: "notes", title: "Today's note", icon: "note.text")]
 
     private var endOfToday: Date { Calendar.current.startOfDay(for: Date()).addingTimeInterval(86_400) }
     private var dueToday: [TaskItem] { open.filter { ($0.dueDate ?? .distantFuture) < endOfToday } }
@@ -397,27 +402,43 @@ struct MacTodayPage: View {
         HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
-                            .font(.caption.monospaced()).tracking(1.2).foregroundStyle(DS.Palette.inkSoft)
-                        Text("Today").font(.system(size: 34, weight: .semibold, design: .serif)).foregroundStyle(DS.Palette.ink)
+                    // Every part can move or go, with any Today card, number or tool between them (Edit page).
+                    ArrangePage(key: Self.arrangeKey, defaults: Self.parts.map(\.id), own: Self.parts, spacing: 22) { id in
+                        switch id {
+                        case "title": pageTitle
+                        case "plan": plan
+                        case "meetings": if !todaysMeetings.isEmpty { meetings }
+                        default: notes
+                        }
                     }
-                    plan
-                    if !todaysMeetings.isEmpty { meetings }
-                    notes
+                    HStack(spacing: 10) {
+                        ArrangeButton(key: Self.arrangeKey)
+                        Toggle("Timeline", isOn: $showTimeline).toggleStyle(.button)
+                    }
+                    .buttonStyle(.bordered).font(.caption).tint(DS.Palette.accent)
                 }
                 .padding(.horizontal, 48)
                 .padding(.vertical, 28)
                 .frame(maxWidth: 780, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
-            timeline.frame(width: 330)
+            if showTimeline {
+                Divider()
+                timeline.frame(width: 330)
+            }
         }
         .background(DS.Palette.canvas)
         .onAppear { loadTop3(); loadEvents(); loadJotted() }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in loadEvents() }
         .sheet(isPresented: $pickingTop3, onDismiss: loadTop3) { NavigationStack { KitTop3View() } }
+    }
+
+    private var pageTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()).uppercased())
+                .font(.caption.monospaced()).tracking(1.2).foregroundStyle(DS.Palette.inkSoft)
+            Text("Today").font(.system(size: 34, weight: .semibold, design: .serif)).foregroundStyle(DS.Palette.ink)
+        }
     }
 
     // MARK: Plan

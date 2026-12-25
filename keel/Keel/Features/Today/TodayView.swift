@@ -128,6 +128,42 @@ struct TodayView: View {
         }
     }
 
+    static let arrangeKey = "home.arrange.page"
+    /// Where the page on screen keeps its order; the three designs have Edit page of their own.
+    private var pageKey: String? {
+        if todayDesign.design != nil { return nil }
+        return todayDesign == .original ? Self.arrangeKey : todayDesign.arrangeKey
+    }
+
+    private var shownCards: [TodayCard] {
+        (calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }
+    }
+    /// The page until you arrange it: the greeting, what's switched on in Today's settings, your day, then your cards.
+    private var startParts: [String] {
+        var out: [HomeModule] = [.affirmation]
+        if Custom.todayRoutine { out.append(.routine) }                       // a routine on your calendar, ready to start
+        if Calendar.current.component(.hour, from: Date()) >= Custom.tomorrowHour { out.append(.tomorrow) }       // evenings: tomorrow at a glance
+        out += [.didYouKnow, .favoritePages, .teams, .clashes, .pinnedEmails]
+        if showVoyage { out.append(.calmDay) }                                 // your day: routines as one card, meetings as bands
+        if showNextPeople { out.append(.nextPeople) }                          // who you're meeting next, with Running late and Prep
+        return ["greeting"] + out.map { PageCard($0).id } + (showWaterline ? ["waterline"] : []) + shownCards.map(\.pageID)
+    }
+    private var ownParts: [ArrangePiece] {
+        [ArrangePiece(id: "greeting", title: "Date, greeting and weather", icon: "hand.wave"), ArrangePiece(id: "waterline", title: "The rest of your day (divider)", icon: "minus")]
+            + TodayCard.allCases.map { ArrangePiece(id: $0.pageID, title: $0.title, icon: $0.icon) }
+    }
+    @ViewBuilder private func ownPart(_ id: String) -> some View {
+        if id == "greeting" {
+            greeting
+                .inlineTip(OpenWaterTip())                  // each tip shows once, at most one new tip a day; takes no room until it shows
+                .inlineTip(CaptureTip())
+        } else if id == "waterline" {
+            Waterline(label: "The rest of your day")
+        } else if let c = TodayCard.allCases.first(where: { $0.pageID == id }) {
+            card(c)                                         // drawn here, so they share this page's data
+        }
+    }
+
     private var fullToday: some View {
         NavigationStack {
             ScrollView {
@@ -140,41 +176,21 @@ struct TodayView: View {
                             if let t { NowTimer.start(t, ctx: ctx); try? ctx.save() }
                             AppRouter.shared.showFocus = true
                         }, cards: AnyView(VStack(alignment: .leading, spacing: DS.Space.l) {
-                            ForEach((calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }) { card($0) }
-                        }))
+                            ForEach(shownCards) { card($0) }
+                        }), splitInto: shownCards.map(\.pageID))
                         } else {
                             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                         }
                     } else {
-                    greeting
-                        .inlineTip(OpenWaterTip())                  // each tip shows once, at most one new tip a day; takes no room until it shows
-                        .inlineTip(CaptureTip())
-                    DailyAffirmationCard()                          // on/off: Today menu, or the card's own menu
-                    if Custom.todayRoutine { UpcomingRoutineCard() } // a routine on your calendar, ready to start
-                    if Calendar.current.component(.hour, from: Date()) >= Custom.tomorrowHour {
-                        TomorrowPreviewCard()                       // evenings: tomorrow at a glance (not built during the day)
-                    }
-                    DidYouKnowCard()                                // one feature a day for your first week
-                    FavoritePagesCard()                             // starred pages, one tap away
-                    TeamTodayCard()                                 // your teams' tasks and events (only when you're in one)
-                    ClashesCard()                                   // overlapping events this week, with a fix
-                    PinnedEmailsCard()                              // emails you pinned in Inbox
-                    if showVoyage {
-                        // Your day: routines as one card, meetings as bands, loose tasks folded. Watches, Three tides,
-                        // Next stop, the Voyage route or the classic list (the button beside its heading).
-                        CalmDayModule()
-                    }
-                    if showNextPeople {
-                        NextMeetingPeopleCard()                     // who you're meeting next, with Running late and Prep
-                    }
-                    if showWaterline {
-                        Waterline(label: "The rest of your day")
-                    }
-                    ForEach((calm ? TodayCard.calm : TodayCard.current(phase: DayPhase.now)).filter { $0 != .upNext && $0 != .oneThing }) { card($0) }
+                    // Every part can move or go, with any card between them (Edit page).
+                    ArrangePage(key: Self.arrangeKey, defaults: startParts, own: ownParts, spacing: DS.Space.l) { id in ownPart(id) }
                     if calm {
                         Label("Calm mode is on. Everything else is still here when you want it.", systemImage: "leaf")
                             .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                     }
+                    }
+                    if let key = pageKey {
+                        ArrangeButton(key: key).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).frame(maxWidth: .infinity)
                     }
                     NavigationLink { LazyView(CustomizeTodayView()) } label: {
                         Label("Customize Today", systemImage: "slider.horizontal.3").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)

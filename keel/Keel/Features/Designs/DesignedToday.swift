@@ -7,13 +7,15 @@ struct DesignedToday: View {
     let day: HomeDay
     let act: TaskDo
     let cards: AnyView
+    var lead: [String] = []
+    var splitInto: [String] = []
 
     private var evening: Bool { Calendar.current.component(.hour, from: day.now) >= 19 }
 
     var body: some View {
         let line = DayLine(day, without: nil)
         let nowTask = NowPick.task(day, line)
-        DesignCanvas(page: .today, design: design, heading: heading, summary: summary(line),
+        DesignCanvas(page: .today, design: design, heading: heading, summary: summary(line), lead: lead, splitInto: splitInto,
                      isEmpty: { empty($0, line, nowTask) }) { b in
             block(b, line, nowTask)
         }

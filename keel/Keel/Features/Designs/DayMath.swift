@@ -146,6 +146,7 @@ struct BlockPrefs: Codable, Equatable, Identifiable {
     var tap: String?            // open, start, done
     var hold: String?           // menu, start, done, tomorrow
     var count: Int?
+    var side: String?           // left or right on a wide screen; nil decides by what it is
     var id: String { kind }
 
     init(_ kind: String) { self.kind = kind }
@@ -174,6 +175,7 @@ struct PagePrefs: Codable, Equatable {
     var heading: String?
     var night: String?              // system, evening, never
     var still: Bool?                // no movement
+    var placed: Bool?               // you've placed the blocks by hand, so nothing is added for you
 
     static func decode(_ raw: String) -> PagePrefs {
         guard let d = raw.data(using: .utf8), let p = try? JSONDecoder().decode(PagePrefs.self, from: d) else { return PagePrefs() }

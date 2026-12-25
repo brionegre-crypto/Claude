@@ -92,7 +92,7 @@ enum TabBarConfig {
         case "notes": NotesView()
         default:
             if let t = HubCatalog.tool(String(id.dropFirst(5))) {
-                NavigationStack { t.dest().keelSettingsButton() }
+                NavigationStack { if t.id == "body" { t.dest() } else { t.dest().keelSettingsButton() } }      // Body has its own gear
             }
         }
     }

@@ -39,15 +39,25 @@ enum HarborTile: String, CaseIterable, Identifiable {
         let d = UserDefaults.standard
         guard !d.bool(forKey: "home.harbor.day.added") else { return }
         d.set(true, forKey: "home.harbor.day.added")
-        guard let raw = d.string(forKey: key), !raw.isEmpty, !raw.contains("day") else { return }
+        guard let raw = d.string(forKey: key), !raw.isEmpty, !Arrange.byHand(raw), !raw.contains("day") else { return }
         var list = raw.split(separator: ",").map(String.init)
         list.insert("day", at: list.firstIndex(of: "next").map { $0 + 1 } ?? 0)
         d.set(list.joined(separator: ","), forKey: key)
     }
 
-    static func current(_ raw: String) -> [HarborTile] {
-        guard !raw.isEmpty else { return defaults }
-        return raw.split(separator: ",").compactMap { HarborTile(rawValue: String($0)) }
+    /// The parts this page can have besides cards: the greeting and every tile.
+    static let pieces: [ArrangePiece] = [ArrangePiece(id: "hello", title: "Date, greeting and progress", icon: "hand.wave")]
+        + allCases.map { ArrangePiece(id: $0.rawValue, title: $0.title, icon: $0.icon, half: $0.half) }
+
+    /// The page as it was before cards could go anywhere: the overload check, the greeting, then your tiles.
+    @MainActor static func start(_ raw: String) -> [String] {
+        let check = HomeModules.current(UserDefaults.standard.string(forKey: HomeModules.key) ?? "").contains(.dayCheck) ? [PageCard(.dayCheck).id] : []
+        let tiles = raw.isEmpty || Arrange.byHand(raw) ? defaults.map(\.rawValue) : raw.split(separator: ",").map(String.init)
+        return check + ["hello"] + tiles
+    }
+    @MainActor static func ids(_ raw: String) -> [String] {
+        let known = Set(pieces.map(\.id))
+        return Arrange.decode(Arrange.byHand(raw) ? raw : "", defaults: start(raw)) { known.contains($0) || PageCard($0).exists }
     }
 }
 
@@ -55,36 +65,13 @@ struct HarborHome: View {
     let day: HomeDay
     var startFocus: (TaskItem?) -> Void
     var brainDump: () -> Void
+    var splitInto: [String] = []
     @AppStorage(HarborTile.key) private var raw = ""
     @AppStorage(HomeModules.key) private var modulesRaw = ""
 
-    private var tiles: [HarborTile] { HarborTile.current(raw) }
-
-    /// Tiles in rows: a half tile pairs with the half tile after it; a lone half tile takes the full width.
-    private var rows: [[HarborTile]] {
-        var out: [[HarborTile]] = []
-        var pending: HarborTile?
-        for t in tiles {
-            if t.half {
-                if let p = pending { out.append([p, t]); pending = nil } else { pending = t }
-            } else {
-                if let p = pending { out.append([p]); pending = nil }
-                out.append([t])
-            }
-        }
-        if let p = pending { out.append([p]) }
-        return out
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                if row.count == 2 {
-                    HStack(alignment: .top, spacing: 10) { tile(row[0]); tile(row[1]) }
-                        .fixedSize(horizontal: false, vertical: true)
-                } else { tile(row[0]) }
-            }
+        ArrangePage(key: HarborTile.key, defaults: HarborTile.start(raw), own: HarborTile.pieces, splitInto: splitInto, spacing: 12, onlyByHand: true) { id in
+            if let t = HarborTile(rawValue: id) { tile(t) } else { header }
         }
     }
 
@@ -124,7 +111,7 @@ struct HarborHome: View {
         case .body: HarborBodyTile()
         case .space: HarborSpaceTile()
         case .actions: HarborActions(startFocus: { startFocus(nil) }, brainDump: brainDump)
-        case .cards: HomeModule.stack(HomeModules.current(modulesRaw))
+        case .cards: HomeModule.stack(HomeModules.current(modulesRaw).filter { $0 != .dayCheck })
         }
     }
 }
@@ -500,22 +487,24 @@ struct HarborTilesEditor: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(HarborTile.key) private var raw = ""
     @AppStorage(HomeStyle.key) private var style = "harbor"
-    @State private var chosen: [HarborTile] = []
+    @State private var chosen: [String] = []
+    @State private var adding = false
     @AppStorage(HomeHero.styleKey) private var dayStyle = CalmStyle.watches.rawValue
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(chosen) { t in Label(t.title, systemImage: t.icon) }
+                    ForEach(chosen, id: \.self) { id in label(id) }
                         .onMove { chosen.move(fromOffsets: $0, toOffset: $1); save() }
                         .onDelete { chosen.remove(atOffsets: $0); save() }
-                } header: { Text("Tiles") } footer: { Text("Drag to reorder; swipe to remove. Small tiles sit side by side in pairs.") }
-                let missing = HarborTile.allCases.filter { !chosen.contains($0) }
+                } header: { Text("On the page") } footer: { Text("Drag to reorder; swipe to remove. Small tiles sit side by side in pairs.") }
+                Section { Button("Add any card or tool", systemImage: "plus") { adding = true } }
+                let missing = HarborTile.pieces.filter { !chosen.contains($0.id) }
                 if !missing.isEmpty {
                     Section("Add a tile") {
                         ForEach(missing) { t in
-                            Button { chosen.append(t); save() } label: { Label(t.title, systemImage: t.icon) }
+                            Button { chosen.append(t.id); save() } label: { Label(t.title, systemImage: t.icon) }
                         }
                     }
                 }
@@ -530,9 +519,14 @@ struct HarborTilesEditor: View {
             .navigationTitle("Edit Today")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { chosen = HarborTile.current(raw) }
+            .sheet(isPresented: $adding) { CardGallery(groups: PageCard.groups, used: Set(chosen)) { chosen += $0; save() } }
+            .onAppear { chosen = HarborTile.ids(raw) }
         }
     }
 
-    private func save() { raw = chosen.map(\.rawValue).joined(separator: ",") }
+    private func save() { raw = Arrange.encode(chosen) }
+    private func label(_ id: String) -> some View {
+        let p = HarborTile.pieces.first(where: { $0.id == id })
+        return Label(p?.title ?? PageCard(id).title, systemImage: p?.icon ?? PageCard(id).icon)
+    }
 }

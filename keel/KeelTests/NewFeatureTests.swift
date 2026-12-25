@@ -667,4 +667,85 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(CleanupText.find("Household:\n1. Empty trash\n\nEverything in Weekly.\nEverything in Garden", in: open),
                        .init(sure: [1, 3, 4], missing: ["Everything in Garden"]))
     }
+
+    // MARK: Cards anywhere
+
+    func testArrangingAPage() {
+        let known: (String) -> Bool = { $0 != "gone" }
+        XCTAssertEqual(Arrange.decode("", defaults: ["a", "b"], known: known), ["a", "b"])
+        XCTAssertEqual(Arrange.decode("v2,b,gone,a,b", defaults: ["x"], known: known), ["b", "a"])
+        // A page you emptied stays empty; it doesn't go back to how it started.
+        XCTAssertEqual(Arrange.decode(Arrange.encode([]), defaults: ["a"], known: known), [])
+        XCTAssertTrue(Arrange.byHand("v2")); XCTAssertTrue(Arrange.byHand("v2,a")); XCTAssertFalse(Arrange.byHand("next,plan"))
+        XCTAssertEqual(Arrange.moved(["a", "b", "c"], "c", by: -1), ["a", "c", "b"])
+        XCTAssertEqual(Arrange.moved(["a", "b"], "a", by: -1), ["a", "b"])
+        XCTAssertEqual(Arrange.dropped(["a", "b", "c"], "a", on: "c"), ["b", "c", "a"])
+        XCTAssertEqual(Arrange.dropped(["a", "b", "c"], "c", on: "a"), ["c", "a", "b"])
+        XCTAssertEqual(Arrange.inserted(["a", "b"], ["n", "b", "m"], at: 1), ["a", "n", "m", "b"])
+        XCTAssertEqual(Arrange.split(["hero", "cards", "a"], "cards", into: ["x", "a", "y"]), ["hero", "x", "y", "a"])
+        XCTAssertEqual(Arrange.pairs(["A", "b", "c", "d", "E"]) { $0 == $0.lowercased() }.map(\.ids), [["A"], ["b", "c"], ["d"], ["E"]])
+        XCTAssertEqual(Arrange.grids(["a", "b", "W", "c"]) { $0 == "W" }.map(\.ids), [["a", "b"], ["W"], ["c"]])
+    }
+
+    @MainActor func testEveryCardCanGoOnAPage() {
+        let items = PageCard.groups.flatMap(\.items)
+        XCTAssertEqual(Set(items.map(\.id)).count, items.count, "a card is listed twice")
+        for i in items { XCTAssertTrue(PageCard(i.id).exists, i.id) }
+        for m in HomeModule.allCases { XCTAssertTrue(items.contains { $0.id == PageCard(m).id }, m.rawValue) }
+        XCTAssertFalse(PageCard("card:nothing").exists)
+        XCTAssertFalse(PageCard("tool:nothing").exists)
+    }
+
+    func testBodyPageKeepsWhatYouPut() {
+        let page = [BodyItem(.quickLog), BodyItem(id: "metric:" + BodyMetric.hrv.rawValue), BodyItem(.week)]
+        XCTAssertEqual(BodyItem.current(BodyItem.encode(page)).map(\.id), page.map(\.id))
+        XCTAssertTrue(BodyItem.current("-").isEmpty)
+        XCTAssertEqual(BodyItem.current("quickLog,notACard,quickLog").map(\.id), ["quickLog"])
+    }
+
+    // MARK: Gyms and equipment
+
+    @MainActor func testEveryExerciseHasItsEquipment() {
+        for ex in ExerciseLibrary.all { XCTAssertNotNil(EquipmentDatabase.needs(ex.name), ex.name) }
+    }
+
+    @MainActor func testAWorkoutOnlyUsesWhatYouHave() {
+        for gear in [Set<Gear>(), GymKind.hotel.gear] {
+            let plan = WorkoutBuilder.build(tide: 80, goal: .muscle, kit: .gym, fatigue: [:], weekSets: [:], gear: gear)
+            XCTAssertFalse(plan.session.exercises.isEmpty)
+            for e in plan.session.exercises {
+                let ex = ExerciseLibrary.exercise(e.exerciseId)!
+                XCTAssertTrue((EquipmentDatabase.needs(ex.name) ?? []).isSubset(of: gear), ex.name)
+            }
+        }
+    }
+
+    func testGymsFromTheTwoMapsAreJoined() {
+        let json = """
+        {"elements":[
+          {"type":"node","id":1,"lat":40.0001,"lon":-75.0001,"tags":{"name":"Harbor Gym","leisure":"fitness_centre"}},
+          {"type":"node","id":2,"lat":40.02,"lon":-75.02,"tags":{"name":"Iron Room","leisure":"fitness_centre","sport":"powerlifting"}}
+        ]}
+        """
+        let osm = OpenStreetMap.parse(Data(json.utf8))
+        XCTAssertEqual(osm.count, 2)
+        let apple = [GymPlace(id: "a", name: "Harbor Gym & Spa", address: "1 Main St", latitude: 40, longitude: -75, website: nil, osm: nil)]
+        let all = GymPlace.merged(apple, osm, from: (40, -75))
+        XCTAssertEqual(all.map(\.name), ["Harbor Gym & Spa", "Iron Room"])
+        XCTAssertNotNil(all[0].osm)
+        XCTAssertEqual(all[1].osm?.kind, .strength)
+    }
+
+    func testTheSameGymHasTheSameKeyOnEveryPhone() {
+        XCTAssertEqual(GymShare.key(name: "Harbor Gym", latitude: 40.00012, longitude: -75.00021), GymShare.key(name: "harbor  gym", latitude: 39.99992, longitude: -74.99984))
+        XCTAssertNotEqual(GymShare.key(name: "Harbor Gym", latitude: 40, longitude: -75), GymShare.key(name: "Harbor Gym", latitude: 40.1, longitude: -75))
+        XCTAssertEqual(GymShare.answer(["gear": [Gear.allCases[0].rawValue, "teleporter"], "lists": 3])?.gear, [Gear.allCases[0]])
+        XCTAssertNil(GymShare.answer(["error": "no"]))
+    }
+
+    func testSwapsWorkTheSameMuscle() {
+        XCTAssertEqual(WorkoutEdit.swapScore(primary: ["back"], secondary: ["chest"], of: ["chest"], []), 0)
+        XCTAssertGreaterThan(WorkoutEdit.swapScore(primary: ["chest"], secondary: ["triceps"], of: ["chest"], ["triceps"]),
+                             WorkoutEdit.swapScore(primary: ["shoulders", "chest"], secondary: [], of: ["chest"], ["triceps"]))
+    }
 }

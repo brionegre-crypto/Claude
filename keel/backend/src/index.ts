@@ -10,6 +10,7 @@ import { handleSupport } from "./support";
 import { handleRead } from "./read";
 import { handleMembers } from "./members";
 import { handleCrew } from "./crew";
+import { handleGyms } from "./gyms";
 import { SpaceChat } from "./chat";
 import { SharedDoc } from "./doc";
 export { SpaceChat, SharedDoc };
@@ -50,6 +51,7 @@ export interface Env {
  *   POST /connect/code  One-time code to connect your own Keel in your Claude app.             [device token]
  *   POST /mcp           Remote MCP server for Claude / Claude Duet custom connectors.             [MCP token]
  *   POST /push/*        Instant mail alerts: Gmail/Outlook notices → silent push to wake the app (see push.ts).
+ *   /gyms               What each gym has, from the people who train there (see gyms.ts).          [device token]
  *   GET  /support       Support page and contact form (App Store Support URL).
  *   GET  /              Status page: what's set up, and the Notion redirect URI to copy.          [public]
  *   GET  /privacy /terms Pages Notion asks public integrations to link to.                       [public]
@@ -89,6 +91,7 @@ export default {
       const r = await handleCrew(req, env, url, me);
       if (r) return r;
     }
+    if (url.pathname === "/gyms") return handleGyms(req, env, url, device, uid);
     if (url.pathname.startsWith("/push/")) {
       const r = await handlePush(req, env, url, device);
       if (r) return r;

@@ -92,22 +92,14 @@ struct BodyView: View {
     @State private var engine = BodyEngine.shared
     @State private var journalTick = 0
     @AppStorage(BodyPrefs.needKey) private var need = 8.0
-    @AppStorage(BodyPrefs.maxHRKey) private var maxHR = 0
     @AppStorage(BodyPrefs.morningKey) private var morning = true
-    @AppStorage(BodyPrefs.windDownKey) private var windDown = true
-    @AppStorage(SmartWake.key) private var wakeAlarm = false
-    @AppStorage(Drinks.goalKey) private var waterGoal = 2_000
-    @AppStorage(Drinks.adaptiveKey) private var waterAdaptive = true
-    @AppStorage(Drinks.nudgeEveryKey) private var nudgeEvery = 2
-    @AppStorage(Drinks.nudgeStartKey) private var nudgeStart = 9
-    @AppStorage(Drinks.nudgeEndKey) private var nudgeEnd = 19
-    static func hourLabel(_ h: Int) -> String {
-        (Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date()) ?? Date()).formatted(date: .omitted, time: .shortened)
-    }
-    @AppStorage("drinks.nudge") private var waterNudge = true
     @State private var extras = HealthExtras.last ?? HealthExtras()       // last numbers at once, no pop-in
     @AppStorage("body.page") private var pageRaw = BodyPage.today.rawValue
     @State private var selectedDay: Date?
+    @AppStorage(BodyItem.key) private var itemsRaw = ""
+    @State private var arranging = false
+    @State private var addingCard = false
+    @State private var insertAt: Int?
     @State private var logDose = false
     @State private var logDest: BodyLogDest?
 
@@ -151,8 +143,19 @@ struct BodyView: View {
         .premiumBackground(BodyStyle.tide)
         .navigationTitle(ChartNames.title("body", fallback: "Body"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { logMenu } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { logMenu }
+            ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .body) }      // tap: Body's settings; hold: all of Keel's
+        }
         .sheet(isPresented: $logDose) { LogDoseSheet() }
+        .sheet(isPresented: $addingCard) {
+            BodyCardGallery(used: BodyItem.current(itemsRaw)) { new in
+                var list = BodyItem.current(itemsRaw)
+                list.insert(contentsOf: new, at: min(insertAt ?? list.count, list.count))
+                save(list)
+            }
+        }
+        .onChange(of: pageRaw) { arranging = false }
         .navigationDestination(item: $logDest) { d in
             switch d {
             case .symptoms: SymptomsView()
@@ -186,6 +189,12 @@ struct BodyView: View {
                 Button("Sore spot", systemImage: "figure.stand") { logDest = .sore }
                 Button("Fast", systemImage: "timer") { logDest = .fasting }
             }
+            if page.wrappedValue == .today {
+                Section("This page") {
+                    Button("Add a card", systemImage: "plus.rectangle.on.rectangle") { insertAt = nil; addingCard = true }
+                    Button("Edit page", systemImage: "arrow.up.arrow.down") { withAnimation(DS.spring) { arranging = true } }
+                }
+            }
             Section("Go to") {
                 ForEach(BodyPage.visible) { p in
                     Button(p.rawValue, systemImage: p.icon) { withAnimation(.smooth) { pageRaw = p.rawValue } }
@@ -218,31 +227,98 @@ struct BodyView: View {
         }
     }
 
+    /// Your cards, in your order. Nothing is fixed: the scores, quick log and tools are cards like the rest.
     @ViewBuilder private var todayPage: some View {
-        BodyQuickLog(open: { logDest = $0 }, dose: { logDose = true })     // one tap for the things you log most
+        let all = BodyItem.current(itemsRaw)
+        let shown = all.filter { item in live || !item.needsHealth }
+        let statusAfter = live ? "dials" : "quickLog"
+        if arranging { arrangeBar }
+        if !shown.contains(where: { $0.id == statusAfter }) { bodyStatus }
+        ForEach(BodyItem.rows(shown, grouped: !arranging)) { row in
+            if arranging, let item = row.items.first { arranged(item, in: shown) } else { rowView(row) }
+            if row.items.contains(where: { $0.id == statusAfter }) { bodyStatus }
+        }
+        if itemsRaw.isEmpty && !live { DrinksCard() }
+        if !arranging { pageButtons }
+    }
+
+    /// Loading, "learning your normal", or the card that connects Apple Health.
+    @ViewBuilder private var bodyStatus: some View {
         if live {
-            BodyDayStrip(days: engine.days, selected: $selectedDay)
-            BodyDials(day: t, days: engine.days)          // Tide · Swell · Anchor, one big dial at a time
             if engine.loading { ProgressView("Reading Apple Health…").font(DS.Font.caption).frame(maxWidth: .infinity) }
             if t?.calibrating ?? true {
                 Label("Learning your normal: Tide gets accurate after about 5 nights with your Apple Watch.", systemImage: "hourglass")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             }
             if !engine.loading, engine.days.suffix(3).allSatisfy({ !$0.hasSleep && $0.hrv == nil && $0.swell == 0 }) { noDataCard }
-            // Your cards, in your order (Body → ⋯ → Customize Body). Each is built only as it scrolls into view.
-            ForEach(BodyPageCard.current) { c in todayCard(c) }
-        } else if BodyHealth.available {
-            connectCard
-            if PaletteCache.look == .chart && isToday { GalleyCard { withAnimation(DS.spring) { page.wrappedValue = .food } } }
-            BodyExperimentsCard()                         // reachable before Health is connected too
+        } else if BodyHealth.available { connectCard }
+    }
+
+    private var pageButtons: some View {
+        HStack(spacing: 10) {
+            Button { insertAt = nil; addingCard = true } label: { Label("Add a card", systemImage: "plus").frame(maxWidth: .infinity) }
+                .accessibilityIdentifier("body.addCard")
+            Button { withAnimation(DS.spring) { arranging = true }; Haptics.tap() } label: { Label("Edit page", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
+                .accessibilityIdentifier("body.editPage")
         }
-        EnergyCheckCard()
-        if !live { DrinksCard() }
-        HealthTilesSection(extras: extras)          // every Body tool, one tap away
-        NavigationLink { LazyView(BodyCustomizeView()) } label: {
-            Label("Customize Body", systemImage: "slider.horizontal.3").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+        .buttonStyle(.bordered).controlSize(.large).font(DS.Font.caption)
+    }
+
+    private var arrangeBar: some View {
+        HStack {
+            Text("Move, add or remove any card").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            Spacer()
+            Button("Add") { insertAt = 0; addingCard = true }.buttonStyle(.bordered)
+            Button("Done") { withAnimation(DS.spring) { arranging = false }; Haptics.success() }.buttonStyle(.borderedProminent).tint(BodyStyle.tide)
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    private func arranged(_ item: BodyItem, in shown: [BodyItem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CardArrangeBar(title: item.title, icon: item.icon,
+                           up: shown.first == item ? nil : { shift(item, -1, shown) }, down: shown.last == item ? nil : { shift(item, 1, shown) },
+                           add: { insertAt = (BodyItem.current(itemsRaw).firstIndex(of: item) ?? 0) + 1; addingCard = true },
+                           remove: { save(BodyItem.current(itemsRaw).filter { $0 != item }) })
+            rowView(BodyItem.Row(items: [item])).allowsHitTesting(false).frame(maxHeight: 200, alignment: .top).clipped()
+        }
+        .cardArrangeFrame()
+        .draggable("body:" + item.id) { Label(item.title, systemImage: item.icon).padding(12).background(.regularMaterial, in: Capsule()) }
+        .dropDestination(for: String.self) { ids, _ in dropped(ids, on: item) }
+    }
+
+    private func save(_ list: [BodyItem]) { withAnimation(DS.spring) { itemsRaw = BodyItem.encode(list) }; Haptics.tap() }
+    /// Swaps with the neighbour you can see (cards that need Apple Health may be out of sight in between).
+    private func shift(_ item: BodyItem, _ by: Int, _ shown: [BodyItem]) {
+        var list = BodyItem.current(itemsRaw)
+        guard let i = shown.firstIndex(of: item), shown.indices.contains(i + by),
+              let from = list.firstIndex(of: item), let to = list.firstIndex(of: shown[i + by]) else { return }
+        list.remove(at: from)
+        list.insert(item, at: to)
+        save(list)
+    }
+    private func dropped(_ ids: [String], on item: BodyItem) -> Bool {
+        guard let id = ids.first, id.hasPrefix("body:") else { return false }
+        let moving = BodyItem(id: String(id.dropFirst(5)))
+        var list = BodyItem.current(itemsRaw)
+        guard moving != item, let from = list.firstIndex(of: moving), let to = list.firstIndex(of: item) else { return false }
+        list.remove(at: from)
+        list.insert(moving, at: to)
+        save(list)
+        return true
+    }
+
+    @ViewBuilder private func rowView(_ row: BodyItem.Row) -> some View {
+        if row.isTiles {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                ForEach(row.items) { i in
+                    if let m = i.metric {
+                        NavigationLink { LazyView(BodyMetricDetailView(metric: m)) } label: { BodyMetricTile(metric: m, day: t, days: engine.days) }.buttonStyle(.plain)
+                    } else if let tool = i.tool {
+                        NavigationLink { LazyView(tool.dest()) } label: { linkTile(tool.title, tool.icon, BodyStyle.tide) }.buttonStyle(.plain)
+                    }
+                }
+            }
+        } else if let c = row.items.first?.card { todayCard(c) }
     }
 
     @ViewBuilder private func todayCard(_ c: BodyPageCard) -> some View {
@@ -273,6 +349,53 @@ struct BodyView: View {
         case .experiments: BodyExperimentsCard()
         case .weekPlan: if isToday { WeekPlanCard(days: engine.days) }
         case .recoveryTime: if isToday { RecoveryTimeCard(days: engine.days, tide: t?.tide) }
+        case .quickLog: BodyQuickLog(open: { logDest = $0 }, dose: { logDose = true })     // one tap for the things you log most
+        case .dayStrip: BodyDayStrip(days: engine.days, selected: $selectedDay)
+        case .dials: BodyDials(day: t, days: engine.days)          // Tide · Swell · Anchor, one big dial at a time
+        case .energyCheck: EnergyCheckCard()
+        case .tools: HealthTilesSection(extras: extras)          // every Body tool, one tap away
+        default: moreCard(c)
+        }
+    }
+
+    /// Everything else you can add, from the other Body pages and the food page. In two halves for the compiler.
+    @ViewBuilder private func moreCard(_ c: BodyPageCard) -> some View {
+        switch c {
+        case .tideDetail: tideCard
+        case .vitals: vitalsCard
+        case .sleepNight: anchorCard
+        case .sleepPlanner: SleepPlannerCard(days: engine.days)
+        case .sleepMetrics: BodyMetricsGrid(day: t, days: engine.days, metrics: [.sleep, .efficiency, .deep, .rem], title: "Sleep metrics")
+        case .sleepConsistency: SleepConsistencyCard(days: engine.days)
+        case .sleepSchedule: SleepScheduleCard(days: engine.days)
+        case .sleepDebt: SleepDebtCard(days: engine.days, base: need).metricInfo("sleepDebt")
+        case .buildWorkout: BuildWorkoutCard(tide: live ? t?.tide : nil, extras: extras)
+        case .swellDetail: swellCard
+        case .activity: ActivityTodayCard(x: extras).metricInfo("activity")
+        case .zones: ZonesCard(minutes: extras.zoneMinutes).metricInfo("zones")
+        case .cardioLoad: CardioLoadCard(days: engine.days).metricInfo("cardioLoad")
+        case .muscularLoad: MuscularLoadCard()
+        case .muscleRadar: MuscleRadarCard(days: engine.days)
+        case .energyLeft: EnergyLeftCard(day: t)
+        default: healthCard(c)
+        }
+    }
+
+    @ViewBuilder private func healthCard(_ c: BodyPageCard) -> some View {
+        switch c {
+        case .meds: BodyMedsCard()
+        case .bioAge: BioAgeCard().metricInfo("bioAge")
+        case .paceOfAging: PaceOfAgingCard()
+        case .cycle: CycleCard(x: extras).metricInfo("cycle")
+        case .cycleCoach: CycleCoachCard(x: extras)
+        case .moodBody: MoodBodyCard()
+        case .journal: journalCard
+        case .explainer: explainer
+        case .caffeine: CaffeineCurveCard()
+        case .nutritionScore: NutritionScoreCard().metricInfo("nutritionScore")
+        case .adaptiveCalories: AdaptiveCaloriesCard()
+        case .calorieRing, .meals, .fuel, .netEnergy, .micronutrients: BodyFoodCard(kind: c)
+        default: EmptyView()
         }
     }
 
@@ -627,34 +750,8 @@ struct BodyView: View {
     }
 
     private var settingsCard: some View {
-        card("Settings", "slider.horizontal.3", DS.Palette.inkSoft) {
-            NavigationLink { LazyView(BodySourceView()) } label: { Label("Which device counts", systemImage: "applewatch").font(DS.Font.body) }
-            Stepper("Sleep you need: \(need.formatted(.number.precision(.fractionLength(0...2)))) h", value: $need, in: 6...10, step: 0.25)
-                .onChange(of: need) { Task { await engine.refresh(force: true) } }
-            Stepper(maxHR == 0 ? "Max heart rate: automatic" : "Max heart rate: \(maxHR)", value: $maxHR, in: 0...220, step: 1)
-                .onChange(of: maxHR) { if maxHR > 0 && maxHR < 120 { maxHR = 120 } }
-            Toggle("Morning readiness alert", isOn: $morning)
-            Toggle("Wind-down reminder before bed", isOn: $windDown)
-                .onChange(of: windDown) { engine.scheduleWindDown() }
-            Toggle("Wake me with an alarm at my planned time", isOn: $wakeAlarm)
-                .onChange(of: wakeAlarm) {
-                    Task { if wakeAlarm { await SmartWake.schedule(at: BodyMath.tonight(engine.days, base: need).wake) } else { SmartWake.cancel() } }
-                }
-            Stepper("Everyday water goal: \(Drinks.format(waterGoal))", value: $waterGoal, in: 1_000...4_000, step: 250)
-            Toggle("Raise it on hot days, after workouts and when I'm sick", isOn: $waterAdaptive)
-            Toggle("Remind me to drink water", isOn: $waterNudge)
-                .onChange(of: waterNudge) { Drinks.scheduleWaterNudge() }
-            if waterNudge {
-                Picker("How often", selection: $nudgeEvery) { Text("Every hour").tag(1); Text("Every 2 hours").tag(2); Text("Every 3 hours").tag(3) }
-                    .onChange(of: nudgeEvery) { Drinks.scheduleWaterNudge() }
-                Picker("From", selection: $nudgeStart) { ForEach(6...12, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
-                    .onChange(of: nudgeStart) { Drinks.scheduleWaterNudge() }
-                Picker("Until", selection: $nudgeEnd) { ForEach(15...22, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
-                    .onChange(of: nudgeEnd) { Drinks.scheduleWaterNudge() }
-                Text("Reminders skip times you're already on pace for, and stop once you reach your goal. Each has a Log a glass button.").foregroundStyle(DS.Palette.inkSoft)
-            }
-        }
-        .font(DS.Font.caption)
+        card("Settings", "slider.horizontal.3", DS.Palette.inkSoft) { BodySettingsRows() }
+            .font(DS.Font.caption)
     }
 
     private var explainer: some View {
@@ -708,52 +805,6 @@ struct BodyView: View {
 }
 
 
-/// The cards on Body → Today, in the order you choose, any of them hidden (Customize Body).
-enum BodyPageCard: String, CaseIterable, Identifiable {
-    case move, food, illness, advice, stressNow, recoveryPlan, lifeEvents, energyBank, metrics, timeline, ask, stress, nap,
-         workout, week, monthly, drivers, goals, drinks, experiments, weekPlan, recoveryTime
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .move: "Today's one move"; case .food: "Food (Galley)"; case .illness: "Getting-sick warning"; case .advice: "Advice for today"
-        case .stressNow: "Stress right now"; case .recoveryPlan: "Recovery plan"; case .lifeEvents: "Not a normal day"
-        case .energyBank: "Energy bank"; case .metrics: "Your numbers"; case .timeline: "Today's timeline"; case .ask: "Ask about my body"
-        case .stress: "Stress through the day"; case .nap: "Nap advisor"; case .workout: "Today's workout"; case .week: "This week"
-        case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"; case .experiments: "Experiments"
-        case .weekPlan: "This week's plan"; case .recoveryTime: "Recovery time"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .move: "scope"; case .food: "fork.knife"; case .illness: "allergens"; case .advice: "lightbulb"; case .stressNow: "waveform.path.ecg"
-        case .recoveryPlan: "calendar.badge.checkmark"; case .lifeEvents: "airplane"; case .energyBank: "battery.75"; case .metrics: "square.grid.2x2"
-        case .timeline: "clock"; case .ask: "questionmark.bubble"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
-        case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"; case .experiments: "flask.fill"
-        case .weekPlan: "calendar.badge.checkmark"; case .recoveryTime: "clock.arrow.circlepath"
-        }
-    }
-
-    static let orderKey = "body.today.order", hiddenKey = "body.today.hidden"
-    /// Out of the box: everything except the water card (the quick-log row covers it), in Keel's order.
-    static let defaultHidden: Set<String> = ["drinks"]
-
-    static var saved: [BodyPageCard] {
-        let order = (UserDefaults.standard.string(forKey: orderKey) ?? "").split(separator: ",").compactMap { BodyPageCard(rawValue: String($0)) }
-        if order.isEmpty {
-            // Keel's order, with Experiments right after today's advice.
-            var d = allCases.filter { $0 != .experiments }
-            d.insert(.experiments, at: (d.firstIndex(of: .advice) ?? 2) + 1)
-            return d
-        }
-        return order + allCases.filter { !order.contains($0) }
-    }
-    static var hidden: Set<String> {
-        guard let raw = UserDefaults.standard.string(forKey: hiddenKey) else { return defaultHidden }
-        return Set(raw.split(separator: ",").map(String.init))
-    }
-    static var current: [BodyPageCard] { let h = hidden; return saved.filter { !h.contains($0.rawValue) } }
-}
-
 /// One tap for what you log most: water, coffee, how you feel, a symptom, as-needed medicine, blood pressure.
 struct BodyQuickLog: View {
     var open: (BodyView.BodyLogDest) -> Void
@@ -800,30 +851,55 @@ struct BodyQuickLog: View {
     }
 }
 
-/// Customize Body → Today's cards: drag to reorder, switch off what you don't need.
-struct BodyPageCardsEditor: View {
-    @State private var order = BodyPageCard.saved
-    @State private var hidden = BodyPageCard.hidden
-    var body: some View {
-        List {
-            Section {
-                ForEach(order) { c in
-                    Toggle(isOn: Binding(get: { !hidden.contains(c.rawValue) }, set: { on in
-                        if on { hidden.remove(c.rawValue) } else { hidden.insert(c.rawValue) }
-                        UserDefaults.standard.set(hidden.sorted().joined(separator: ","), forKey: BodyPageCard.hiddenKey)
-                    })) { Label(c.title, systemImage: c.icon) }
-                }
-                .onMove { order.move(fromOffsets: $0, toOffset: $1); UserDefaults.standard.set(order.map(\.rawValue).joined(separator: ","), forKey: BodyPageCard.orderKey) }
-            } footer: { Text("Drag to reorder. Your readings (Tide, Swell, Anchor) and the quick-log row always stay at the top.") }
-            Section {
-                Button("Reset to Keel's order", role: .destructive) {
-                    UserDefaults.standard.removeObject(forKey: BodyPageCard.orderKey)
-                    UserDefaults.standard.removeObject(forKey: BodyPageCard.hiddenKey)
-                    order = BodyPageCard.saved; hidden = BodyPageCard.hidden
-                }
+/// Your sleep need, heart rate, alarms and water, used on Body's Habits page and in Body settings.
+struct BodySettingsRows: View {
+    @State private var engine = BodyEngine.shared
+    @AppStorage(BodyPrefs.needKey) private var need = 8.0
+    @AppStorage(BodyPrefs.maxHRKey) private var maxHR = 0
+    @AppStorage(BodyPrefs.morningKey) private var morning = true
+    @AppStorage(BodyPrefs.windDownKey) private var windDown = true
+    @AppStorage(SmartWake.key) private var wakeAlarm = false
+    @AppStorage(Drinks.goalKey) private var waterGoal = 2_000
+    @AppStorage(Drinks.adaptiveKey) private var waterAdaptive = true
+    @AppStorage(Drinks.nudgeEveryKey) private var nudgeEvery = 2
+    @AppStorage(Drinks.nudgeStartKey) private var nudgeStart = 9
+    @AppStorage(Drinks.nudgeEndKey) private var nudgeEnd = 19
+    @AppStorage("drinks.nudge") private var waterNudge = true
+    static func hourLabel(_ h: Int) -> String {
+        (Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date()) ?? Date()).formatted(date: .omitted, time: .shortened)
+    }
+
+    @ViewBuilder var body: some View {
+        NavigationLink { LazyView(BodySourceView()) } label: { Label("Which device counts", systemImage: "applewatch").font(DS.Font.body) }
+        Stepper("Sleep you need: \(need.formatted(.number.precision(.fractionLength(0...2)))) h", value: $need, in: 6...10, step: 0.25)
+            .onChange(of: need) { Task { await engine.refresh(force: true) } }
+        Stepper(maxHR == 0 ? "Max heart rate: automatic" : "Max heart rate: \(maxHR)", value: $maxHR, in: 0...220, step: 1)
+            .onChange(of: maxHR) { if maxHR > 0 && maxHR < 120 { maxHR = 120 } }
+        Toggle("Morning readiness alert", isOn: $morning)
+        Toggle("Wind-down reminder before bed", isOn: $windDown)
+            .onChange(of: windDown) { engine.scheduleWindDown() }
+        Toggle("Wake me with an alarm at my planned time", isOn: $wakeAlarm)
+            .onChange(of: wakeAlarm) {
+                Task { if wakeAlarm { await SmartWake.schedule(at: BodyMath.tonight(engine.days, base: need).wake) } else { SmartWake.cancel() } }
             }
+        Stepper("Everyday water goal: \(Drinks.format(waterGoal))", value: $waterGoal, in: 1_000...4_000, step: 250)
+        Toggle("Raise it on hot days, after workouts and when I'm sick", isOn: $waterAdaptive)
+        Toggle("Remind me to drink water", isOn: $waterNudge)
+            .onChange(of: waterNudge) { Drinks.scheduleWaterNudge() }
+        if waterNudge {
+            Picker("How often", selection: $nudgeEvery) { Text("Every hour").tag(1); Text("Every 2 hours").tag(2); Text("Every 3 hours").tag(3) }
+                .onChange(of: nudgeEvery) { Drinks.scheduleWaterNudge() }
+            Picker("From", selection: $nudgeStart) { ForEach(6...12, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
+                .onChange(of: nudgeStart) { Drinks.scheduleWaterNudge() }
+            Picker("Until", selection: $nudgeEnd) { ForEach(15...22, id: \.self) { h in Text(Self.hourLabel(h)).tag(h) } }
+                .onChange(of: nudgeEnd) { Drinks.scheduleWaterNudge() }
+            Text("Reminders skip times you're already on pace for, and stop once you reach your goal. Each has a Log a glass button.").foregroundStyle(DS.Palette.inkSoft)
         }
-        .environment(\.editMode, .constant(.active))
-        .navigationTitle("Body Today cards")
+    }
+}
+
+struct BodyScoreSettingsView: View {
+    var body: some View {
+        Form { BodySettingsRows() }.navigationTitle("Sleep, heart rate and water")
     }
 }

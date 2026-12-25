@@ -1,3 +1,4 @@
+import { forgetGyms } from "./gyms";
 import { deleteCrew } from "./crew";
 import type { Env } from "./index";
 import { json } from "./ai";
@@ -104,6 +105,8 @@ export async function handleDeleteAccount(bearer: string | undefined, env: Env):
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
+  // Their gym equipment lists come out of the shared counts first.
+  await forgetGyms(env, sub === (env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"))) ? "owner" : sub);
   // A member's account: only their own space goes (never the owner's).
   const owner = env.OWNER_APPLE_SUB || (await env.KEEL.get("owner_sub"));
   await deleteCrew(env, sub);

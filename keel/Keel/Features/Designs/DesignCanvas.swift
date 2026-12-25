@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 
 // A page made of blocks. Hold its title (or tap Edit page) to move, resize, restyle, add and remove them. Any block can
-// go on any of the three designs, and it takes on that design's colors and type.
+// go on any of the three designs, and it takes on that design's colors and type. Any card or tool in Keel can go between them.
 
 enum DesignBlock: String, CaseIterable, Identifiable {
     // Today
@@ -68,6 +68,23 @@ enum DesignBlock: String, CaseIterable, Identifiable {
     }
 }
 
+/// One thing on a page: a block made for it, or any card in Keel ("card:needsYou", "tool:breathe").
+struct CanvasBlock: Identifiable {
+    let id: String
+    let block: DesignBlock?
+
+    @MainActor init?(_ id: String, on page: DesignPage) {
+        self.id = id
+        block = DesignBlock(rawValue: id)
+        guard block?.page == page || (block == nil && PageCard(id).exists) else { return nil }
+    }
+    @MainActor var title: String { block?.title ?? PageCard(id).title }
+    @MainActor var icon: String { block?.icon ?? PageCard(id).icon }
+    var main: Bool { block?.main == true }
+    var plainStart: Bool { block?.plainStart ?? true }          // cards bring their own heading
+    var hasTasks: Bool { block?.hasTasks == true }
+}
+
 // MARK: - Editing
 
 /// Which page is being edited, and every step so far (for Undo). Menus and settings start it from anywhere.
@@ -92,6 +109,9 @@ struct DesignCanvas<Content: View>: View {
     let design: KeelDesign
     let heading: String
     let summary: String
+    /// Cards that go first until you place things yourself, and what "Your Today cards" splits into.
+    let lead: [String]
+    let splitInto: [String]
     let isEmpty: (DesignBlock) -> Bool
     let content: (DesignBlock) -> Content
 
@@ -102,14 +122,17 @@ struct DesignCanvas<Content: View>: View {
     @State private var editor = DesignEditor.shared
     @State private var adding = false
     @State private var styling = false
-    @State private var changing: DesignBlock?
+    @State private var changing: CanvasBlock?
+    @State private var insertAt: Int?
 
-    init(page: DesignPage, design: KeelDesign, heading: String, summary: String, isEmpty: @escaping (DesignBlock) -> Bool,
+    init(page: DesignPage, design: KeelDesign, heading: String, summary: String, lead: [String] = [], splitInto: [String] = [], isEmpty: @escaping (DesignBlock) -> Bool,
          @ViewBuilder content: @escaping (DesignBlock) -> Content) {
         self.page = page
         self.design = design
         self.heading = heading
         self.summary = summary
+        self.lead = lead
+        self.splitInto = splitInto
         self.isEmpty = isEmpty
         self.content = content
         _raw = AppStorage(wrappedValue: "", page.prefsKey(design))
@@ -133,10 +156,10 @@ struct DesignCanvas<Content: View>: View {
         }
         .environment(\.designLook, look)
         .animation(look.still ? nil : DS.spring, value: raw)
-        .sheet(isPresented: $adding) { AddBlockSheet(page: page, used: Set(current(prefs).map(\.kind))) { add($0) } }
+        .sheet(isPresented: $adding) { gallery(prefs) }
         .sheet(isPresented: $styling) { PageStyleSheet(page: page, design: design, raw: $raw, change: change) }
         .sheet(item: $changing) { b in
-            BlockStyleSheet(block: b, prefs: block(b)) { new in replace(b, with: new) }
+            BlockStyleSheet(block: b, prefs: block(b.id)) { new in replace(b.id, with: new) }
         }
         .onDisappear { if editing { editor.end() } }
     }
@@ -168,7 +191,7 @@ struct DesignCanvas<Content: View>: View {
     private func editBar(_ look: DesignLook) -> some View {
         HStack(spacing: 8) {
             Button { undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(editor.history.isEmpty)
-            Button { adding = true } label: { Label("Add", systemImage: "plus") }
+            Button { insertAt = 0; adding = true } label: { Label("Add", systemImage: "plus") }
             Button { styling = true } label: { Label("Page", systemImage: "paintpalette") }
             Spacer(minLength: 0)
             Button { editor.end() } label: { Text("Done").fontWeight(.semibold) }.buttonStyle(.borderedProminent)
@@ -181,22 +204,32 @@ struct DesignCanvas<Content: View>: View {
 
     // MARK: Blocks
 
-    private func current(_ p: PagePrefs) -> [BlockPrefs] { p.blocks ?? DesignBlock.defaults(design, page) }
+    private func current(_ p: PagePrefs) -> [BlockPrefs] {
+        let list = p.blocks ?? DesignBlock.defaults(design, page)
+        guard p.placed != true else { return list }
+        return lead.filter { id in !list.contains { $0.kind == id } }.map { BlockPrefs($0) } + list
+    }
+    private func gallery(_ p: PagePrefs) -> some View {
+        let own = DesignBlock.allCases.filter { $0.page == page }.map { CardGallery.Item(id: $0.rawValue, title: $0.title, icon: $0.icon) }
+        return CardGallery(groups: [CardGallery.Group("\(page.title) blocks", items: own)] + PageCard.groups, used: Set(current(p).map(\.kind))) { add($0) }
+    }
 
     private func shown(_ p: PagePrefs) -> [BlockPrefs] {
         let now = Date()
         return current(p).filter { b in
-            guard let k = DesignBlock(rawValue: b.kind), k.page == page else { return false }
+            guard let k = CanvasBlock(b.kind, on: page) else { return false }
             if editing { return true }
-            return b.shows(at: now) && !(isEmpty(k) && b.hideEmpty != false)
+            guard b.shows(at: now) else { return false }
+            guard let own = k.block else { return true }
+            return !(isEmpty(own) && b.hideEmpty != false)
         }
     }
 
     @ViewBuilder private func blocks(_ p: PagePrefs, _ look: DesignLook) -> some View {
         let list = shown(p)
         let two = p.columns == 2 || (p.columns ?? 0 == 0 && sizeClass == .regular)
-        let left = list.filter { DesignBlock(rawValue: $0.kind)?.main == true }
-        let right = list.filter { DesignBlock(rawValue: $0.kind)?.main != true }
+        let left = list.filter { onLeft($0) }
+        let right = list.filter { !onLeft($0) }
         if two && !editing && !left.isEmpty && !right.isEmpty {
             HStack(alignment: .top, spacing: 22) {
                 column(left, p, look)
@@ -207,12 +240,21 @@ struct DesignCanvas<Content: View>: View {
         }
     }
 
+    private func onLeft(_ b: BlockPrefs) -> Bool {
+        if let side = b.side { return side == "left" }
+        return DesignBlock(rawValue: b.kind)?.main == true
+    }
+
     private func column(_ list: [BlockPrefs], _ p: PagePrefs, _ look: DesignLook) -> some View {
         VStack(alignment: .leading, spacing: gap(p)) {
             ForEach(PagePrefs.rows(list), id: \.first?.kind) { row in
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(row) { b in
-                        if let k = DesignBlock(rawValue: b.kind) { framed(k, b, look) }
+                if !editing, row.count == 1, let b = row.first, b == BlockPrefs(b.kind), DesignBlock(rawValue: b.kind) == nil {
+                    PageCardView(card: PageCard(b.kind))          // straight on the page: a card with nothing to say takes no room
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(row) { b in
+                            if let k = CanvasBlock(b.kind, on: page) { framed(k, b, look) }
+                        }
                     }
                 }
             }
@@ -220,11 +262,19 @@ struct DesignCanvas<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder private func framed(_ k: DesignBlock, _ b: BlockPrefs, _ look: DesignLook) -> some View {
+    @ViewBuilder private func inside(_ k: CanvasBlock) -> some View {
+        if let own = k.block { content(own) } else { PageCardView(card: PageCard(k.id)) }
+    }
+
+    @ViewBuilder private func framed(_ k: CanvasBlock, _ b: BlockPrefs, _ look: DesignLook) -> some View {
         if editing {
             VStack(alignment: .leading, spacing: 8) {
                 tools(k, b, look)
-                BlockFrame(block: k, prefs: b, base: look, preview: true) { content(k) }
+                if k.block == .cards, !splitInto.isEmpty {
+                    Button("Split into separate cards", systemImage: "square.split.1x2") { splitCards() }
+                        .font(.footnote.weight(.semibold)).buttonStyle(.bordered).tint(DS.Palette.accent)
+                }
+                BlockFrame(block: k, prefs: b, base: look, preview: true) { inside(k) }
                     .allowsHitTesting(false)
                     .frame(maxHeight: 220, alignment: .top)
                     .clipped()
@@ -235,11 +285,11 @@ struct DesignCanvas<Content: View>: View {
             .draggable("block:" + b.kind) { Label(k.title, systemImage: k.icon).padding(12).background(.regularMaterial, in: Capsule()) }
             .dropDestination(for: String.self) { ids, _ in drop(ids, before: b.kind) }
         } else {
-            BlockFrame(block: k, prefs: b, base: look, preview: false) { content(k) }
+            BlockFrame(block: k, prefs: b, base: look, preview: false) { inside(k) }
         }
     }
 
-    private func tools(_ k: DesignBlock, _ b: BlockPrefs, _ look: DesignLook) -> some View {
+    private func tools(_ k: CanvasBlock, _ b: BlockPrefs, _ look: DesignLook) -> some View {
         HStack(spacing: 2) {
             Image(systemName: "line.3.horizontal").foregroundStyle(look.soft).accessibilityHidden(true)
             Text(k.title).font(.footnote.weight(.semibold)).foregroundStyle(look.ink).lineLimit(1).minimumScaleFactor(0.7)
@@ -247,15 +297,16 @@ struct DesignCanvas<Content: View>: View {
             tool("arrow.up", "Move up") { move(b.kind, -1) }
             tool("arrow.down", "Move down") { move(b.kind, 1) }
             tool(b.half == true ? "rectangle" : "rectangle.split.2x1", b.half == true ? "Full width" : "Half width") {
-                var n = b; n.half = b.half == true ? nil : true; replace(k, with: n)
+                var n = b; n.half = b.half == true ? nil : true; replace(b.kind, with: n)
             }
+            tool("plus", "Add a card under \(k.title)") { insertAt = (current(PagePrefs.decode(raw)).firstIndex(where: { $0.kind == b.kind }) ?? 0) + 1; adding = true }
             tool("slider.horizontal.3", "Change \(k.title)") { changing = k }
             tool("xmark", "Remove \(k.title)") { remove(b.kind) }
         }
     }
 
     private func tool(_ icon: String, _ label: String, _ act: @escaping () -> Void) -> some View {
-        Button { act(); Haptics.tap() } label: { Image(systemName: icon).font(.footnote.weight(.semibold)).frame(width: 32, height: 36).contentShape(Rectangle()) }
+        Button { act(); Haptics.tap() } label: { Image(systemName: icon).font(.footnote.weight(.semibold)).frame(width: 30, height: 38).contentShape(Rectangle()) }
             .buttonStyle(.plain).foregroundStyle(DS.Palette.accent).accessibilityLabel(label)
     }
 
@@ -275,19 +326,29 @@ struct DesignCanvas<Content: View>: View {
             var list = current(p)
             edit(&list)
             p.blocks = list
+            p.placed = true
         }
     }
-    private func block(_ k: DesignBlock) -> BlockPrefs {
+    private func block(_ kind: String) -> BlockPrefs {
         let list = current(PagePrefs.decode(raw))
-        return list.first(where: { $0.kind == k.rawValue }) ?? BlockPrefs(k.rawValue)
+        return list.first(where: { $0.kind == kind }) ?? BlockPrefs(kind)
     }
-    private func replace(_ k: DesignBlock, with new: BlockPrefs) {
+    private func replace(_ kind: String, with new: BlockPrefs) {
         editBlocks { list in
-            if let i = list.firstIndex(where: { $0.kind == k.rawValue }) { list[i] = new }
+            if let i = list.firstIndex(where: { $0.kind == kind }) { list[i] = new }
         }
     }
     private func remove(_ kind: String) { editBlocks { list in list.removeAll { $0.kind == kind } } }
-    private func add(_ k: DesignBlock) { editBlocks { list in list.append(BlockPrefs(k.rawValue)) } }
+    private func add(_ ids: [String]) {
+        editBlocks { list in list.insert(contentsOf: ids.map { BlockPrefs($0) }, at: min(insertAt ?? list.count, list.count)) }
+    }
+    private func splitCards() {
+        editBlocks { list in
+            guard let i = list.firstIndex(where: { $0.kind == DesignBlock.cards.rawValue }) else { return }
+            let had = Set(list.map(\.kind))
+            list.replaceSubrange(i...i, with: splitInto.filter { !had.contains($0) }.map { BlockPrefs($0) })
+        }
+    }
     private func move(_ kind: String, _ by: Int) {
         editBlocks { list in
             guard let i = list.firstIndex(where: { $0.kind == kind }), list.indices.contains(i + by) else { return }
@@ -309,7 +370,7 @@ struct DesignCanvas<Content: View>: View {
 
 /// A block's heading, surface, color, text size and lock around its content.
 struct BlockFrame<Content: View>: View {
-    let block: DesignBlock
+    let block: CanvasBlock
     let prefs: BlockPrefs
     let base: DesignLook
     let preview: Bool
@@ -379,28 +440,6 @@ private struct BlockSurface: ViewModifier {
 
 // MARK: - Sheets
 
-private struct AddBlockSheet: View {
-    let page: DesignPage
-    let used: Set<String>
-    let add: (DesignBlock) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let free = DesignBlock.allCases.filter { $0.page == page && !used.contains($0.rawValue) }
-        NavigationStack {
-            List {
-                if free.isEmpty { Text("Every block for \(page.title) is already on the page.").foregroundStyle(.secondary) }
-                ForEach(free) { b in
-                    Button { add(b); dismiss() } label: { Label(b.title, systemImage: b.icon) }.foregroundStyle(DS.Palette.ink)
-                }
-            }
-            .navigationTitle("Add a block").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 private struct SwatchRow: View {
     @Binding var choice: String?
     let none: String
@@ -428,7 +467,7 @@ private struct SwatchRow: View {
 
 /// Everything about one block.
 private struct BlockStyleSheet: View {
-    let block: DesignBlock
+    let block: CanvasBlock
     @State var prefs: BlockPrefs
     let save: (BlockPrefs) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -467,6 +506,9 @@ private struct BlockStyleSheet: View {
                 }
             }
             Toggle("Half width", isOn: flag(\.half))
+            Picker("On a wide screen", selection: Binding(get: { prefs.side ?? "" }, set: { prefs.side = $0.isEmpty ? nil : $0 })) {
+                Text("Either side").tag(""); Text("Left").tag("left"); Text("Right").tag("right")
+            }
         }
     }
 

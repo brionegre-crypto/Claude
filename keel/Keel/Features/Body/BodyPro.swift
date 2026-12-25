@@ -43,7 +43,8 @@ enum WorkoutBuilder {
     struct Plan { let name: String; let session: StrengthSession; let why: [String] }
 
     /// Picks the freshest, least-trained muscles, then compound moves first, with sets scaled to recovery.
-    static func build(tide: Int?, goal: TrainingGoal, kit: TrainingKit, fatigue: [Muscle: Double], weekSets: [Muscle: Double], cycle: String? = nil, variant: Int = 0) -> Plan {
+    static func build(tide: Int?, goal: TrainingGoal, kit: TrainingKit, fatigue: [Muscle: Double], weekSets: [Muscle: Double], cycle: String? = nil, variant: Int = 0,
+                      gear: Set<Gear>? = nil, place: String? = nil) -> Plan {
         var why: [String] = []
         let t = tide ?? 60
         if t < 34 {
@@ -68,10 +69,16 @@ enum WorkoutBuilder {
         if !targets.isEmpty { why.append("Focus: \(targets.map { $0.name.lowercased() }.joined(separator: ", ")), the fresh muscles with the fewest sets this week.") }
         if let cycle { why.append(cycle) }
         var picked: [Exercise] = []
-        let pool = ExerciseLibrary.core.filter { kit.allows.contains($0.equipment) && $0.isLoad }
+        // With a list of what's there, only exercises whose every piece of equipment is on it.
+        let pool = ExerciseLibrary.core.filter { ex in ex.isLoad && (gear == nil ? kit.allows.contains(ex.equipment) : TrainingPlace.fits(ex, gear)) }
+        if let place, gear != nil { why.append("Every exercise can be done with: \(place.lowercased() == "no equipment" ? "no equipment" : place).") }
         for m in targets {
             // Prefer moves that hit this muscle first and don't load a tired one.
-            let options = pool.filter { $0.primary.first == m && !$0.primary.contains(where: { tired.contains($0) }) && !picked.contains($0) }
+            func suits(_ ex: Exercise) -> Bool { ex.primary.first == m && !ex.primary.contains(where: { tired.contains($0) }) && !picked.contains(ex) }
+            var found = pool.filter { suits($0) }
+            // Little equipment: look past the well-known exercises before leaving a muscle out.
+            if found.isEmpty, gear != nil { found = ExerciseLibrary.all.filter { $0.isLoad && suits($0) && TrainingPlace.fits($0, gear) } }
+            let options = found
                 .sorted { ($0.primary.count + $0.secondary.count) > ($1.primary.count + $1.secondary.count) }
             if variant > 0, !options.isEmpty { picked.append(options[variant % options.count]) }       // "Another suggestion"
             else if let best = options.first(where: { StrengthStore.last($0.id) != nil }) ?? options.first { picked.append(best) }

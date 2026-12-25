@@ -37,6 +37,20 @@ enum TodayCard: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The same card under the name every page uses.
+    var pageID: String {
+        let m: HomeModule
+        switch self {
+        case .autopilot: m = .autopilot; case .meds: m = .meds; case .planRitual: m = .planRitual; case .checkIn: m = .checkIn
+        case .energy: m = .energy; case .oneThing: m = .nextThing; case .aiPlan: m = .todayPlan; case .upNext: m = .upNext
+        case .needsYou: m = .needsYou; case .pinned: m = .pinnedTasks; case .mail: m = .deliveries; case .trip: m = .trips
+        case .dayReview: m = .dayReview; case .countdown: m = .countdown; case .promises: m = .promises; case .followUps: m = .followUps
+        case .keepInTouch: m = .keepInTouch; case .weeklyReview: m = .weeklyReview; case .avoided: m = .avoided; case .forecast: m = .forecast
+        case .body: m = .body; case .intention: m = .intention; case .dayCheck: m = .dayCheck; case .highlight: m = .highlight; case .weekGoals: m = .weekGoals
+        }
+        return PageCard(m).id
+    }
+
     /// Keel's automatic order: plan in the morning, do in the day, wind down at night.
     static func automatic(_ phase: DayPhase) -> [TodayCard] {
         switch phase {

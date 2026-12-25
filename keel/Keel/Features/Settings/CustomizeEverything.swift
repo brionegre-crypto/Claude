@@ -153,7 +153,7 @@ struct TodayCustomizeView: View {
             KeelDesignSection()
             if let d = TodayLayout(rawValue: designRaw)?.design { EditPageRow(page: .today, design: d) }
             ScreenDesignControls<TodayLayout, TodaySection>(design: .today, original: .original, standard: .standard,
-                sectionsFooter: "Clear day, Time left and Plain words have their own blocks (Edit page). Every other layout uses these. “Your Today cards” are the cards below (Cards and their order), so they come along to any layout.")
+                sectionsFooter: "Clear day, Time left and Plain words have their own blocks (Edit page). Every other layout uses these. “Your Today cards” are the cards below (Cards and their order), so they come along to any layout. A layout you've changed with Edit page keeps its own order until you tap Reset there.")
             Section {
                 NavigationLink { LazyView(TodayEditor()) } label: { Label("Cards and their order", systemImage: "rectangle.stack") }
                 Toggle("Calm mode (fewer cards, softer colors)", isOn: $calm)
@@ -345,6 +345,9 @@ struct BodyCustomizeView: View {
     var body: some View {
         Form {
             Section {
+                NavigationLink { LazyView(BodyPageCardsEditor()) } label: { Label("Cards on the home page", systemImage: "rectangle.stack") }
+            } footer: { Text("Add, remove and reorder anything. On the page itself, Edit page does the same.") }
+            Section {
                 ForEach(BodyPage.allCases) { p in
                     Toggle(isOn: Binding(get: { !hiddenSet.contains(p.rawValue) }, set: { on in
                         var s = hiddenSet
@@ -359,8 +362,11 @@ struct BodyCustomizeView: View {
                     ForEach(BodyPage.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
             }
-            Section { NavigationLink { LazyView(BodyPageCardsEditor()) } label: { Label("Today's cards and their order", systemImage: "rectangle.stack") } }
-            Section { NavigationLink { LazyView(NutritionSettingsView()) } label: { Label("Food goals & Apple Health", systemImage: "fork.knife") } }
+            Section("Your setup") {
+                NavigationLink { LazyView(EquipmentView()) } label: { Label("Equipment and gyms", systemImage: "dumbbell") }
+                NavigationLink { LazyView(NutritionSettingsView()) } label: { Label("Food goals & Apple Health", systemImage: "fork.knife") }
+                NavigationLink { LazyView(BodyScoreSettingsView()) } label: { Label("Sleep, heart rate, alarms and water", systemImage: "gearshape") }
+            }
         }
         .navigationTitle("Body")
     }
@@ -425,6 +431,11 @@ struct CompassCustomizeView: View {
                     })) { Label(g.title, systemImage: g.icon) }
                 }
             } header: { Text("Groups") } footer: { Text("Hidden groups' tools still come up when you search Compass.") }
+            Section {
+                ForEach(HubCatalog.groups) { g in
+                    NavigationLink { LazyView(CompassGroupPage(group: g, stats: [:])) } label: { Label(g.title, systemImage: g.icon) }
+                }
+            } header: { Text("Their pages") } footer: { Text("Each group has its own page (tap its name in Compass). Edit page there moves, adds and removes anything on it.") }
         }
         .navigationTitle("Compass")
     }

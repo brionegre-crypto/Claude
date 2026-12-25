@@ -154,6 +154,10 @@ struct BuildWorkoutCard: View {
     @State private var light = false
     @State private var showWhy = false
     @State private var active: StrengthSession?
+    /// Your own changes to today's workout (swaps, sets, order). Kept until you start it or ask for another one.
+    @State private var edited: StrengthSession?
+    @State private var editing = false
+    @State private var choosing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -166,10 +170,12 @@ struct BuildWorkoutCard: View {
                     Spacer()
                     Menu {
                         Picker("Goal", selection: $goalRaw) { ForEach(TrainingGoal.allCases) { Text($0.label).tag($0.rawValue) } }
-                        Picker("Equipment", selection: $kitRaw) { ForEach(TrainingKit.allCases) { Text($0.label).tag($0.rawValue) } }
+                        Button("Equipment and gyms", systemImage: "dumbbell") { choosing = true }
                     } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 32) }
                     .accessibilityLabel("Goal and equipment")
                 }
+                placeButton
+                missingNote(session)
                 VStack(spacing: 0) {
                     ForEach(session.exercises) { e in
                         if let ex = ExerciseLibrary.exercise(e.exerciseId) {
@@ -189,10 +195,11 @@ struct BuildWorkoutCard: View {
                 .buttonStyle(.borderedProminent).tint(BodyStyle.swell)
                 .accessibilityIdentifier("train.start")
                 HStack(spacing: 8) {
+                    Button { editing = true } label: { option("Edit", edited != nil) }.accessibilityLabel("Edit workout").accessibilityIdentifier("train.edit")
                     Menu {
-                        Button("Another suggestion", systemImage: "arrow.triangle.2.circlepath") { routine = nil; variant += 1; rebuild() }
-                        Section("My routines") { ForEach(StrengthStore.routines) { r in Button(r.name) { routine = r } } }
-                    } label: { option("Swap workout", false) }
+                        Button("Another suggestion", systemImage: "arrow.triangle.2.circlepath") { routine = nil; edited = nil; variant += 1; rebuild() }
+                        Section("My routines") { ForEach(StrengthStore.routines) { r in Button(r.name) { edited = nil; routine = r } } }
+                    } label: { option("Swap", false) }.accessibilityLabel("Swap workout")
                     Button { short.toggle(); Haptics.tap() } label: { option("Shorter", short) }.accessibilityAddTraits(short ? .isSelected : [])
                     Button { light.toggle(); Haptics.tap() } label: { option("Lighter", light) }.accessibilityAddTraits(light ? .isSelected : [])
                 }
@@ -209,29 +216,65 @@ struct BuildWorkoutCard: View {
         .bodyCard()
         .onAppear(perform: rebuild)
         .onChange(of: goalRaw) { rebuild() }
-        .onChange(of: kitRaw) { rebuild() }
+        .onChange(of: kitRaw) { edited = nil; rebuild() }
         .onChange(of: tide) { rebuild() }
+        .sheet(isPresented: $choosing, onDismiss: rebuild) { EquipmentSheet() }       // also when only a gym's list changed
+        .sheet(isPresented: $editing) {
+            if let session { NavigationStack { WorkoutPlanEditor(session: session, place: kitRaw) { s in edited = s; short = false; light = false } } }
+        }
         .fullScreenCover(item: $active) { s in
-            NavigationStack { ActiveWorkoutView(session: s) { done in StrengthStore.finish(done); active = nil; rebuild(); finished() } }
+            NavigationStack { ActiveWorkoutView(session: s) { done in StrengthStore.finish(done); active = nil; edited = nil; rebuild(); finished() } }
         }
     }
 
     private var session: StrengthSession? {
-        guard var s = routine.map({ StrengthStore.session(from: $0) }) ?? plan?.session else { return nil }
+        guard var s = edited ?? routine.map({ StrengthStore.session(from: $0) }) ?? plan?.session else { return nil }
         if short { s = WorkoutFlow.shorter(s) }
         if light { s = WorkoutFlow.lighter(s, step: StrengthStore.increment) }
         s.start = Date()
         return s
     }
 
+    private var placeButton: some View {
+        Button { choosing = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "mappin.and.ellipse").foregroundStyle(BodyStyle.swell)
+                Text(TrainingPlace.label(kitRaw)).foregroundStyle(DS.Palette.ink)
+                Spacer()
+                Text("Change").foregroundStyle(DS.Palette.inkSoft)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+            }
+            .font(.callout).padding(.horizontal, 12).padding(.vertical, 10)
+            .background(DS.Palette.ink.opacity(0.06), in: .rect(cornerRadius: 10))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Equipment: \(TrainingPlace.label(kitRaw)). Change").accessibilityIdentifier("train.equipment")
+    }
+
+    /// A routine (or your edit) that needs something you don't have here.
+    @ViewBuilder private func missingNote(_ s: StrengthSession) -> some View {
+        let gear = TrainingPlace.gear(kitRaw)
+        let n = TrainingPlace.missing(in: s, gear: gear).count
+        if n > 0 {
+            HStack {
+                Text(n == 1 ? "1 exercise needs equipment that isn't here" : "\(n) exercises need equipment that isn't here").foregroundStyle(.orange)
+                Spacer()
+                Button("Swap them") { edited = TrainingPlace.adapted(s, gear: gear); Haptics.success() }.buttonStyle(.bordered).controlSize(.small)
+            }
+            .font(DS.Font.caption)
+        }
+    }
+
     private func rebuild() {
         let cycle = extras.flatMap { BodyMath.cycle(periodDays: $0.periodDays) }.flatMap { CyclePhase.advice(day: $0.day, length: $0.length) }
         plan = WorkoutBuilder.build(tide: tide, goal: TrainingGoal(rawValue: goalRaw) ?? .general, kit: TrainingKit(rawValue: kitRaw) ?? .gym,
-                                    fatigue: StrengthStore.fatigue(), weekSets: StrengthStore.setsPerMuscle(), cycle: cycle, variant: variant)
+                                    fatigue: StrengthStore.fatigue(), weekSets: StrengthStore.setsPerMuscle(), cycle: cycle, variant: variant,
+                                    gear: TrainingPlace.gear(kitRaw), place: TrainingPlace.label(kitRaw))
     }
 
     /// "Chest and shoulders" says more than "Today's workout".
     private func title(_ s: StrengthSession) -> String {
+        if let edited, edited.name != "Today's workout" { return edited.name }
         if let routine { return routine.name }
         if plan?.name == "Recovery mobility" { return "Recovery mobility" }
         var seen: [String] = []
@@ -317,6 +360,7 @@ struct StrengthHomeView: View {
                 NavigationLink { LazyView(PersonalRecordsView()) } label: { Label("Personal records", systemImage: "trophy.fill") }
             }
             Section {
+                NavigationLink { LazyView(EquipmentView()) } label: { Label("Equipment and gyms", systemImage: "mappin.and.ellipse") }
                 Picker("Units", selection: $unit) { Text("kg").tag("kg"); Text("lb").tag("lb") }.pickerStyle(.segmented)
                 Toggle("Save workouts to Apple Health", isOn: $saveHealth)
             } footer: { Text("Turn this off if you also record strength workouts on your Apple Watch, so they aren't counted twice.") }
@@ -460,6 +504,7 @@ struct ActiveWorkoutView: View {
     @State private var spot = WorkoutFlow.Spot(exercise: 0, set: 0)
     @State private var restEnds: Date?
     @State private var adding = false
+    @State private var swapping: LoggedExercise?
     @State private var howTo: Exercise?
     @State private var plates: PlateWeight?
     @State private var summary = false
@@ -510,6 +555,12 @@ struct ActiveWorkoutView: View {
     }
 
     var body: some View {
+        sheets.sheet(item: $swapping) { e in
+            SwapExerciseView(exerciseId: e.exerciseId, used: Set(session.exercises.map(\.exerciseId))) { ex in swap(e, for: ex); swapping = nil }
+        }
+    }
+
+    private var sheets: some View {
         page
         .confirmationDialog("Leave this workout?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Save it and finish") { finish() }
@@ -764,6 +815,7 @@ struct ActiveWorkoutView: View {
                 Button("Which plates?", systemImage: "circle.circle") { plates = PlateWeight(id: max(top, PlateMath.bar(StrengthStore.unit))) }
             }
             if table, e.note.isEmpty { Button("Add a note", systemImage: "note.text") { note(e.id).wrappedValue = " " } }
+            Button("Swap exercise", systemImage: "arrow.triangle.2.circlepath") { swapping = e }
             Button("Do later", systemImage: "arrow.down.to.line") { later(e.id) }.disabled(session.exercises.last?.id == e.id)
             Button("Remove exercise", systemImage: "trash", role: .destructive) { removeExercise(e.id) }
         } label: { label() }
@@ -784,6 +836,24 @@ struct ActiveWorkoutView: View {
     private func note(_ e: UUID) -> Binding<String> {
         Binding(get: { session.exercises.first(where: { $0.id == e })?.note ?? "" },
                 set: { v in if let x = session.exercises.firstIndex(where: { $0.id == e }) { session.exercises[x].note = v } })
+    }
+
+    /// Sets you've done stay under the old exercise; the ones left move to the new one.
+    private func swap(_ old: LoggedExercise, for ex: Exercise) {
+        guard let x = session.exercises.firstIndex(where: { $0.id == old.id }) else { return }
+        let now = session.exercises[x]
+        let finished = now.sets.filter(\.done)
+        if finished.isEmpty {
+            session.exercises[x] = TrainingPlace.swapped(now, for: ex)
+            spot = .init(exercise: x, set: 0)
+        } else {
+            var rest = now
+            rest.sets = now.sets.filter { !$0.done }
+            if rest.sets.isEmpty { rest.sets = [now.sets[now.sets.count - 1]] }
+            session.exercises[x].sets = finished
+            session.exercises.insert(TrainingPlace.swapped(rest, for: ex), at: x + 1)
+            spot = .init(exercise: x + 1, set: 0)
+        }
     }
 
     private func addSet(_ e: UUID) {
@@ -1002,6 +1072,9 @@ struct ExercisePicker: View {
     @State private var picked: [Exercise] = []
     @State private var info: Exercise?
     @State private var results: [Exercise] = []
+    @State private var choosing = false
+    @AppStorage(WorkoutBuilder.kitKey) private var place = TrainingKit.gym.rawValue
+    @AppStorage("strength.picker.here") private var onlyHere = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1014,6 +1087,8 @@ struct ExercisePicker: View {
                     Picker("Equipment", selection: $equipment) {
                         ForEach(["Any", "Bodyweight", "Dumbbell", "Barbell", "Kettlebell", "Cable", "Machine", "Band", "Other"], id: \.self) { Text($0) }
                     }
+                    if place != TrainingKit.gym.rawValue { Toggle("Only what I can do here", isOn: $onlyHere) }
+                    Button { choosing = true } label: { LabeledContent("Training at", value: TrainingPlace.label(place)) }
                     Picker("Kind", selection: $kind) { ForEach(["Any", "Strength", "Cardio", "Mobility", "Yoga"], id: \.self) { Text($0) } }
                 }
                 Section {
@@ -1028,7 +1103,8 @@ struct ExercisePicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(picked.isEmpty ? "Add" : "Add \(picked.count)") { pick(picked) }.disabled(picked.isEmpty) }
             }
-            .task(id: [search, source.rawValue, muscle?.rawValue ?? "", kind, equipment]) {
+            .sheet(isPresented: $choosing, onDismiss: { results = find() }) { EquipmentSheet() }
+            .task(id: [search, source.rawValue, muscle?.rawValue ?? "", kind, equipment, place, onlyHere ? "here" : ""]) {
                 if !search.isEmpty { try? await Task.sleep(for: .milliseconds(120)) }      // one search per pause, not per letter
                 guard !Task.isCancelled else { return }
                 results = find()
@@ -1059,7 +1135,9 @@ struct ExercisePicker: View {
         // Every word you type has to match, in any order. Typing always searches everything.
         let words = search.split(separator: " ").map(String.init)
         let pool: [Exercise] = !words.isEmpty || source == .all ? ExerciseLibrary.all + StrengthStore.custom : source == .recent ? recent : suggested
+        let gear = onlyHere ? TrainingPlace.gear(place) : nil
         return pool.filter { ex in
+            if !TrainingPlace.fits(ex, gear) { return false }
             if kind != "Any", ex.category != kind { return false }
             if equipment != "Any", ex.equipment != equipment { return false }
             if let m = muscle, !ex.primary.contains(m), !ex.secondary.contains(m) { return false }

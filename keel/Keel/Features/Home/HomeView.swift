@@ -138,20 +138,24 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     // Too much today (or resting): said first, above the chart, when it's on Today at all.
                     let modules = HomeModules.current(modulesRaw)
-                    if modules.contains(.dayCheck) { DayCheckCard() }
+                    let lead = modules.contains(.dayCheck) ? [PageCard(.dayCheck).id] : []
+                    let single = modules.filter { $0 != .dayCheck }.map { PageCard($0).id }
                     if todayDesign != .original {
                         TodayLayoutHost(layout: todayDesign, day: day, startFocus: startFocus,
-                                        cards: AnyView(VStack(alignment: .leading, spacing: 18) { HomeModule.stack(modules.filter { $0 != .dayCheck }) }))
+                                        cards: AnyView(VStack(alignment: .leading, spacing: 18) { HomeModule.stack(modules.filter { $0 != .dayCheck }) }),
+                                        lead: lead, splitInto: single)
                     } else if style == "harbor" {
-                        HarborHome(day: day, startFocus: startFocus, brainDump: { showBrainDump = true })
+                        HarborHome(day: day, startFocus: startFocus, brainDump: { showBrainDump = true }, splitInto: single)
                     } else {
-                        if showHero && !cardsFirst { hero(day) }
-                        HomeModule.stack(modules.filter { $0 != .dayCheck })
-                        if showHero && cardsFirst { hero(day) }
+                        ArrangePage(key: HomeHero.arrangeKey, defaults: lead + classicParts,
+                                    own: [ArrangePiece(id: "hero", title: "Your look's top part", icon: "rectangle.topthird.inset.filled"),
+                                          ArrangePiece(id: "cards", title: "Your Today cards", icon: "square.stack")], splitInto: single, spacing: 18) { id in
+                            if id == "hero" { hero(day) } else { HomeModule.stack(modules.filter { $0 != .dayCheck }) }
+                        }
                     }
                     // The three designs have Edit page of their own; everything else is in the top menu.
                     if todayDesign.design == nil { HStack(spacing: 10) {
-                        Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
+                        ArrangeButton(key: arrangeKey)
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
                         Button { customisingDesign = true } label: { Label("Layout", systemImage: "square.grid.3x2") }
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
@@ -192,8 +196,18 @@ struct HomeView: View {
                 }
             }
             .task { await engine.refresh() }
+            .onChange(of: showHero) { _, on in HomeHero.follow { on ? ["hero"] + $0 : $0 } }
+            .onChange(of: cardsFirst) { _, below in HomeHero.follow { below ? $0 + ["hero"] : ["hero"] + $0 } }
         }
     }
+
+    /// The classic Today until you arrange it: your look's top part and your cards, as set in Edit your cards.
+    private var classicParts: [String] {
+        guard showHero else { return ["cards"] }
+        return cardsFirst ? ["cards", "hero"] : ["hero", "cards"]
+    }
+    /// Where the page on screen keeps its order.
+    private var arrangeKey: String { todayDesign != .original ? todayDesign.arrangeKey : style == "harbor" ? HarborTile.key : HomeHero.arrangeKey }
 
     /// The same top bar the classic Today has: overwhelmed, brain dump, search, edit Home, settings.
     @ToolbarContentBuilder private var homeToolbar: some ToolbarContent {
@@ -207,8 +221,10 @@ struct HomeView: View {
                 Button { openCompass = true } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
                 if todayDesign.design != nil {
                     Button { DesignEditor.shared.begin(.today) } label: { Label("Edit page", systemImage: "slider.horizontal.3") }
+                } else {
+                    ArrangeButton(key: arrangeKey)
                 }
-                Button { editing = true } label: { Label(todayDesign.design == nil ? "Edit Today" : "Edit your cards", systemImage: "rectangle.stack") }
+                Button { editing = true } label: { Label("Edit your cards", systemImage: "rectangle.stack") }
                 ScreenLayoutPicker<TodayLayout>(raw: $designRaw, current: todayDesign)
                 Button { customisingDesign = true } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
             } label: { Image(systemName: "square.grid.2x2") } primaryAction: { openCompass = true }
@@ -1059,7 +1075,15 @@ enum HomeHero {
     static let planKey = "home.chart.plan", doneKey = "home.chart.done", countKey = "home.chart.count", titleKey = "home.chart.title"
     static let styleKey = "home.chart.style"            // the day view: watches (default), tides, nextStop, list
     static var defaultTitle: String { Custom.name("Today's passage", plain: "Today") }
-    static let all = [showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey, styleKey]
+    static let arrangeKey = "home.arrange.classic"
+    /// The top-part switches still work on a page you've arranged by hand: this moves or removes just that part.
+    static func follow(_ put: ([String]) -> [String]) {
+        let raw = UserDefaults.standard.string(forKey: arrangeKey) ?? ""
+        guard Arrange.byHand(raw) else { return }
+        let rest = raw.split(separator: ",").map(String.init).filter { $0 != Arrange.mark && $0 != "hero" }
+        UserDefaults.standard.set(Arrange.encode(put(rest)), forKey: arrangeKey)
+    }
+    static let all = [arrangeKey, showKey, cardsFirstKey, dateKey, chartKey, eventsKey, planKey, doneKey, countKey, titleKey, styleKey]
 }
 
 enum HomeModules {
@@ -1192,7 +1216,7 @@ struct HomeModulesEditor: View {
                     ForEach(chosen) { m in Label(m.title, systemImage: m.icon) }
                         .onMove { chosen.move(fromOffsets: $0, toOffset: $1); save() }
                         .onDelete { chosen.remove(atOffsets: $0); save() }
-                } header: { Text("Cards") } footer: { Text("Drag to reorder; swipe to remove.") }
+                } header: { Text("Cards") } footer: { Text("Drag to reorder; swipe to remove. These show where “Your Today cards” sits on the page. Edit page (at the bottom of Today) splits them up and puts any card anywhere.") }
                 Section {
                     CalmStylePicker()
                 } header: { Text("Your day") } footer: { Text(CalmStyle.from(dayStyle).blurb + " Also on the button beside the day's heading.") }

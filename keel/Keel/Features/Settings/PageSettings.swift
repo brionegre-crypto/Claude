@@ -4,7 +4,7 @@ import SwiftUI
 // and every on/off switch that belongs to it. Holding the gear (or "All Keel settings" in the sheet) opens the rest.
 
 enum PageSettingsKind: String, Identifiable {
-    case today, inbox, calendar, tasks, notes
+    case today, inbox, calendar, tasks, notes, body, compass
     var id: String { rawValue }
     var name: String {
         switch self {
@@ -13,6 +13,8 @@ enum PageSettingsKind: String, Identifiable {
         case .calendar: Custom.name("Tide chart", plain: "Calendar")
         case .tasks: Custom.name("Voyage plan", plain: "Tasks")
         case .notes: "Notes"
+        case .body: "Body"
+        case .compass: "Compass"
         }
     }
 }
@@ -43,6 +45,8 @@ struct PageSettingsSheet: View {
         case .calendar: CalendarCustomizeView()
         case .tasks: TasksCustomizeView()
         case .notes: NotesCustomizeView()
+        case .body: BodyCustomizeView()
+        case .compass: CompassCustomizeView()
         }
     }
 }

@@ -11,6 +11,8 @@ enum TodayLayout: String, DesignOption {
     var id: String { rawValue }
     /// What shows until you pick a layout.
     static let standard = TodayLayout.clearDay
+    /// Where its order is saved once you arrange it (lowercase, so it reaches your other devices).
+    var arrangeKey: String { "home.arrange." + rawValue.lowercased() }
     /// One of the three designs that run through the whole app.
     var design: KeelDesign? { KeelDesign(rawValue: rawValue) }
     var title: String {
@@ -100,6 +102,8 @@ struct TodayLayoutHost: View {
     let day: HomeDay
     let startFocus: (TaskItem?) -> Void
     var cards: AnyView = AnyView(EmptyView())       // the cards you already chose for Today
+    var lead: [String] = []                          // cards that go first until you arrange the page
+    var splitInto: [String] = []                     // your Today cards, one by one
 
     @Environment(\.modelContext) private var ctx
     @AppStorage(ScreenDesign.today.sectionsKey) private var sectionsRaw = ""
@@ -117,17 +121,97 @@ struct TodayLayoutHost: View {
     @ViewBuilder private var content: some View {
         switch layout {
         case .clearDay, .timeLeft, .plainWords:
-            DesignedToday(design: layout.design ?? .clearDay, day: day, act: TaskDo(ctx: ctx, start: { startFocus($0) }, open: { opened = $0 }), cards: cards)
-        case .original, .widgets: widgetBoard
-        case .frontPage: frontPage
-        case .dayLine: dayLine
-        case .board: board
-        case .oneThing: oneThing
-        case .writtenUp: writtenUp
-        case .fastLane: fastLane
-        case .harbour: harbour
-        case .agenda: agenda
-        case .gauges: gauges
+            DesignedToday(design: layout.design ?? .clearDay, day: day, act: TaskDo(ctx: ctx, start: { startFocus($0) }, open: { opened = $0 }), cards: cards, lead: lead, splitInto: splitInto)
+        default: arranged
+        }
+    }
+
+    /// Every other layout is a list of parts you can rearrange, with any card between them.
+    private var arranged: some View {
+        ArrangePage(key: layout.arrangeKey, defaults: lead + parts, own: own, splitInto: splitInto,
+                    spacing: layout == .harbour || layout == .gauges ? 18 : 14, gridMin: gridMin) { id in part(id) }
+    }
+    private var gridMin: CGFloat? { switch layout { case .widgets, .original: 300; case .frontPage: 260; case .board: 230; default: nil } }
+
+    /// What the layout starts with: its own parts, the sections you picked, then your Today cards.
+    private var parts: [String] {
+        let on = sections.map { $0 == .yourCards ? "cards" : $0.rawValue }
+        let secs = on.filter { $0 != "cards" }
+        let cards = on.contains("cards") ? ["cards"] : []
+        switch layout {
+        case .frontPage: return ["headline"] + secs.filter { $0 != "next" && $0 != "summary" } + cards
+        case .dayLine: return ["clock", "loose"] + cards
+        case .board: return ["now", "soon", "later"] + cards
+        case .oneThing: return ["one"]
+        case .writtenUp: return ["story", "all"] + cards
+        case .fastLane: return ["lane"]
+        case .harbour: return ["left"] + secs + cards
+        case .agenda: return ["printed", "ticked"] + cards
+        case .gauges: return ["dials", "line"] + secs.filter { $0 != "body" && $0 != "summary" } + cards
+        default: return secs + cards
+        }
+    }
+    private var own: [ArrangePiece] {
+        let mine: [ArrangePiece]
+        switch layout {
+        case .frontPage: mine = [ArrangePiece(id: "headline", title: "Headline", icon: "newspaper", wide: true)]
+        case .dayLine: mine = [ArrangePiece(id: "clock", title: "The day line", icon: "clock"), ArrangePiece(id: "loose", title: "Any time today", icon: "tray")]
+        case .board: mine = [ArrangePiece(id: "now", title: "Now", icon: "bolt.fill"), ArrangePiece(id: "soon", title: "Next", icon: "arrow.right"), ArrangePiece(id: "later", title: "Later today", icon: "clock")]
+        case .oneThing: mine = [ArrangePiece(id: "one", title: "Just this one", icon: "scope")]
+        case .writtenUp: mine = [ArrangePiece(id: "story", title: "Your day, written up", icon: "text.alignleft"), ArrangePiece(id: "all", title: "Everything today", icon: "list.bullet")]
+        case .fastLane: mine = [ArrangePiece(id: "lane", title: "Fast lane", icon: "bolt.horizontal")]
+        case .harbour: mine = [ArrangePiece(id: "left", title: "How many are left", icon: "moon.stars")]
+        case .agenda: mine = [ArrangePiece(id: "printed", title: "Printed agenda", icon: "list.bullet.rectangle"), ArrangePiece(id: "ticked", title: "Done, at the end", icon: "checkmark.circle")]
+        case .gauges: mine = [ArrangePiece(id: "dials", title: "Dials", icon: "gauge.with.dots.needle.50percent"), ArrangePiece(id: "line", title: "The day in a line", icon: "text.quote")]
+        default: mine = []
+        }
+        let secs = TodaySection.allCases.filter { $0 != .yourCards }.map { ArrangePiece(id: $0.rawValue, title: $0.title, icon: $0.icon) }
+        return mine + secs + [ArrangePiece(id: "cards", title: TodaySection.yourCards.title, icon: TodaySection.yourCards.icon, wide: true)]
+    }
+
+    @ViewBuilder private func part(_ id: String) -> some View {
+        switch id {
+        case "headline": frontHeadline
+        case "clock": clockLine
+        case "loose": looseCard
+        case "now", "soon", "later": boardColumn(id)
+        case "one": oneThing
+        case "story": writtenUp
+        case "all": rows(day.entries, limit: 30, empty: "")
+        case "lane": fastLane
+        default: morePart(id)
+        }
+    }
+    @ViewBuilder private func morePart(_ id: String) -> some View {
+        switch id {
+        case "left": Text(day.waypoints.isEmpty ? "Calm water." : "\(day.waypoints.count) left today")
+                .font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(.white)
+        case "printed": printedAgenda
+        case "ticked": if !day.doneTasks.isEmpty { tickedOff }
+        case "dials": dials.padding(.vertical, 8)
+        case "line": if !day.logLine.isEmpty { Text(day.logLine).font(.system(.body, design: .serif)).foregroundStyle(DS.Palette.inkSoft).frame(maxWidth: .infinity) }
+        case "cards": cards
+        default: if let s = TodaySection(rawValue: id) { section(s) }
+        }
+    }
+
+    /// A section in the layout's own style.
+    @ViewBuilder private func section(_ s: TodaySection) -> some View {
+        switch layout {
+        case .frontPage:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(s.title).font(.system(.headline, design: .serif)).foregroundStyle(DS.Palette.ink)
+                sectionBody(s)
+            }
+        case .harbour:
+            VStack(alignment: .leading, spacing: 10) {
+                Label(s.title, systemImage: s.icon).font(DS.Font.caption.weight(.semibold)).foregroundStyle(Color(red: 0.55, green: 0.75, blue: 0.85))
+                sectionBody(s)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        default: card(s)
         }
     }
 
@@ -262,16 +346,7 @@ struct TodayLayoutHost: View {
 
     // MARK: Layouts
 
-    private var widgetBoard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
-                ForEach(sections.filter { $0 != .yourCards }) { s in card(s) }
-            }
-            if sections.contains(.yourCards) { cards }
-        }
-    }
-
-    private var frontPage: some View {
+    private var frontHeadline: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(day.now.formatted(.dateTime.weekday(.wide).month().day()).uppercased())
                 .font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).kerning(1.2)
@@ -288,21 +363,16 @@ struct TodayLayoutHost: View {
             }
             if !day.logLine.isEmpty { Text(day.logLine).font(.system(.body, design: .serif)).foregroundStyle(DS.Palette.inkSoft) }
             Divider()
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 18, alignment: .top)], alignment: .leading, spacing: 18) {
-                ForEach(sections.filter { $0 != .next && $0 != .summary && $0 != .yourCards }) { s in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(s.title).font(.system(.headline, design: .serif)).foregroundStyle(DS.Palette.ink)
-                        sectionBody(s)
-                    }
-                }
-            }
-            if sections.contains(.yourCards) { cards }
         }
     }
 
-    private var dayLine: some View {
-        let timed = day.entries.filter { $0.time != nil }
+    private var looseCard: some View {
         let loose = day.entries.filter { $0.time == nil }
+        return DesignCard(title: "Any time today", icon: "tray", count: loose.count) { rows(loose, limit: 20, empty: "Nothing without a time.") }
+    }
+
+    private var clockLine: some View {
+        let timed = day.entries.filter { $0.time != nil }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text(day.now.formatted(date: .omitted, time: .shortened)).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.red)
@@ -321,29 +391,15 @@ struct TodayLayoutHost: View {
                 }
             }
             if timed.isEmpty { Text("Nothing on the clock today.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).padding(.bottom, 12) }
-            DesignCard(title: "Any time today", icon: "tray", count: loose.count) { rows(loose, limit: 20, empty: "Nothing without a time.") }
-            if sections.contains(.yourCards) { cards.padding(.top, 14) }
         }
     }
 
-    private var board: some View {
+    private func boardColumn(_ id: String) -> some View {
         let soon = day.now.addingTimeInterval(3 * 3600)
-        let nowItems = day.next.map { [$0] } ?? []
         let rest = day.entries.filter { $0.id != day.next?.id }
-        let nextItems = rest.filter { ($0.time ?? .distantFuture) < soon }
-        let laterItems = rest.filter { ($0.time ?? .distantFuture) >= soon }
-        let cols: [(String, [HomeDay.Entry])] = [("Now", nowItems), ("Next", nextItems), ("Later today", laterItems)]
-        return VStack(alignment: .leading, spacing: 14) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-                ForEach(cols.map { $0.0 }, id: \.self) { name in
-                    let list = cols.first(where: { $0.0 == name })?.1 ?? []
-                    DesignCard(title: name, icon: name == "Now" ? "bolt.fill" : name == "Next" ? "arrow.right" : "clock", count: list.count) {
-                        rows(list, limit: 12, empty: "Clear.")
-                    }
-                }
-            }
-            if sections.contains(.yourCards) { cards }
-        }
+        let list: [HomeDay.Entry] = id == "now" ? (day.next.map { [$0] } ?? []) : rest.filter { (($0.time ?? .distantFuture) < soon) == (id == "soon") }
+        let p = own.first(where: { $0.id == id })
+        return DesignCard(title: p?.title ?? "", icon: p?.icon ?? "clock", count: list.count) { rows(list, limit: 12, empty: "Clear.") }
     }
 
     private var oneThing: some View {
@@ -390,8 +446,6 @@ struct TodayLayoutHost: View {
                 Text(second).font(.system(.body, design: .serif)).foregroundStyle(DS.Palette.inkSoft)
             }
             Divider()
-            rows(day.entries, limit: 30, empty: "")
-            if sections.contains(.yourCards) { cards }
         }
     }
 
@@ -426,24 +480,7 @@ struct TodayLayoutHost: View {
             .keyboardShortcut(KeyEquivalent(key), modifiers: [])
     }
 
-    private var harbour: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text(day.waypoints.isEmpty ? "Calm water." : "\(day.waypoints.count) left today")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold)).foregroundStyle(.white)
-            ForEach(sections.filter { $0 != .yourCards }) { s in
-                VStack(alignment: .leading, spacing: 10) {
-                    Label(s.title, systemImage: s.icon).font(DS.Font.caption.weight(.semibold)).foregroundStyle(Color(red: 0.55, green: 0.75, blue: 0.85))
-                    sectionBody(s)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            if sections.contains(.yourCards) { cards }
-        }
-    }
-
-    private var agenda: some View {
+    private var printedAgenda: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(day.now.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(.system(.title2, design: .serif, weight: .bold)).padding(.bottom, 12)
             ForEach(day.entries) { e in
@@ -456,20 +493,13 @@ struct TodayLayoutHost: View {
                 Divider()
             }
             if day.entries.isEmpty { Text("Nothing planned.").foregroundStyle(DS.Palette.inkSoft) }
-            if !day.doneTasks.isEmpty {
-                Text("Done").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 16).padding(.bottom, 6)
-                doneRows(limit: 10)
-            }
-            if sections.contains(.yourCards) { cards.padding(.top, 14) }
         }
     }
 
-    private var gauges: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            dials.padding(.vertical, 8)
-            if !day.logLine.isEmpty { Text(day.logLine).font(.system(.body, design: .serif)).foregroundStyle(DS.Palette.inkSoft).frame(maxWidth: .infinity) }
-            ForEach(sections.filter { $0 != .body && $0 != .yourCards && $0 != .summary }) { s in card(s) }
-            if sections.contains(.yourCards) { cards }
+    private var tickedOff: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Done").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+            doneRows(limit: 10)
         }
     }
 }
@@ -477,6 +507,6 @@ struct TodayLayoutHost: View {
 struct TodayDesignSettings: View {
     var body: some View {
         ScreenDesignSettings<TodayLayout, TodaySection>(screenName: "Today", design: .today, original: .original,
-                                                        sectionsFooter: "Every new layout uses these. “Your Today cards” are the cards you already chose under Edit Today, so they come along to any layout.")
+                                                        sectionsFooter: "Every new layout uses these. “Your Today cards” are the cards you already chose under Edit Today, so they come along to any layout. A layout you've changed with Edit page keeps its own order until you tap Reset there.")
     }
 }

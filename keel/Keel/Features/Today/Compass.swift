@@ -41,6 +41,7 @@ struct HubView: View {
         .navigationTitle("Compass")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Find a tool, or say what you need")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .compass) } }
         .task { await loadStats() }
     }
 
@@ -165,15 +166,25 @@ struct HubView: View {
 
     private func groupView(_ g: HubGroup) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: g.icon).foregroundStyle(g.color.gradient).font(.title3.weight(.semibold))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(g.title).font(DS.Font.title)
-                    Text(g.subtitle).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            // The name opens the group's own page: live cards, quick actions and every tool.
+            NavigationLink { LazyView(CompassGroupPage(group: g, stats: stats)) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: g.icon).foregroundStyle(g.color.gradient).font(.title3.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(g.title).font(DS.Font.title).foregroundStyle(DS.Palette.ink)
+                        Text(g.subtitle).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Text("Open").font(DS.Font.caption.weight(.semibold)).foregroundStyle(g.color)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(g.color)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(PressStyle()).hoverEffect(.lift)
             .padding(.horizontal)
             .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens the \(g.title) page")
+            .accessibilityIdentifier("compass.group." + g.id)
             .accessibilityAddTraits(.isHeader)
 
             if let hero = g.tools.first {
@@ -251,15 +262,7 @@ struct HubView: View {
 
     // MARK: Data
 
-    private func remember(_ id: String) {
-        var counts = UserDefaults.standard.dictionary(forKey: "hub.counts") as? [String: Int] ?? [:]
-        counts[id, default: 0] += 1
-        UserDefaults.standard.set(counts, forKey: "hub.counts")
-        var r = recent.filter { $0 != id }
-        r.insert(id, at: 0)
-        recent = Array(r.prefix(6))
-        UserDefaults.standard.set(recent, forKey: "hub.recent")
-    }
+    private func remember(_ id: String) { recent = HubRecents.opened(id) }
 
     /// Live lines for the tiles, worked out once when the Compass opens.
     private static var statsMemo: (at: Date, value: [String: String])?
@@ -330,6 +333,19 @@ struct HubView: View {
         if routines > 0 { s["routines"] = "\(routines) ready to run" }
         Self.statsMemo = (Date(), s)
         withAnimation(DS.spring) { stats = s }
+    }
+}
+
+/// The tools you've opened, for "Lately" and "Your most used".
+enum HubRecents {
+    @discardableResult static func opened(_ id: String) -> [String] {
+        let d = UserDefaults.standard
+        var counts = d.dictionary(forKey: "hub.counts") as? [String: Int] ?? [:]
+        counts[id, default: 0] += 1
+        d.set(counts, forKey: "hub.counts")
+        let r = Array(([id] + (d.stringArray(forKey: "hub.recent") ?? []).filter { $0 != id }).prefix(6))
+        d.set(r, forKey: "hub.recent")
+        return r
     }
 }
 
@@ -583,7 +599,7 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-private struct Glyph: View {
+struct CompassGlyph: View {
     let icon: String
     let color: Color
     var size: CGFloat = 36
@@ -600,7 +616,7 @@ private struct PrescriptionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Glyph(icon: tool.icon, color: .white.opacity(0.25), size: 40)
+            CompassGlyph(icon: tool.icon, color: .white.opacity(0.25), size: 40)
             Spacer(minLength: 0)
             Text(tool.title).font(DS.Font.headline).foregroundStyle(.white)
             Text(why).font(DS.Font.caption).foregroundStyle(.white.opacity(0.9)).lineLimit(2, reservesSpace: true)
@@ -623,14 +639,14 @@ private struct PrescriptionCard: View {
     }
 }
 
-private struct HeroTile: View {
+struct HeroTile: View {
     let tool: HubTool
     let stat: String?
     let color: Color
 
     var body: some View {
         HStack(spacing: DS.Space.m) {
-            Glyph(icon: tool.icon, color: color, size: 48)
+            CompassGlyph(icon: tool.icon, color: color, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(tool.title).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
                 Text(stat ?? "Open").font(DS.Font.caption).foregroundStyle(stat == nil ? DS.Palette.inkSoft : color).lineLimit(1)
@@ -646,7 +662,7 @@ private struct HeroTile: View {
     }
 }
 
-private struct ToolTile: View {
+struct ToolTile: View {
     let tool: HubTool
     let stat: String?
     let color: Color
@@ -655,7 +671,7 @@ private struct ToolTile: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Glyph(icon: tool.icon, color: color, size: 32)
+                CompassGlyph(icon: tool.icon, color: color, size: 32)
                 Text(tool.title).font(DS.Font.body.weight(.semibold)).foregroundStyle(DS.Palette.ink)
                     .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 if let stat {
@@ -675,7 +691,7 @@ private struct ToolTile: View {
 }
 
 /// A slow, soft mesh of color behind the top of the Compass, tinted by how you feel.
-private struct CompassBackdrop: View {
+struct CompassBackdrop: View {
     let tint: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drift = false
