@@ -68,9 +68,9 @@ struct InboxView: View {
     /// "Clear my inbox": one email at a time, as cards.
     @State private var triaging = false
     @AppStorage("inbox.toolCards") private var showToolCards = true
-    @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.split.rawValue
+    @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.standard.rawValue
     @State private var customising = false
-    private var inboxLayout: InboxLayout { InboxLayout(rawValue: layoutRaw) ?? .split }
+    private var inboxLayout: InboxLayout { InboxLayout(rawValue: layoutRaw) ?? .standard }
 
     private func inAccount(_ e: EmailMessage) -> Bool { accountFilter == nil || e.accountId == accountFilter }
 

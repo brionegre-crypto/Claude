@@ -70,7 +70,18 @@ final class ShutdownManager {
     private static let approvedKey = "focus.screenTime.approved"
     private(set) var active: FocusSession?
     private(set) var level: Level = .soft
-    var endsAt: Date? { active.map { $0.startedAt.addingTimeInterval(Double($0.plannedMinutes * 60)) } }
+    /// While paused, the end keeps moving with the clock, so what's left stays the same everywhere it's shown.
+    var endsAt: Date? {
+        active.map { s in
+            let start = pausedAt.map { DayMath.resumedStart(s.startedAt, pausedAt: $0, now: Date()) } ?? s.startedAt
+            return start.addingTimeInterval(Double(s.plannedMinutes * 60))
+        }
+    }
+    private(set) var pausedAt: Date?
+    func secondsLeft(at now: Date) -> Double {
+        guard let s = active else { return 0 }
+        return max(0, Double(s.plannedMinutes * 60) - (pausedAt ?? now).timeIntervalSince(s.startedAt))
+    }
 
     /// Why app blocking isn't available, if it isn't (shown in the Focus screen instead of failing silently).
     private(set) var blockingUnavailableReason: String?
@@ -149,7 +160,7 @@ final class ShutdownManager {
         #endif
     }
 
-    static let endsAtKey = "focus.live.endsAt", sessionKey = "focus.live.session", levelKey = "focus.live.level"
+    static let endsAtKey = "focus.live.endsAt", sessionKey = "focus.live.session", levelKey = "focus.live.level", pausedKey = "focus.live.pausedAt"
 
     /// Keel was closed while a focus session ran. Still running: carry on (timer, hidden inbox). Over: finish it
     /// at its planned end, lift app blocking, end the Lock Screen timer and stop the focus sound.
@@ -161,6 +172,19 @@ final class ShutdownManager {
         let endsAt = Date(timeIntervalSince1970: endsAtRaw)
         let id = d.string(forKey: Self.sessionKey).flatMap(UUID.init(uuidString:))
         let session = id.flatMap { sid in try? ctx.fetch(FetchDescriptor<FocusSession>(predicate: #Predicate { $0.id == sid })).first }
+        // Paused when Keel was closed: still paused. Left for half a day, it's over as of the pause.
+        let paused = d.double(forKey: Self.pausedKey)
+        if paused > 0, let session, session.endedAt == nil {
+            let at = Date(timeIntervalSince1970: paused)
+            if Date().timeIntervalSince(at) < 12 * 3600 {
+                active = session
+                level = Level(rawValue: d.integer(forKey: Self.levelKey)) ?? .soft
+                pausedAt = at
+                return
+            }
+            session.endedAt = at
+            session.brokeEarly = true
+        }
         if endsAt > Date(), let session, session.endedAt == nil {
             active = session
             level = Level(rawValue: d.integer(forKey: Self.levelKey)) ?? .soft
@@ -173,13 +197,15 @@ final class ShutdownManager {
         #endif
         endLiveActivities()
         FocusSound.shared.stop()
-        for k in [Self.endsAtKey, Self.sessionKey, Self.levelKey] { d.removeObject(forKey: k) }
+        for k in [Self.endsAtKey, Self.sessionKey, Self.levelKey, Self.pausedKey] { d.removeObject(forKey: k) }
         try? ctx.save()
     }
 
     func start(minutes: Int, level: Level, task: TaskItem?) -> FocusSession {
         let s = FocusSession(plannedMinutes: minutes, mode: "deep", taskId: task?.id)
         active = s
+        pausedAt = nil
+        UserDefaults.standard.removeObject(forKey: Self.pausedKey)
         // Remembered on disk: if iPhone closes Keel mid-session, the session is picked back up (or finished,
         // with app blocking lifted) when Keel opens again. Before, blocked apps could stay blocked.
         let d = UserDefaults.standard
@@ -191,6 +217,20 @@ final class ShutdownManager {
         self.level = level
         #if !targetEnvironment(macCatalyst)
         refreshAuthorization()
+        #endif
+        applyBlocks()
+        scheduleTransitionNudges(seconds: Double(minutes * 60))
+        HabitEngine.focusStarted(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)))
+        startLiveActivity(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)), task: task?.title)
+        FocusSound.shared.play(FocusSound.Kind(rawValue: UserDefaults.standard.string(forKey: "focus.sound") ?? "off") ?? .off)
+        FocusMusic.shared.focusStarted()                // your music (Apple Music, Spotify…), mixed with the focus sound
+        Haptics.milestone()
+        return s
+    }
+
+    /// Shield and Locked: put the block on the apps you chose.
+    private func applyBlocks() {
+        #if !targetEnvironment(macCatalyst)
         // Blocks whenever there's something to block. If iOS hasn't confirmed permission yet this moment, the
         // shields are still written: iOS applies them when allowed and ignores them when not, so a slow answer
         // from iOS never turns a Shield focus into an unblocked one.
@@ -202,13 +242,62 @@ final class ShutdownManager {
             if level == .locked { store.application.denyAppRemoval = true }
         }
         #endif
-        scheduleTransitionNudges(minutes: minutes)
-        HabitEngine.focusStarted(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)))
-        startLiveActivity(endsAt: s.startedAt.addingTimeInterval(Double(minutes * 60)), task: task?.title)
+    }
+
+    /// Stops the clock (not in Locked, where stepping away has its own cool-down). Blocked apps open again until you
+    /// carry on, and nothing tells you the time is up while it's stopped.
+    func pause() {
+        guard active != nil, pausedAt == nil, level != .locked else { return }
+        let now = Date()
+        pausedAt = now
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: Self.pausedKey)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: Self.timerNotes)
+        HabitEngine.focusEnded(early: true, endsAt: endsAt)          // hold the habit that follows focus
+        endLiveActivities()
+        FocusSound.shared.stop()
+        #if !targetEnvironment(macCatalyst)
+        store.clearAllSettings()
+        #endif
+        Haptics.tap()
+    }
+
+    /// Carries on with exactly the time that was left.
+    func resume(task: String?) {
+        guard let s = active, let p = pausedAt else { return }
+        s.startedAt = DayMath.resumedStart(s.startedAt, pausedAt: p, now: Date())
+        pausedAt = nil
+        UserDefaults.standard.removeObject(forKey: Self.pausedKey)
+        applyBlocks()
         FocusSound.shared.play(FocusSound.Kind(rawValue: UserDefaults.standard.string(forKey: "focus.sound") ?? "off") ?? .off)
-        FocusMusic.shared.focusStarted()                // your music (Apple Music, Spotify…), mixed with the focus sound
-        Haptics.milestone()
-        return s
+        retime(task: task)
+        Haptics.start()
+    }
+
+    /// More time on the session that's running.
+    func extend(minutes: Int, task: String?) {
+        guard let s = active else { return }
+        s.plannedMinutes = DayMath.extended(start: s.startedAt, planned: s.plannedMinutes, by: minutes, now: pausedAt ?? Date())
+        if pausedAt == nil { retime(task: task) }
+        Haptics.tap()
+    }
+
+    private static let timerNotes = ["now.half", "focus.5min", "focus.end", "focus.hyper"]
+
+    /// The end moved: everything that counts down to it follows.
+    private func retime(task: String?) {
+        guard let end = endsAt else { return }
+        UserDefaults.standard.set(end.timeIntervalSince1970, forKey: Self.endsAtKey)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: Self.timerNotes)
+        scheduleTransitionNudges(seconds: end.timeIntervalSinceNow)
+        HabitEngine.focusStarted(endsAt: end)
+        BreakReminders.schedule(skipUntil: end)
+        #if !targetEnvironment(macCatalyst)
+        // One after the other: ending the old Lock Screen timer must not catch the new one.
+        Task {
+            for activity in Activity<FocusActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+            if active != nil, pausedAt == nil { startLiveActivity(endsAt: end, task: task) }
+        }
+        #endif
     }
 
     /// Lock Screen + Dynamic Island countdown.
@@ -244,15 +333,16 @@ final class ShutdownManager {
         #if !targetEnvironment(macCatalyst)
         store.clearAllSettings()
         #endif
-        active?.endedAt = Date()
+        active?.endedAt = pausedAt ?? Date()          // time spent paused isn't focus
         active?.brokeEarly = early
         active = nil
-        for k in [Self.endsAtKey, Self.sessionKey, Self.levelKey] { UserDefaults.standard.removeObject(forKey: k) }
+        pausedAt = nil
+        for k in [Self.endsAtKey, Self.sessionKey, Self.levelKey, Self.pausedKey] { UserDefaults.standard.removeObject(forKey: k) }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["focus.5min", "focus.end", "focus.hyper"])
     }
 
     /// ADHD: transitions are hard. Warn 5 min before the end, and guard against hyperfocus afterwards.
-    private func scheduleTransitionNudges(minutes: Int) {
+    private func scheduleTransitionNudges(seconds left: Double) {
         let center = UNUserNotificationCenter.current()
         func note(_ id: String, _ title: String, _ body: String, after seconds: Double) {
             guard seconds > 0 else { return }
@@ -261,10 +351,10 @@ final class ShutdownManager {
             center.addKeel(UNNotificationRequest(identifier: id, content: c,
                                              trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
         }
-        note("focus.5min", "5 minutes left", "Start wrapping up — jot where you stopped so future-you can restart fast.", after: Double((minutes - 5) * 60))
-        note("focus.end", "Focus block done 🎉", "Stand up, water, 5-minute break. Your next thing is ready when you are.", after: Double(minutes * 60))
+        note("focus.5min", "5 minutes left", "Start wrapping up — jot where you stopped so future-you can restart fast.", after: left - 300)
+        note("focus.end", "Focus block done 🎉", "Stand up, water, 5-minute break. Your next thing is ready when you are.", after: left)
         if UserDefaults.standard.bool(forKey: "focus.hyperfocusOff") { return }
-        note("focus.hyper", "Hyperfocus check", "You've gone 30 min past your block. Still the right thing to be doing?", after: Double((minutes + 30) * 60))
+        note("focus.hyper", "Hyperfocus check", "You've gone 30 min past your block. Still the right thing to be doing?", after: left + 1_800)
     }
 }
 

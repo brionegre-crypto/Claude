@@ -1,15 +1,19 @@
 import SwiftUI
 import SwiftData
 
-// Ten ways to see your tasks, on top of the original list (which stays the default). Each one works for real:
+// Three designs that run through the whole app (Clear day is the default), ten more ways to see your tasks, and the original list. Each one works for real:
 // ticking off, moving to tomorrow, parking for someday, starting a focus timer and opening a task all happen here.
 // Tasks menu → Layout, or Customise → Tasks layout & sections.
 
 enum TasksLayout: String, DesignOption {
+    case clearDay, timeLeft, plainWords
     case original, frontPage, board, dayLine, matrix, oneThing, widgets, writtenUp, fastLane, harbour, shelves
     var id: String { rawValue }
+    static let standard = TasksLayout.clearDay
+    var design: KeelDesign? { KeelDesign(rawValue: rawValue) }
     var title: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.title ?? ""
         case .original: "Original list"
         case .frontPage: "Front page"
         case .board: "Board"
@@ -25,6 +29,9 @@ enum TasksLayout: String, DesignOption {
     }
     var detail: String {
         switch self {
+        case .clearDay: "Quick ones, longer ones, and your day at the bottom to drop them on."
+        case .timeLeft: "Say how long you have and see what fits."
+        case .plainWords: "Three things that matter. The rest can wait."
         case .original: "Your lists and smart lists, as before."
         case .frontPage: "The next thing as a headline, the rest in columns."
         case .board: "To do, Doing, Done. Drag cards across."
@@ -40,6 +47,7 @@ enum TasksLayout: String, DesignOption {
     }
     var icon: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.icon ?? "list.bullet"
         case .original: "list.bullet"
         case .frontPage: "newspaper"
         case .board: "rectangle.split.3x1"
@@ -208,7 +216,10 @@ struct TasksLayoutHost: View {
             }
             .padding(.horizontal, DS.Space.m)
         }
-        .designBackground(look, harbour: layout == .harbour)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if layout == .clearDay { DayStrip(tasks: openTasks, key: sliceKey, act: act) }
+        }
+        .modifier(DesignPageLook(design: layout.design, page: .tasks, look: look, harbour: layout == .harbour))
         .onAppear { rebuildSlice() }
         .onChange(of: sliceKey) { _, _ in rebuildSlice() }
         .navigationDestination(item: $opened) { t in TaskDetailView(task: t) }
@@ -221,6 +232,10 @@ struct TasksLayoutHost: View {
     }
 
     // MARK: Actions
+
+    private var act: TaskDo {
+        TaskDo(ctx: ctx, start: { t in if let t { focus(t) } }, open: { opened = $0 }, changed: { revision += 1 })
+    }
 
     private func done(_ t: TaskItem) {
         let rolled = TaskActions.setDone(t, !t.isDone)
@@ -343,6 +358,7 @@ struct TasksLayoutHost: View {
 
     @ViewBuilder private func content(_ slice: TasksSlice) -> some View {
         switch layout {
+        case .clearDay, .timeLeft, .plainWords: DesignedTasks(design: layout.design ?? .clearDay, slice: slice, act: act)
         case .original, .widgets: widgetBoard(slice)
         case .frontPage: frontPage(slice)
         case .board: board(slice)

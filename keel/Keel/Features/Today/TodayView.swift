@@ -15,13 +15,13 @@ struct TodayView: View {
     @AppStorage("custom.today.nextPeople") private var showNextPeople = true
     @AppStorage("custom.today.waterline") private var showWaterline = true
     /// The mix-and-match Today designs (Original = this page, as before). Each device keeps its own.
-    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.original.rawValue
+    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.standard.rawValue
     @AppStorage(ScreenDesign.today.lookKey) private var designLook = "app"
-    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .original }
+    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .standard }
     /// Worked out when tasks change or the minute turns, not on every redraw (it reads the calendar).
     @State private var designDayCache: HomeDay?
     private var designDayKey: String {
-        "\(designRaw)|\(MailRevision.shared.tasks)|\(tasks.count)|\(tasks.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(Date().timeIntervalSince1970 / 60))"
+        "\(NextSkip.shared.revision)|\(designRaw)|\(MailRevision.shared.tasks)|\(tasks.count)|\(tasks.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) })|\(recentlyDone.count)|\(Int(Date().timeIntervalSince1970 / 60))"
     }
     private func rebuildDesignDay() {
         guard todayDesign != .original else { designDayCache = nil; return }
@@ -134,7 +134,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     if Custom.todayShared { SharedToKeelCard() }    // anything you just shared to Keel, right at the top
                     if todayDesign != .original {
-                        greeting
+                        if todayDesign.design == nil { greeting }
                         if let designDay = designDayCache {
                         TodayLayoutHost(layout: todayDesign, day: designDay, startFocus: { t in
                             if let t { NowTimer.start(t, ctx: ctx); try? ctx.save() }
@@ -189,7 +189,7 @@ struct TodayView: View {
             }
             .premiumBackground(DS.Palette.accent)
             .task(id: designDayKey) { rebuildDesignDay() }
-            .designBackground(todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour)
+            .modifier(DesignPageLook(design: todayDesign.design, page: .today, look: todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour))
             .scrollEdgeEffectStyle(.hard, for: .top)          // content no longer smears under the top buttons
             .refreshable { await SyncEngine.shared.refreshNow() }
             .onAppear { PinnedMailStore.shared.load(ctx) }       // pinned emails, read once per visit

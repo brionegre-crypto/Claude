@@ -19,6 +19,12 @@ enum DemoData {
         d.set(!d.bool(forKey: "KeelDemoOnboarding"), forKey: "onboarding.done")   // -KeelDemoOnboarding YES: walk the welcome tour
         d.set(Discover.version, forKey: Discover.seenKey)
         d.set(d.bool(forKey: "KeelDemoHarbor") ? "harbor" : "classic", forKey: HomeStyle.key)   // tests written for the classic Today keep it
+        // ...and for the layouts from before Clear day, unless a run asks for a design (-KeelDemoDesign clearDay).
+        let design = d.string(forKey: "KeelDemoDesign").flatMap(KeelDesign.init(rawValue:))
+        d.set(design?.rawValue ?? TodayLayout.original.rawValue, forKey: ScreenDesign.today.layoutKey)
+        d.set(design?.rawValue ?? TasksLayout.original.rawValue, forKey: ScreenDesign.tasks.layoutKey)
+        d.set(design?.rawValue ?? InboxLayout.split.rawValue, forKey: InboxDesign.layoutKey)
+        d.set(design?.rawValue ?? FocusFace.original.rawValue, forKey: KeelDesign.focusKey)
         if let space = d.string(forKey: "KeelDemoSpace"), space.count == 32 {   // a family space on a test server (UI test)
             Spaces.all = [SpaceRef(id: space, name: "Family", url: "")]
         }

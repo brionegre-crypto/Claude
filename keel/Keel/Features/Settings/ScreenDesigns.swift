@@ -97,6 +97,7 @@ struct DesignCard<Content: View>: View {
 struct ScreenDesignControls<L: DesignOption, S: DesignOption>: View {
     let design: ScreenDesign
     let original: L
+    var standard: L                          // what shows until you pick (Reset goes back to it)
     var sectionsOff: Set<S> = []
     var sectionsFooter = "The layouts made of cards use these, in this order."
     var showReset = false
@@ -107,14 +108,15 @@ struct ScreenDesignControls<L: DesignOption, S: DesignOption>: View {
     @AppStorage private var look: String
     @State private var list: [(S, Bool)] = []
 
-    init(design: ScreenDesign, original: L, sectionsOff: Set<S> = [], sectionsFooter: String? = nil, showReset: Bool = false, screenName: String = "") {
+    init(design: ScreenDesign, original: L, standard: L? = nil, sectionsOff: Set<S> = [], sectionsFooter: String? = nil, showReset: Bool = false, screenName: String = "") {
         self.design = design
         self.original = original
+        self.standard = standard ?? original
         self.sectionsOff = sectionsOff
         if let sectionsFooter { self.sectionsFooter = sectionsFooter }
         self.showReset = showReset
         self.screenName = screenName
-        _layoutRaw = AppStorage(wrappedValue: original.rawValue, design.layoutKey)
+        _layoutRaw = AppStorage(wrappedValue: (standard ?? original).rawValue, design.layoutKey)
         _sectionsRaw = AppStorage(wrappedValue: "", design.sectionsKey)
         _look = AppStorage(wrappedValue: "app", design.lookKey)
     }

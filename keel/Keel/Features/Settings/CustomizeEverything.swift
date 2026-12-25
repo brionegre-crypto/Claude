@@ -82,6 +82,7 @@ enum Custom {
 struct CustomizeHubView: View {
     var body: some View {
         List {
+            KeelDesignSection()
             Section {
                 link("Today: layout, sections and cards", "sun.max.fill", .orange) { TodayCustomizeView() }
                 link("Inbox: layout and widgets", "rectangle.3.group", .blue) { InboxDesignSettings(showMailLinks: true) }
@@ -124,6 +125,7 @@ struct NauticalNamesToggle: View {
 }
 
 struct TodayCustomizeView: View {
+    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.standard.rawValue
     @AppStorage(Custom.todaySharedKey) private var shared = true
     @AppStorage(Custom.todayRoutineKey) private var routine = true
     @AppStorage(Custom.todayWeatherKey) private var weather = true
@@ -148,8 +150,10 @@ struct TodayCustomizeView: View {
 
     var body: some View {
         Form {
-            ScreenDesignControls<TodayLayout, TodaySection>(design: .today, original: .original,
-                sectionsFooter: "Every new layout uses these. “Your Today cards” are the cards below (Cards and their order), so they come along to any layout.")
+            KeelDesignSection()
+            if let d = TodayLayout(rawValue: designRaw)?.design { EditPageRow(page: .today, design: d) }
+            ScreenDesignControls<TodayLayout, TodaySection>(design: .today, original: .original, standard: .standard,
+                sectionsFooter: "Clear day, Time left and Plain words have their own blocks (Edit page). Every other layout uses these. “Your Today cards” are the cards below (Cards and their order), so they come along to any layout.")
             Section {
                 NavigationLink { LazyView(TodayEditor()) } label: { Label("Cards and their order", systemImage: "rectangle.stack") }
                 Toggle("Calm mode (fewer cards, softer colors)", isOn: $calm)
@@ -205,6 +209,8 @@ struct TodayCustomizeView: View {
 private struct DailyAffirmationsEditor: View { var body: some View { KitAffirmationsView() } }
 
 struct TasksCustomizeView: View {
+    @AppStorage(ScreenDesign.tasks.layoutKey) private var designRaw = TasksLayout.standard.rawValue
+    @AppStorage("design.strip.show") private var strip = true
     @AppStorage(Custom.taskSortKey) private var sort = "due"
     @AppStorage(Custom.taskShowDurationKey) private var duration = false
     @AppStorage(Custom.taskShowEnergyKey) private var energy = true
@@ -218,7 +224,12 @@ struct TasksCustomizeView: View {
 
     var body: some View {
         Form {
-            ScreenDesignControls<TasksLayout, TasksSection>(design: .tasks, original: .original, sectionsOff: [.someday, .lowBattery],
+            KeelDesignSection()
+            if let d = TasksLayout(rawValue: designRaw)?.design { EditPageRow(page: .tasks, design: d) }
+            if designRaw == TasksLayout.clearDay.rawValue {
+                Section { Toggle("Your day at the bottom of Tasks", isOn: $strip) }
+            }
+            ScreenDesignControls<TasksLayout, TasksSection>(design: .tasks, original: .original, standard: .standard, sectionsOff: [.someday, .lowBattery],
                 sectionsFooter: "Widget board, Front page and Harbour use these, in this order. The original list is set up below.")
             Section {
                 Picker("Page", selection: $pageRaw) {
@@ -303,6 +314,7 @@ struct FocusCustomizeView: View {
 
     var body: some View {
         Form {
+            FocusFaceSection()
             Section {
                 Picker("Starts as", selection: $level) {
                     ForEach(ShutdownManager.Level.allCases) { Text($0.title).tag($0.rawValue) }

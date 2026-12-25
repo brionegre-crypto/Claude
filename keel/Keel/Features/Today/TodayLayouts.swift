@@ -1,15 +1,21 @@
 import SwiftUI
 import SwiftData
 
-// Ten ways to see Today, on top of the original (your look's own Today, which stays the default).
+// Three designs that run through the whole app (Clear day is the default), ten more ways to see Today, and the original.
 // Today menu → Layout, or Customise → Today layout & sections. Your Today cards are one of the sections,
 // so nothing you set up before is lost in any of them.
 
 enum TodayLayout: String, DesignOption {
+    case clearDay, timeLeft, plainWords
     case original, frontPage, dayLine, board, oneThing, widgets, writtenUp, fastLane, harbour, agenda, gauges
     var id: String { rawValue }
+    /// What shows until you pick a layout.
+    static let standard = TodayLayout.clearDay
+    /// One of the three designs that run through the whole app.
+    var design: KeelDesign? { KeelDesign(rawValue: rawValue) }
     var title: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.title ?? ""
         case .original: "Original"
         case .frontPage: "Front page"
         case .dayLine: "Day line"
@@ -25,6 +31,7 @@ enum TodayLayout: String, DesignOption {
     }
     var detail: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.detail ?? ""
         case .original: "Your look's own Today, as before."
         case .frontPage: "What's next as the headline, the rest in columns."
         case .dayLine: "Events and tasks on one line through the day."
@@ -40,6 +47,7 @@ enum TodayLayout: String, DesignOption {
     }
     var icon: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.icon ?? "sun.max"
         case .original: "sun.max"
         case .frontPage: "newspaper"
         case .dayLine: "clock"
@@ -108,6 +116,8 @@ struct TodayLayoutHost: View {
 
     @ViewBuilder private var content: some View {
         switch layout {
+        case .clearDay, .timeLeft, .plainWords:
+            DesignedToday(design: layout.design ?? .clearDay, day: day, act: TaskDo(ctx: ctx, start: { startFocus($0) }, open: { opened = $0 }), cards: cards)
         case .original, .widgets: widgetBoard
         case .frontPage: frontPage
         case .dayLine: dayLine

@@ -78,13 +78,13 @@ struct TasksView: View {
     @AppStorage("tasks.layout.focus") private var focusLayout = true
     @AppStorage(TasksPage.key) private var pageRaw = TasksPage.todayFirst.rawValue
     /// Which of the mix-and-match designs Today uses on this device (Original = the list below, as before).
-    @AppStorage(ScreenDesign.tasks.layoutKey) private var designRaw = TasksLayout.original.rawValue
+    @AppStorage(ScreenDesign.tasks.layoutKey) private var designRaw = TasksLayout.standard.rawValue
     /// One team chosen in the chips: only its tasks show.
     @AppStorage(TeamStore.filterKey) private var teamFilter = "all"
     @AppStorage(TeamsShow.tasks) private var showTeams = true
     @State private var addingTeamTask = false
     private var chosenTeam: String? { showTeams && !selecting && search.isEmpty && TeamStore.shared.groups.contains(where: { $0.id == teamFilter && !$0.waitingToJoin }) ? teamFilter : nil }
-    private var tasksDesign: TasksLayout { TasksLayout(rawValue: designRaw) ?? .original }
+    private var tasksDesign: TasksLayout { TasksLayout(rawValue: designRaw) ?? .standard }
     @State private var listsHome = true            // Smart lists / the Lists tab: the tiles, not a list
     @State private var onListsTab = false          // Today first: the Lists tab is chosen
     @State private var showOverdue = false

@@ -7,11 +7,15 @@ import EventKit
 /// The ways the inbox can be laid out. Split is the inbox as it's always been; the rest are new designs you can switch
 /// to in Customise (Inbox → ⋯ → Customise this inbox). Each device remembers its own.
 enum InboxLayout: String, CaseIterable, Identifiable {
+    case clearDay, timeLeft, plainWords             // the designs that run through the whole app
     case split, frontPage, people, dayLine, board, messages, oneThing, widgets, writtenUp, fastLane, harbour
     var id: String { rawValue }
+    static let standard = InboxLayout.clearDay
+    var design: KeelDesign? { KeelDesign(rawValue: rawValue) }
 
     var title: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.title ?? ""
         case .split: "Split Inbox"; case .frontPage: "Front Page"; case .people: "People First"; case .dayLine: "Day Line"
         case .board: "Board"; case .messages: "Messages"; case .oneThing: "Just This One"; case .widgets: "Widget Board"
         case .writtenUp: "Written Up"; case .fastLane: "Fast Lane"; case .harbour: "The Harbour"
@@ -19,6 +23,9 @@ enum InboxLayout: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
+        case .clearDay: "People who need you as cards, the rest folded into piles"
+        case .timeLeft: "How many minutes it takes to answer everyone"
+        case .plainWords: "Who needs you, written as a sentence"
         case .split: "Tabs, Needs you and the full list (the original)"
         case .frontPage: "Like a newspaper: a lead story, columns, and the rest in brief"
         case .people: "Faces first; tap a person for everything they sent"
@@ -34,6 +41,7 @@ enum InboxLayout: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
+        case .clearDay, .timeLeft, .plainWords: design?.icon ?? "tray.full"
         case .split: "tray.full"; case .frontPage: "newspaper"; case .people: "person.2.circle"; case .dayLine: "clock.arrow.circlepath"
         case .board: "rectangle.split.3x1"; case .messages: "bubble.left.and.bubble.right"; case .oneThing: "1.circle"
         case .widgets: "square.grid.2x2"; case .writtenUp: "text.alignleft"; case .fastLane: "bolt.horizontal"; case .harbour: "ferry"
@@ -231,10 +239,7 @@ struct InboxLayoutHost: View {
     }
 
     var body: some View {
-        content
-            .scrollContentBackground(look == "app" ? .automatic : .hidden)
-            .background(layoutBackground.ignoresSafeArea())
-            .environment(\.colorScheme, look == "night" || layout == .harbour ? .dark : scheme)
+        surfaced
             .navigationDestination(item: $opened) { e in
                 let convo = mail.conversation(e)
                 if convo.count > 1 { ThreadView(messages: convo) } else { EmailDetailView(email: e) }
@@ -249,6 +254,18 @@ struct InboxLayoutHost: View {
             }
             .task(id: layout) { loadEvents() }
             .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in loadEvents() }
+    }
+
+    /// The page's color: a design's own, or the look you chose for the other layouts.
+    @ViewBuilder private var surfaced: some View {
+        if let d = layout.design {
+            content.modifier(DesignPageBackground(design: d, page: .inbox))
+        } else {
+            content
+                .scrollContentBackground(look == "app" ? .automatic : .hidden)
+                .background(layoutBackground.ignoresSafeArea())
+                .environment(\.colorScheme, look == "night" || layout == .harbour ? .dark : scheme)
+        }
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -270,6 +287,11 @@ struct InboxLayoutHost: View {
 
     @ViewBuilder private var content: some View {
         switch layout {
+        case .clearDay, .timeLeft, .plainWords:
+            DesignedInbox(design: layout.design ?? .clearDay, mail: mail,
+                          act: DesignedInbox.Do(open: { opened = $0 }, pile: { openPile($0, $1) }, archive: { archive($0) }, snooze: { snooze($0) },
+                                                task: { task($0) }, clear: { clearOneAtATime() }, customise: { customise() }),
+                          widgets: { AnyView(shelf(except: [])) })
         case .split, .widgets: widgetBoard
         case .frontPage: frontPage
         case .people: peopleFirst
@@ -1223,7 +1245,7 @@ struct InboxPersonView: View {
 /// Inbox → ⋯ → Customise this inbox (and Settings → Customize Keel → Inbox layout).
 struct InboxDesignSettings: View {
     var showMailLinks = false                       // on the Inbox's own settings (its gear): mail settings too
-    @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.split.rawValue
+    @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.standard.rawValue
     @AppStorage(InboxDesign.widgetsKey) private var widgetsRaw = ""
     @AppStorage(InboxDesign.lookKey) private var look = "app"
     @AppStorage(InboxDesign.densityKey) private var density = "standard"
@@ -1234,6 +1256,8 @@ struct InboxDesignSettings: View {
 
     var body: some View {
         List {
+            KeelDesignSection()
+            if let d = InboxLayout(rawValue: layoutRaw)?.design { EditPageRow(page: .inbox, design: d) }
             Section {
                 ForEach(InboxLayout.allCases) { l in
                     Button { layoutRaw = l.rawValue; Haptics.tap() } label: {

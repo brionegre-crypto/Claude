@@ -29,6 +29,20 @@ struct FocusView: View {
     @State private var reflection: ReflectionAsk?
     struct ReflectionAsk: Identifiable { let id = UUID(); let sessionId: UUID; let minutes: Int; let early: Bool }
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @AppStorage(KeelDesign.focusKey) private var faceRaw = FocusFace.standard.rawValue
+    @Environment(\.colorScheme) private var scheme
+    private var face: KeelDesign? { (FocusFace(rawValue: faceRaw) ?? .standard).design }
+
+    /// The page behind a running timer in one of the three designs.
+    @ViewBuilder private var backdrop: some View {
+        if shutdown.active != nil, let face {
+            let look = DesignLook(face, dark: DesignNight.isDark(PagePrefs(), face, system: scheme == .dark))
+            (face == .clearDay ? look.pale : look.page).ignoresSafeArea()
+        } else {
+            LinearGradient(colors: [DS.Palette.focus.opacity(shutdown.active == nil ? 0.05 : 0.22), .clear],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        }
+    }
 
     var body: some View {
         ScrollView {                                     // scrolls instead of spilling under the toolbar on short windows (Mac)
@@ -40,16 +54,20 @@ struct FocusView: View {
             .padding()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                LinearGradient(colors: [DS.Palette.focus.opacity(shutdown.active == nil ? 0.05 : 0.22), .clear],
-                               startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            )
+            .background { backdrop }
             .navigationTitle(shutdown.active == nil ? "Focus" : "")
             .navigationBarTitleDisplayMode(.inline)          // a large title sat on top of the stats strip
             .scrollEdgeEffectStyle(.hard, for: .top)         // a solid edge under the title, so rows don't show through the buttons (Mac)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showRitual = true } label: { Label("Shutdown ritual", systemImage: "moon.stars") }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Design", selection: $faceRaw) {
+                            ForEach(FocusFace.allCases) { f in Label(f.title, systemImage: f.icon).tag(f.rawValue) }
+                        }
+                    } label: { Label("Timer design", systemImage: "paintpalette") }
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     if shutdown.active == nil {
@@ -166,9 +184,35 @@ struct FocusView: View {
         }
     }
 
-    private func running(_ s: FocusSession) -> some View {
+    @ViewBuilder private func running(_ s: FocusSession) -> some View {
+        if let face {
+            let t = tasks.first(where: { $0.id == s.taskId })
+            VStack(spacing: DS.Space.l) {
+                DoingIt(design: face, task: t, left: shutdown.secondsLeft(at: now), total: Double(s.plannedMinutes * 60),
+                        paused: shutdown.pausedAt != nil, locked: shutdown.level == .locked,
+                        finish: { complete(t) },
+                        pause: { if shutdown.pausedAt == nil { shutdown.pause() } else { shutdown.resume(task: t?.title) } },
+                        more: { shutdown.extend(minutes: 5, task: t?.title) }) {
+                    if shutdown.secondsLeft(at: now) > 0 { ending }
+                }
+                FocusMusicControls()
+                ParkingLotField()
+            }
+            .frame(maxWidth: 620)
+        } else {
+            ring(s)
+        }
+    }
+
+    /// Done: ends the timer as finished, then ticks the task off.
+    private func complete(_ t: TaskItem?) {
+        finish(early: false)
+        if let t { _ = TaskActions.setDone(t, true); try? ctx.save() }
+    }
+
+    private func ring(_ s: FocusSession) -> some View {
         let total = Double(s.plannedMinutes * 60)
-        let left = max(0, (shutdown.endsAt ?? now).timeIntervalSince(now))
+        let left = shutdown.secondsLeft(at: now)
         return VStack(spacing: DS.Space.xl) {
             if let t = tasks.first(where: { $0.id == s.taskId }) {
                 Text(t.title).font(DS.Font.title).multilineTextAlignment(.center)
@@ -182,7 +226,24 @@ struct FocusView: View {
             ParkingLotField()
             if left == 0 {
                 Button("I'm done — log it") { finish(early: false) }.buttonStyle(.borderedProminent).tint(DS.Palette.calm)
-            } else if shutdown.level == .locked && UserDefaults.standard.bool(forKey: "focus.commit") {
+            } else {
+                if shutdown.level != .locked {
+                    HStack {
+                        Button(shutdown.pausedAt == nil ? "Pause" : "Carry on") {
+                            if shutdown.pausedAt == nil { shutdown.pause() } else { shutdown.resume(task: tasks.first(where: { $0.id == s.taskId })?.title) }
+                        }
+                        Button("+5 min") { shutdown.extend(minutes: 5, task: tasks.first(where: { $0.id == s.taskId })?.title) }
+                    }
+                    .buttonStyle(.bordered)
+                }
+                ending
+            }
+        }
+    }
+
+    /// The way out before time: nothing in Commit, a minute's breath in Locked, one tap otherwise.
+    @ViewBuilder private var ending: some View {
+            if shutdown.level == .locked && UserDefaults.standard.bool(forKey: "focus.commit") {
                 // Commit mode (like Opal's Deep Focus): no way to end early from Keel.
                 Label("Committed until \((shutdown.endsAt ?? Date()).formatted(date: .omitted, time: .shortened)). You've got this.", systemImage: "lock.fill")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
@@ -191,9 +252,8 @@ struct FocusView: View {
                     if confirmQuit && coolDownLeft == 0 { finish(early: true) } else if !confirmQuit { confirmQuit = true; coolDownLeft = 60 }
                 }.disabled(coolDownLeft > 0)
             } else {
-                Button("End early") { finish(early: true) }.foregroundStyle(DS.Palette.inkSoft)
+                Button(face == .plainWords ? "Stop here" : "End early") { finish(early: true) }.foregroundStyle(DS.Palette.inkSoft)
             }
-        }
     }
 
     /// Closes Focus: the sheet opened from anywhere in Keel, or the screen it was pushed from.
@@ -205,12 +265,13 @@ struct FocusView: View {
     }
 
     private func finish(early: Bool) {
+        let stopped = shutdown.pausedAt ?? Date()          // paused time doesn't count
         if let s = shutdown.active, FocusReflections.asks {
-            let m = Int(Date().timeIntervalSince(s.startedAt) / 60)
+            let m = Int(stopped.timeIntervalSince(s.startedAt) / 60)
             if m >= 3 { reflection = ReflectionAsk(sessionId: s.id, minutes: m, early: early) }
         }
         if let s = shutdown.active, let t = tasks.first(where: { $0.id == s.taskId }) {
-            ADHDCoach.recordActual(t, minutes: Int(Date().timeIntervalSince(s.startedAt) / 60))
+            ADHDCoach.recordActual(t, minutes: Int(stopped.timeIntervalSince(s.startedAt) / 60))
         }
         shutdown.end(early: early)
         confirmQuit = false

@@ -10,12 +10,18 @@ import EventKit
 
 /// What Home knows about your day, worked out once per update.
 struct HomeDay {
-    struct Entry: Identifiable { let id: String; let time: Date?; let title: String; let task: TaskItem?; let place: String? }
+    struct Entry: Identifiable {
+        let id: String; let time: Date?; let title: String; let task: TaskItem?; let place: String?
+        var end: Date? = nil          // events only
+        var leave: Date? = nil        // when to set off, for an event with a place (Leave by)
+        var blockOf: UUID? = nil      // time set aside on the calendar for this task
+    }
 
     let now: Date
     let entries: [Entry]          // timed things today, in order (events + timed tasks), then untimed tasks
     let waypoints: [Entry]        // today's tasks only: timed in time order, then untimed by priority (Chart Table's passage)
     let events: [Entry]           // today's remaining events, kept quiet on the chart
+    let allDay: [String]          // birthdays, holidays, trips
     let doneTasks: [TaskItem]     // ticked off today, most recent first
     let next: Entry?
     let nextTask: TaskItem?
@@ -30,11 +36,14 @@ struct HomeDay {
         self.doneTasks = done
         let cal = Calendar.current
         let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
-        let ekEvents = CalendarService.shared.todaysEvents().filter { !$0.isAllDay && $0.endDate > now && CalendarRoles.shows($0) }
+        let shownEvents = CalendarService.shared.todaysEvents().filter { $0.endDate > now && CalendarRoles.shows($0) }
+        let ekEvents = shownEvents.filter { !$0.isAllDay }
+        allDay = shownEvents.filter { $0.isAllDay }.compactMap { $0.title }
         let routineLists = RoutineLists.linkedNames          // a list used as a routine shows as its routine, not item by item
         let todays = tasks.filter { !$0.isDone && !$0.isSomeday && ($0.dueDate ?? .distantFuture) < end && !TaskMeta.isDeferred($0, now: now)
             && !routineLists.contains($0.listName) }
-        var timed: [Entry] = ekEvents.map { Entry(id: "e:" + ($0.eventIdentifier ?? UUID().uuidString), time: $0.startDate, title: $0.title ?? "Event", task: nil, place: $0.location) }
+        var timed: [Entry] = ekEvents.map { Entry(id: "e:" + ($0.eventIdentifier ?? UUID().uuidString), time: $0.startDate, title: $0.title ?? "Event", task: nil, place: $0.location,
+                                                        end: $0.endDate, leave: LeaveBy.times[$0.calendarItemIdentifier], blockOf: HomeDay.taskID($0.notes)) }
         timed += todays.filter(\.hasDueTime).map { Entry(id: "t:" + $0.id.uuidString, time: $0.dueDate, title: $0.title, task: $0, place: nil) }
         timed.sort { ($0.time ?? .distantFuture) < ($1.time ?? .distantFuture) }
         let untimed = todays.filter { !$0.hasDueTime }.sorted { $0.priority.rawValue > $1.priority.rawValue }
@@ -49,6 +58,12 @@ struct HomeDay {
         let b = BodyEngine.shared.today
         tide = b?.tide; swell = b?.swell ?? 0; anchor = b?.anchor; asleepMinutes = b?.asleep ?? 0
         target = BodyMath.swellTarget(b?.tide)
+    }
+
+    /// The task a calendar block was made for (Keel writes its id in the block's notes).
+    static func taskID(_ notes: String?) -> UUID? {
+        guard let notes, notes.hasPrefix("keel-task:") else { return nil }
+        return UUID(uuidString: String(notes.dropFirst(10).prefix(36)))
     }
 
     var dayOfYear: Int { Calendar.current.ordinality(of: .day, in: .year, for: now) ?? 0 }
@@ -90,10 +105,10 @@ struct HomeView: View {
     @AppStorage(HomeHero.cardsFirstKey) private var cardsFirst = false
     @AppStorage(HomeStyle.key) private var style = "harbor"
     /// The mix-and-match Today designs (Original = your look's own Today, as before). Each device keeps its own.
-    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.original.rawValue
+    @AppStorage(ScreenDesign.today.layoutKey) private var designRaw = TodayLayout.standard.rawValue
     @AppStorage(ScreenDesign.today.lookKey) private var designLook = "app"
     @State private var customisingDesign = false
-    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .original }
+    private var todayDesign: TodayLayout { TodayLayout(rawValue: designRaw) ?? .standard }
     @State private var editing = false
     @State private var showSOS = false
     @State private var showBrainDump = false
@@ -134,7 +149,8 @@ struct HomeView: View {
                         HomeModule.stack(modules.filter { $0 != .dayCheck })
                         if showHero && cardsFirst { hero(day) }
                     }
-                    HStack(spacing: 10) {
+                    // The three designs have Edit page of their own; everything else is in the top menu.
+                    if todayDesign.design == nil { HStack(spacing: 10) {
                         Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
                             .buttonStyle(.bordered).tint(DS.Palette.accent)
                         Button { customisingDesign = true } label: { Label("Layout", systemImage: "square.grid.3x2") }
@@ -144,13 +160,14 @@ struct HomeView: View {
                     }
                     .font(DS.Font.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.bottom, 90)
+                    }
+                    Color.clear.frame(height: 90)
                 }
                 .padding(.horizontal, DS.Space.m)
             }
             .scrollIndicators(.hidden)
             .premiumBackground()
-            .designBackground(todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour)
+            .modifier(DesignPageLook(design: todayDesign.design, page: .today, look: todayDesign == .original ? "app" : designLook, harbour: todayDesign == .harbour))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar { homeToolbar }
@@ -188,7 +205,10 @@ struct HomeView: View {
             // folded Settings into an overflow menu.)
             Menu {
                 Button { openCompass = true } label: { Label("Compass: every tool", systemImage: "square.grid.2x2") }
-                Button { editing = true } label: { Label("Edit Today", systemImage: "slider.horizontal.3") }
+                if todayDesign.design != nil {
+                    Button { DesignEditor.shared.begin(.today) } label: { Label("Edit page", systemImage: "slider.horizontal.3") }
+                }
+                Button { editing = true } label: { Label(todayDesign.design == nil ? "Edit Today" : "Edit your cards", systemImage: "rectangle.stack") }
                 ScreenLayoutPicker<TodayLayout>(raw: $designRaw, current: todayDesign)
                 Button { customisingDesign = true } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
             } label: { Image(systemName: "square.grid.2x2") } primaryAction: { openCompass = true }

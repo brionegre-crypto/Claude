@@ -585,4 +585,42 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertFalse(VoiceLoop.endsTalk("find the bus stop"))
         XCTAssertFalse(VoiceLoop.endsTalk("remind me to say bye"))
     }
+
+    // The three designs.
+    func testFreeTimeIsWhatIsLeftBetweenThings() {
+        let busy = [DaySpan(id: "a", start: 600, end: 630), DaySpan(id: "b", start: 620, end: 660), DaySpan(id: "c", start: 720, end: 780)]
+        let free = DayMath.gaps(busy, from: 570, to: 840)
+        XCTAssertEqual(free.map(\.start), [570, 660, 780])
+        XCTAssertEqual(free.map(\.end), [600, 720, 840])
+    }
+
+    func testPausingAFocusKeepsTheTimeLeft() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let paused = start.addingTimeInterval(300)
+        let back = DayMath.resumedStart(start, pausedAt: paused, now: paused.addingTimeInterval(900))
+        XCTAssertEqual(back, start.addingTimeInterval(900))
+    }
+
+    @MainActor func testClearDayIsTheDefaultAndEveryEarlierLayoutIsStillThere() {
+        XCTAssertEqual(TodayLayout.standard, .clearDay)
+        XCTAssertEqual(TasksLayout.standard, .clearDay)
+        XCTAssertEqual(InboxLayout.standard, .clearDay)
+        for d in KeelDesign.allCases {
+            XCTAssertEqual(TodayLayout(rawValue: d.rawValue)?.design, d)
+            XCTAssertEqual(TasksLayout(rawValue: d.rawValue)?.design, d)
+            XCTAssertEqual(InboxLayout(rawValue: d.rawValue)?.design, d)
+            XCTAssertEqual(FocusFace(rawValue: d.rawValue)?.design, d)
+        }
+        XCTAssertEqual(TodayLayout.allCases.count, 14)
+        XCTAssertEqual(TasksLayout.allCases.count, 14)
+        XCTAssertEqual(InboxLayout.allCases.count, 14)
+    }
+
+    func testAnEditedPageComesBackTheSame() {
+        var p = PagePrefs()
+        p.blocks = [BlockPrefs("now"), BlockPrefs("timeline")]
+        p.columns = 2
+        XCTAssertEqual(PagePrefs.decode(p.encoded), p)
+        XCTAssertEqual(PagePrefs.decode("not saved right"), PagePrefs())
+    }
 }
