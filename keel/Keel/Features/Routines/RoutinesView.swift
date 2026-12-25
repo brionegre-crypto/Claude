@@ -47,6 +47,7 @@ struct DeletedRoutine: Codable, Identifiable {
     var deletedAt = Date()
 }
 
+@MainActor
 enum RoutineTrash {
     static let key = "routines.deleted"
     /// Newest first; one that's back in your routines (Undo) isn't listed.
