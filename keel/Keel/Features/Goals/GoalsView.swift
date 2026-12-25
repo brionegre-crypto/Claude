@@ -202,7 +202,7 @@ struct NewGoalSheet: View {
                 Section {
                     TextField("A rough idea, e.g. get fitter", text: $idea, axis: .vertical)
                     Button { Task { await smartify() } } label: {
-                        Label(working ? "Thinking…" : "Make it SMART", systemImage: "sparkles")
+                        Label(working ? "Thinking…" : "Make it SMART", systemImage: "lightbulb")
                     }.disabled(idea.trimmingCharacters(in: .whitespaces).isEmpty || working)
                     if let aiNote { Text(aiNote).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
                     ProgressView(value: Double(done), total: 5) { Text("\(done) of 5 SMART steps").font(DS.Font.caption) }

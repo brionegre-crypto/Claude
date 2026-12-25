@@ -105,7 +105,7 @@ extension SpecialBlock {
         .init(id: "progress", title: "Progress bar", subtitle: "How many to-dos on this page are done", icon: "chart.bar.fill", keywords: ["progress", "percent", "done"], kind: .code),
         .init(id: "chart", title: "Database chart", subtitle: "Count a database's rows by a property", icon: "chart.pie.fill", keywords: ["chart", "graph", "database", "pie", "bar"], kind: .code),
         .init(id: "file", title: "File", subtitle: "Attach any file", icon: "paperclip", keywords: ["file", "attachment", "upload"], kind: .code),
-        .init(id: "aiblock", title: "AI block", subtitle: "A live AI answer that refreshes itself, e.g. a page summary", icon: "sparkles.rectangle.stack", keywords: ["ai", "live", "summary", "auto", "smart"], kind: .code),
+        .init(id: "aiblock", title: "AI block", subtitle: "A live AI answer that refreshes itself, e.g. a page summary", icon: "rectangle.stack", keywords: ["ai", "live", "summary", "auto", "smart"], kind: .code),
     ]
     static let aiblock = "keel-aiblock"     // text = instruction, body = last answer, refId = model
     static let moreLangs = ["columns": columns, "button": button, "progress": progress, "chart": chart, "file": file, "aiblock": aiblock]
@@ -425,7 +425,7 @@ struct StarterSetupView: View {
                 Text("Projects: things with a finish line. Areas: ongoing parts of life. Resources: reference and interests. Archive: done or dormant.")
             }
             Section {
-                Button(working ? "Thinking… \(progress.0) of \(progress.1)" : (moves.isEmpty ? "Plan where every page goes" : "Plan again"), systemImage: "sparkles") {
+                Button(working ? "Thinking… \(progress.0) of \(progress.1)" : (moves.isEmpty ? "Plan where every page goes" : "Plan again"), systemImage: "calendar.badge.clock") {
                     Task { working = true; moves = await StarterSetup.plan(Array(notes)) { a, b in progress = (a, b) }; working = false }
                 }
                 .disabled(working)
@@ -737,7 +737,7 @@ struct KeelExtension: Codable, Identifiable, Hashable {
     var templates: [String] = []                // template titles from the starter set
 }
 
-struct AICommand: Codable, Identifiable, Hashable { var id = UUID(); var name: String; var prompt: String; var icon: String = "sparkles" }
+struct AICommand: Codable, Identifiable, Hashable { var id = UUID(); var name: String; var prompt: String; var icon: String = "lightbulb" }
 
 @MainActor
 enum Extensions {
@@ -830,7 +830,7 @@ struct ExtensionsView: View {
                         else { Button("Get") { Extensions.install(e, ctx: ctx); installed = Extensions.installed; mine = Extensions.commands; Haptics.success() }.buttonStyle(.bordered) }
                     }
                 }
-            } header: { Text("Gallery") } footer: { Text("AI commands appear in any page's ✨ menu. Supertag packs add new #types. Template packs add ready-made pages.") }
+            } header: { Text("Gallery") } footer: { Text("AI commands appear in any page's lightbulb menu. Supertag packs add new #types. Template packs add ready-made pages.") }
             Section {
                 ForEach(mine) { c in
                     HStack {

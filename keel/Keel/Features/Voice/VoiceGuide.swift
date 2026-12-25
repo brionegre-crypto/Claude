@@ -44,7 +44,7 @@ struct VoiceGuideView: View {
             step(2, "Just talk", "Talk normally. Say “um”, change your mind (“Friday, no, Thursday”): Keel keeps only what you meant.", "waveform")
             step(3, "Tap ✓ when you're done", "Your words appear at once, then tidy themselves a moment later: punctuation, paragraphs, lists.", "checkmark.circle.fill")
             step(4, "Want your exact words?", "Tap “Use what I said” to put back exactly what you said.", "arrow.uturn.backward")
-            step(5, "Edit by voice", "Start with “Keel, …”: “Keel, make this shorter”, “Keel, turn this into a list”, “Keel, make it friendlier”.", "wand.and.stars")
+            step(5, "Edit by voice", "Start with “Keel, …”: “Keel, make this shorter”, “Keel, turn this into a list”, “Keel, make it friendlier”.", "pencil.line")
         }
         Section("Make it know your words") {
             step(1, "Tell it your work", "Settings → Keel Voice → Your work (e.g. “pastor and men's coach”). It learns the words of your field.", "briefcase")
@@ -82,7 +82,7 @@ struct VoiceGuideView: View {
             step(4, "Autocorrect", "Fixes typos when you press space. Press Delete right after to undo it, and Keel learns the word.", "delete.left")
             step(5, "Shortcuts", "Two spaces = period. Double-tap shift = caps lock. Hold space to move the cursor. Hold a letter for accents, - for dashes, $ for currencies.", "hand.tap")
             step(6, "Your Text Replacements work", "The ones in iPhone Settings → Keyboard → Text Replacement (“omw” → “On my way!”).", "text.insert")
-            step(7, "Writing tools", "Tap ✨ next to the mic: fix grammar, shorter, friendlier, professional, or translate what you wrote (or selected). Undo puts it back.", "sparkles")
+            step(7, "Writing tools", "Tap the lightbulb next to the mic: fix grammar, shorter, friendlier, professional, or translate what you wrote (or selected). Undo puts it back.", "lightbulb")
             step(8, "Your languages", "Suggestions, autocorrect and slide to type follow the language you're writing: English, Spanish, French, German, Portuguese or Italian (from your iPhone's languages).", "character.bubble")
         } footer: {
             Text("Slide-to-type word lists for Spanish, French, German, Portuguese and Italian: FrequencyWords by Hermit Dave, CC BY-SA 4.0.")

@@ -522,7 +522,7 @@ struct DatabaseRowProperties: View {
         switch k {
         case .text: "text.alignleft"; case .number: "number"; case .select: "chevron.down.circle"; case .multiSelect: "list.bullet"
         case .status: "circle.dotted"; case .date: "calendar"; case .checkbox: "checkmark.square"; case .url: "link"; case .person: "person"
-        case .relation: "arrow.up.right"; case .formula: "function"; case .rollup: "sum"; case .ai: "sparkles"
+        case .relation: "arrow.up.right"; case .formula: "function"; case .rollup: "sum"; case .ai: "lightbulb"
         }
     }
 }

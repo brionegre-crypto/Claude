@@ -35,10 +35,13 @@ final class WatchStore: NSObject, WCSessionDelegate {
     func send(_ action: WatchAction) {
         guard let data = WatchCoding.encode(action) else { return }
         let session = WCSession.default
+        // An id, because a message can arrive and still report a failure, and is then sent again; and when you tapped,
+        // because it may only reach the iPhone hours later.
+        let packet: [String: Any] = ["action": data, "id": UUID().uuidString, "at": Date().timeIntervalSince1970]
         if session.isReachable {
-            session.sendMessage(["action": data], replyHandler: nil) { _ in session.transferUserInfo(["action": data]) }
+            session.sendMessage(packet, replyHandler: nil) { _ in session.transferUserInfo(packet) }
         } else {
-            session.transferUserInfo(["action": data])          // delivered when the iPhone is next available
+            session.transferUserInfo(packet)          // delivered when the iPhone is next available
         }
     }
 
@@ -171,10 +174,10 @@ struct WatchRoot: View {
                     Label { Text("You were: \(sp)").font(.caption2).lineLimit(3) } icon: { Image(systemName: "bookmark.fill").foregroundStyle(accent) }
                 }
                 if let w = store.payload.focusWindow {
-                    Label { Text("Best focus: \(w)").font(.caption2) } icon: { Image(systemName: "sparkles").foregroundStyle(.indigo) }
+                    Label { Text("Best focus: \(w)").font(.caption2) } icon: { Image(systemName: "lightbulb").foregroundStyle(.indigo) }
                 }
                 if let s = store.payload.suggestions, !s.isEmpty {
-                    link("Keel prepared \(s.count)", "sparkles", accent, nil) { SuggestionsPage() }
+                    link("Keel prepared \(s.count)", "lightbulb", accent, nil) { SuggestionsPage() }
                 }
 
                 if store.payload.checkedInMood == nil { CheckInRow() }
@@ -191,7 +194,7 @@ struct WatchRoot: View {
                     link("Focus", "moon.zzz.fill", .indigo, nil) { FocusPage() }
                 }
                 Section {
-                    link("Ask Keel", "sparkles", .cyan, nil) { AskPage() }
+                    link("Ask Keel", "questionmark.bubble", .cyan, nil) { AskPage() }
                     link("Capture", "plus.circle.fill", calm, nil) { AddPage() }
                     link("Breathe", "lungs.fill", .mint, nil) { BreathePage() }
                     link("Smart alarm", "alarm.fill", .indigo, WatchSmartAlarm.shared.armedFor.map { $0.formatted(date: .omitted, time: .shortened) }) { SmartAlarmPage() }

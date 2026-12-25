@@ -145,7 +145,7 @@ struct RoutineEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var addingTasks = false
     private let icons = ["sunrise.fill", "moon.stars.fill", "door.left.hand.open", "figure.walk", "fork.knife", "bed.double.fill",
-                         "backpack.fill", "house.fill", "briefcase.fill", "dumbbell.fill", "list.bullet", "sparkles"]
+                         "backpack.fill", "house.fill", "briefcase.fill", "dumbbell.fill", "list.bullet", "lightbulb"]
 
     private var finishOn: Binding<Bool> {
         Binding(get: { routine.finishBy != nil }, set: { routine.finishBy = $0 ? 8 * 60 + 30 : nil })

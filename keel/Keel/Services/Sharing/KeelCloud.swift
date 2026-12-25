@@ -157,6 +157,7 @@ struct SharedListsView: View {
 struct SharedListView: View {
     let ref: SharedListRef
     @State private var data: SharedListData?
+    @State private var problem: String?
     @State private var newItem = ""
     @State private var comment = ""
     @State private var error: String?
@@ -167,6 +168,7 @@ struct SharedListView: View {
     var body: some View {
         List {
             if let d = data {
+                if let problem { Label(problem, systemImage: "exclamationmark.triangle").font(DS.Font.caption).foregroundStyle(.red) }
                 Section {
                     ForEach(d.items) { i in
                         Button {
@@ -211,7 +213,7 @@ struct SharedListView: View {
                     }
                     HStack {
                         TextField("Write a comment", text: $comment)
-                        Button("Send") { let t = comment; comment = ""; Task { await run(["op": "comment", "text": t]) } }.disabled(comment.isEmpty)
+                        Button("Send") { let t = comment; comment = ""; Task { if await !run(["op": "comment", "text": t]), comment.isEmpty { comment = t } } }.disabled(comment.isEmpty)
                     }
                 }
             } else if let error {
@@ -240,19 +242,23 @@ struct SharedListView: View {
         let t = newItem.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
         newItem = ""
-        Task { await run(["op": "add", "text": t]) }
+        Task { if await !run(["op": "add", "text": t]), newItem.isEmpty { newItem = t } }          // didn't go: your words come back
     }
 
     private func refresh() async {
         do {
             let d = try await SharedLists.load(ref.id)
             data = d
+            problem = nil
             if d.title != ref.title { SharedLists.all = SharedLists.all.map { $0.id == ref.id ? SharedListRef(id: $0.id, title: d.title, url: $0.url) : $0 } }
         } catch { self.error = error.localizedDescription }
     }
 
-    private func run(_ op: [String: Any]) async {
-        do { data = try await SharedLists.send(ref.id, op) } catch { self.error = error.localizedDescription }
+    /// Whether it reached the list. A change that didn't used to vanish without a word.
+    @discardableResult
+    private func run(_ op: [String: Any]) async -> Bool {
+        do { data = try await SharedLists.send(ref.id, op); problem = nil; return true }
+        catch { problem = "That didn't go through: \(error.localizedDescription)"; return false }
     }
 }
 
@@ -314,6 +320,7 @@ enum NotePublisher {
                 if !b.text.isEmpty { out += "<p>\(inline(b.text))</p>" }
             }
         }
-        return out
+        // Items in a row are one list: each was its own, so every number was 1.
+        return out.replacingOccurrences(of: "</ol><ol>", with: "").replacingOccurrences(of: "</ul><ul>", with: "")
     }
 }

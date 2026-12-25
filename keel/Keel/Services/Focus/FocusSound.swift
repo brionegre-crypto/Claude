@@ -227,6 +227,12 @@ final class FocusSound {
         try? run()
     }
 
+    /// Dictation used the audio session and let it go: a focus sound that was on carries on.
+    func voiceDone() {
+        guard playing != .off, !interrupted, !unplugged, !MeetingRecorder.shared.isRecording else { return }
+        try? run()
+    }
+
     /// `level` turns this sound down under a voice (1 = the usual loudness).
     func play(_ kind: Kind, level: Float = 1) {
         guard kind != .off else { stop(); return }

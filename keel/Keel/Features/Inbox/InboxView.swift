@@ -319,7 +319,7 @@ struct InboxView: View {
                     .accessibilityLabel("Mailboxes and accounts")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { LazyView(CatchUpView()) } label: { Image(systemName: "sparkles") }
+                    NavigationLink { LazyView(CatchUpView()) } label: { Image(systemName: "text.alignleft") }
                         .accessibilityLabel("Catch me up")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -329,14 +329,14 @@ struct InboxView: View {
                         }
                         Button("Mark All as Read", systemImage: "envelope.open") { confirmReadAll = true }
                             .disabled(!visible.contains { !$0.isRead })
-                        Menu("Get me to zero", systemImage: "sparkles.rectangle.stack") {
+                        Menu("Get me to zero", systemImage: "rectangle.stack") {
                             Button("Archive everything older than a day") { getToZero(days: 1) }
                             Button("Older than a week") { getToZero(days: 7) }
                             Button("Older than a month") { getToZero(days: 30) }
                         }
                         Section("Get through it") {
                             Button("Clear my inbox, one at a time", systemImage: "rectangle.stack") { triaging = true }
-                            NavigationLink { LazyView(CatchUpView()) } label: { Label("Catch me up", systemImage: "sparkles") }
+                            NavigationLink { LazyView(CatchUpView()) } label: { Label("Catch me up", systemImage: "text.alignleft") }
                             NavigationLink { LazyView(QuickRepliesView()) } label: { Label("Clear 5 quick replies", systemImage: "bolt.horizontal.circle") }
                             NavigationLink { LazyView(FollowUpsView()) } label: { Label("Waiting on a reply", systemImage: "arrowshape.turn.up.left") }
                             NavigationLink { LazyView(ScreenerView()) } label: { Label("Screen new senders", systemImage: "person.crop.circle.badge.questionmark") }
@@ -1287,7 +1287,7 @@ struct EmailDetailView: View {
                 SharedEmailBanner(email: email)           // shared with your team: who has it, done or not
                 SharedMailboxBar(email: email)            // a shared inbox: who's taking it, who's replying
                 if let s = email.aiSummary {
-                    GlassCard(tint: DS.Palette.accent) { Label(s, systemImage: "sparkles").font(DS.Font.body) }
+                    GlassCard(tint: DS.Palette.accent) { Label(s, systemImage: "lightbulb").font(DS.Font.body) }
                 }
                 if email.category == .newsletters || email.category == .promotions || Unsubscribe.canUnsubscribe(email) {
                     unsubscribeBanner
@@ -1492,7 +1492,7 @@ struct EmailDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(replyIdeas, id: \.self) { idea in
-                        Button { intent = idea; Task { await makeDraft() } } label: { Label(idea, systemImage: "sparkles") }
+                        Button { intent = idea; Task { await makeDraft() } } label: { Label(idea, systemImage: "questionmark.bubble") }
                             .font(DS.Font.caption).buttonStyle(.bordered).tint(DS.Palette.accent)
                     }
                     Button { draft = WritingStyle.availabilityReply(to: email.fromName) } label: {
@@ -1510,7 +1510,7 @@ struct EmailDetailView: View {
             if drafting { ProgressView() }
             if !draft.isEmpty {
                 if autoDrafted {
-                    Label("Keel drafted this reply in your voice. Check it, then send.", systemImage: "sparkles")
+                    Label("Keel drafted this reply in your voice. Check it, then send.", systemImage: "square.and.pencil")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.accent)
                 }
                 TextEditor(text: $draft).frame(minHeight: 140)

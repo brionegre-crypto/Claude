@@ -91,7 +91,7 @@ struct QuickRepliesView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(ideas, id: \.self) { idea in
-                            Button { intent = idea; Task { await makeDraft(e) } } label: { Label(idea, systemImage: "sparkles") }
+                            Button { intent = idea; Task { await makeDraft(e) } } label: { Label(idea, systemImage: "questionmark.bubble") }
                                 .buttonStyle(.bordered).tint(DS.Palette.accent)
                         }
                         Button { draft = WritingStyle.availabilityReply(to: e.fromName) } label: {

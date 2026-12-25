@@ -73,7 +73,7 @@ struct GoalStepsEditor: View {
                 }
             } label: {
                 if thinking { HStack { ProgressView(); Text("Thinking…") } }
-                else { Label("Suggest steps with Apple Intelligence", systemImage: "sparkles") }
+                else { Label("Suggest steps with Apple Intelligence", systemImage: "lightbulb") }
             }
             .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || thinking)
         }

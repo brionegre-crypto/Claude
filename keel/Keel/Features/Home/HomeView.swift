@@ -964,10 +964,10 @@ enum HomeModule: String, CaseIterable, Identifiable {
         switch self {
         case .body: "water.waves"; case .nextThing: "scope"; case .needsYou: "envelope.badge"; case .voyage: "sailboat"; case .meds: "pills.fill"
         case .checkIn: "face.smiling"; case .intention: "target"; case .forecast: "waveform.path.ecg"; case .pinnedTasks: "pin.fill"; case .pinnedEmails: "pin.circle"
-        case .autopilot: "sparkles"; case .clashes: "exclamationmark.2"; case .routine: "list.bullet.rectangle"; case .tomorrow: "moon.haze"
+        case .autopilot: "gearshape.2"; case .clashes: "exclamationmark.2"; case .routine: "list.bullet.rectangle"; case .tomorrow: "moon.haze"
         case .trips: "airplane"; case .deliveries: "shippingbox.fill"; case .avoided: "tortoise.fill"; case .affirmation: "quote.opening"
         case .favoritePages: "star.fill"; case .progress: "checkmark.circle"; case .didYouKnow: "lightbulb"; case .planRitual: "list.bullet.clipboard"
-        case .energy: "battery.75"; case .todayPlan: "wand.and.stars"; case .upNext: "calendar"; case .countdown: "hourglass"
+        case .energy: "battery.75"; case .todayPlan: "calendar.day.timeline.left"; case .upNext: "calendar"; case .countdown: "hourglass"
         case .promises: "hand.raised.fill"; case .followUps: "bubble.left.and.exclamationmark.bubble.right"; case .keepInTouch: "person.2.fill"
         case .weeklyReview: "chart.bar.doc.horizontal"; case .dayReview: "moon.stars.fill"; case .nextPeople: "person.crop.circle.badge.clock"
         case .shared: "square.and.arrow.down"

@@ -259,7 +259,7 @@ struct BodyView: View {
         case .timeline: BodyTimelineCard(day: t, date: t?.day ?? Date())
         case .ask:
             NavigationLink { LazyView(AskBodyView()) } label: {
-                Label("Ask about my body", systemImage: "sparkles").font(DS.Font.headline).frame(maxWidth: .infinity, alignment: .leading).bodyCard()
+                Label("Ask about my body", systemImage: "questionmark.bubble").font(DS.Font.headline).frame(maxWidth: .infinity, alignment: .leading).bodyCard()
             }
             .buttonStyle(.plain)
         case .stress: stressCard
@@ -314,7 +314,7 @@ struct BodyView: View {
             BodyNeedsHealthCard(what: "your effort, heart-rate zones and workouts") { Task { await engine.connect() } }
         }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            NavigationLink { LazyView(TrainingPlanView()) } label: { linkTile("Training plan", "sparkles", BodyStyle.swell) }
+            NavigationLink { LazyView(TrainingPlanView()) } label: { linkTile("Training plan", "calendar.badge.clock", BodyStyle.swell) }
             NavigationLink { LazyView(StrengthHomeView()) } label: { linkTile("Train", "dumbbell.fill", BodyStyle.swell) }
             NavigationLink { LazyView(TrainingCalendarView()) } label: { linkTile("Training calendar", "calendar", BodyStyle.swell) }
             NavigationLink { LazyView(PersonalRecordsView()) } label: { linkTile("Personal records", "trophy.fill", .orange) }
@@ -727,7 +727,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         switch self {
         case .move: "scope"; case .food: "fork.knife"; case .illness: "allergens"; case .advice: "lightbulb"; case .stressNow: "waveform.path.ecg"
         case .recoveryPlan: "calendar.badge.checkmark"; case .lifeEvents: "airplane"; case .energyBank: "battery.75"; case .metrics: "square.grid.2x2"
-        case .timeline: "clock"; case .ask: "sparkles"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
+        case .timeline: "clock"; case .ask: "questionmark.bubble"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
         case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"; case .experiments: "flask.fill"
         case .weekPlan: "calendar.badge.checkmark"; case .recoveryTime: "clock.arrow.circlepath"
         }
@@ -780,7 +780,6 @@ struct BodyQuickLog: View {
         }
         .id(tick)
         .task { await WaterHealth.refresh(); tick += 1 }   // asks for Health only when you log a drink
-        .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
         .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in tick += 1 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick log")

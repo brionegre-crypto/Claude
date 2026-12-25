@@ -21,6 +21,8 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silence: Task<Void, Never>?
+    private var round = 0                     // which listen this is: a cancelled one still reports back, and must be ignored
+    private var failures = 0                  // in a row, without hearing anything
     private var wakeWords = 0                 // words before your request ("hey keel"), dropped from what Keel hears
     /// What Keel hears while waiting for "Hey Keel", shown on screen so you can see it's listening.
     var hearing = ""
@@ -41,6 +43,7 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
         let speechOK = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
         let micOK = await AVAudioApplication.requestRecordPermission()
         guard speechOK, micOK else { error = "Keel needs microphone and speech recognition access. Turn them on in Settings → Keel."; return }
+        error = nil; failures = 0
         active = true
         listen()
     }
@@ -50,7 +53,7 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
         let speechOK = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
         let micOK = await AVAudioApplication.requestRecordPermission()
         guard speechOK, micOK else { error = "Keel needs microphone and speech recognition access. Turn them on in Settings → Keel."; return }
-        error = nil
+        error = nil; failures = 0
         handsFree = true
         active = true
         awaitingWake = true
@@ -89,10 +92,13 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
             partial = ""
             state = awaitingWake ? .waiting : .listening
             if awaitingWake { scheduleRestart() } else if handsFree { armFollowUpWindow() }
+            round += 1
+            let mine = round
             task = recognizer.recognitionTask(with: req) { [weak self] result, err in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.round == mine else { return }
                     if let r = result {
+                        self.failures = 0
                         let heard = r.bestTranscription.formattedString
                         if self.awaitingWake {
                             self.checkWake(heard)
@@ -108,11 +114,29 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
                             self.armSilenceTimer()
                         }
                     }
-                    if err != nil && (self.state == .listening || self.state == .waiting) && self.partial.isEmpty { self.endRecognition(); self.listen() }
+                    if err != nil && (self.state == .listening || self.state == .waiting) && self.partial.isEmpty { self.listenAgain() }
                 }
             }
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// After recognition stopped by itself (silence, usually). A moment between tries, and not forever: with nothing to
+    /// recognise speech it restarted as fast as it could.
+    private func listenAgain() {
+        endRecognition()
+        failures += 1
+        guard failures < 20 else {
+            stop()
+            error = "Keel stopped hearing you. Check your connection, then tap to talk again."
+            return
+        }
+        let mine = round
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.active, self.round == mine else { return }
+            self.listen()
         }
     }
 
@@ -205,6 +229,7 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func endRecognition() {
+        round += 1
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         request?.endAudio()
@@ -219,7 +244,7 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
         guard active else { return }
         guard !text.isEmpty else { if handsFree { awaitingWake = true }; listen(); return }
         let lower = text.lowercased()
-        if ["stop", "that's all", "thanks keel", "thank you keel", "goodbye", "bye", "never mind", "nevermind"].contains(where: { lower == $0 || lower.hasSuffix($0) }) {
+        if Self.endsTalk(lower) {
             lines.append(Line(fromUser: true, text: text))
             speak("Okay. I'm here when you need me.")
             if handsFree { awaitingWake = true } else { active = false }   // hands-free keeps waiting for "Hey Keel"
@@ -229,21 +254,29 @@ final class VoiceLoop: NSObject, AVSpeechSynthesizerDelegate {
         partial = ""
         state = .thinking
         let answer = await KeelAssistant.shared.ask(text)
+        guard active, state == .thinking else { return }          // you stopped while it was thinking
         lines.append(Line(fromUser: false, text: answer))
         speak(answer)
+    }
+
+    /// "Stop" on its own ends the conversation; "…to the bus stop" is a request like any other.
+    nonisolated static func endsTalk(_ said: String) -> Bool {
+        let s = said.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        if ["stop", "goodbye", "good bye", "bye", "bye keel", "goodbye keel", "stop keel"].contains(s) { return true }
+        return ["that's all", "thanks keel", "thank you keel", "never mind", "nevermind"].contains { s == $0 || s.hasSuffix(" " + $0) }
     }
 
     private func speak(_ text: String) {
         state = .speaking
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier) ?? AVSpeechSynthesisVoice(language: "en-US")
+        u.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier(.bcp47)) ?? AVSpeechSynthesisVoice(language: "en-US")
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.05
         synth.speak(u)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            if self.active { self.listen() } else { self.state = .idle }       // hands-free: a short follow-up window, then back to "Hey Keel"
+            if self.active { self.listen() } else { self.stop() }       // hands-free: a short follow-up window, then back to "Hey Keel"
         }
     }
 }
@@ -313,7 +346,7 @@ struct TalkView: View {
         switch loop.state { case .idle: DS.Palette.accent; case .waiting: DS.Palette.accent.opacity(0.55); case .listening: .red; case .thinking: .purple; case .speaking: DS.Palette.calm }
     }
     private var icon: String {
-        switch loop.state { case .idle: "waveform"; case .waiting: "ear"; case .listening: "mic.fill"; case .thinking: "sparkles"; case .speaking: "speaker.wave.2.fill" }
+        switch loop.state { case .idle: "waveform"; case .waiting: "ear"; case .listening: "mic.fill"; case .thinking: "ellipsis"; case .speaking: "speaker.wave.2.fill" }
     }
     private var label: String {
         switch loop.state {

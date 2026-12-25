@@ -939,7 +939,7 @@ struct MeetingRecorderView: View {
                     .accessibilityLabel("Meeting type: \(template.title). Changes how the notes are written")
                 }
                 if !sources.isEmpty {
-                    Label("Using context: " + sources.joined(separator: ", "), systemImage: "sparkles")
+                    Label("Using context: " + sources.joined(separator: ", "), systemImage: "lightbulb")
                         .font(.caption2).foregroundStyle(DS.Palette.accent).lineLimit(2).multilineTextAlignment(.center)
                 }
             }
@@ -979,7 +979,7 @@ struct MeetingRecorderView: View {
                     Toggle("Turn my action items into tasks", isOn: $makeTasks).font(DS.Font.body)
                     Button { Task { await writeUp() } } label: {
                         Label(recorder.repairing ? "Polishing the transcript…" : writing ? "Writing up with context…" : "Write up meeting notes",
-                              systemImage: recorder.repairing ? "waveform" : "sparkles")
+                              systemImage: recorder.repairing ? "waveform" : "lightbulb")
                             .font(DS.Font.headline).frame(maxWidth: .infinity).padding(.vertical, DS.Space.m)
                             .background(DS.Palette.accent, in: Capsule()).foregroundStyle(.white)
                     }

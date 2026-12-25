@@ -505,7 +505,7 @@ struct KeyboardBar: View {
                         ForEach(KeyboardAI.languages, id: \.self) { l in Button(l) { model.rewrite(.translate(l)) } }
                     }
                 } label: {
-                    Image(systemName: model.rewriting ? "ellipsis" : "sparkles").font(.system(size: 18, weight: .semibold))
+                    Image(systemName: model.rewriting ? "ellipsis" : "lightbulb").font(.system(size: 18, weight: .semibold))
                         .frame(width: 36, height: 36).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Writing tools")

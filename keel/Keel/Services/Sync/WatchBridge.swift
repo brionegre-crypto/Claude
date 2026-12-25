@@ -142,16 +142,24 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         }
     }
 
+    private static let seenKey = "kitlocal.watch.seen"
     @MainActor
-    private func handle(_ data: Data) {
+    private func handle(_ data: Data, id: String?, at: Double?) {
         guard let action = WatchCoding.decode(WatchAction.self, data) else { return }
-        apply(action)
+        if let id {                                              // the same tap delivered twice added the task twice
+            var seen = UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? []
+            guard !seen.contains(id) else { return }
+            seen.append(id)
+            UserDefaults.standard.set(Array(seen.suffix(60)), forKey: Self.seenKey)
+        }
+        apply(action, at: at.map { Date(timeIntervalSince1970: $0) } ?? Date())
     }
 
     /// Runs an action from Apple Watch or an interactive widget.
     @MainActor
-    func apply(_ action: WatchAction) {
+    func apply(_ action: WatchAction, at when: Date = Date()) {
         let ctx = KeelStore.container.mainContext
+        let late = Date().timeIntervalSince(when)                // how long ago you tapped (the iPhone may have been out of reach)
         switch action {
         case .completeTask(let id):
             if let t = try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })).first {
@@ -165,18 +173,20 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                 HabitEngine.complete(h, lastCompletedDay: last, ctx: ctx)
             }
         case .startFocus(let minutes):
-            ctx.insert(ShutdownManager.shared.start(minutes: minutes, level: .soft, task: nil))
+            let left = minutes - Int(late / 60)                  // never starts blocking apps for a session that's over
+            if left > 0 { ctx.insert(ShutdownManager.shared.start(minutes: left, level: .soft, task: nil)) }
         case .endFocus:
-            ShutdownManager.shared.end(early: true)
+            if late < 300 { ShutdownManager.shared.end(early: true) }          // not a session you started since
         case .moveTaskTomorrow(let id):
             if let t = try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })).first {
                 TaskActions.reschedule(t, to: Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!)
             }
         case .setEnergy(let level):
+            guard Calendar.current.isDateInToday(when) else { break }
             UserDefaults.standard.set(level, forKey: "energy")
             UserDefaults.standard.set(LocalDay.string(Date()), forKey: "energy.day")
         case .checkIn(let mood):
-            let day = Calendar.current.startOfDay(for: Date())
+            let day = Calendar.current.startOfDay(for: when)
             if ((try? ctx.fetch(FetchDescriptor<CheckIn>())) ?? []).first(where: { $0.day == day }) == nil {
                 ctx.insert(CheckIn(day: day, mood: mood))
             }
@@ -189,7 +199,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                 }
             }
         case .loggedContact(let id):
-            if let p = try? ctx.fetch(FetchDescriptor<Person>(predicate: #Predicate { $0.id == id })).first { p.lastContact = Date() }
+            if let p = try? ctx.fetch(FetchDescriptor<Person>(predicate: #Predicate { $0.id == id })).first { p.lastContact = max(p.lastContact ?? .distantPast, when) }
         case .parkThought(let text):
             let t = TaskItem(title: text)
             t.fromParkingLot = true
@@ -216,7 +226,7 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             DailyLog.logRoutine(name, steps: steps, minutes: minutes, at: at, source: "Apple Watch")
         case .takeMed(let id, let slot):
             if let m = try? ctx.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == id })).first {
-                MedEngine.take(m, slot: slot, ctx: ctx)
+                MedEngine.take(m, slot: slot, when: when, ctx: ctx)
             }
         case .carryOverToday:
             let cal = Calendar.current
@@ -246,7 +256,8 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                 replyHandler(["answer": answer])
             }
         } else if let data = message["action"] as? Data {
-            Task { @MainActor in self.handle(data) }
+            let id = message["id"] as? String, at = message["at"] as? Double
+            Task { @MainActor in self.handle(data, id: id, at: at) }
             replyHandler([:])
         } else {
             replyHandler([:])
@@ -255,11 +266,13 @@ final class WatchBridge: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         guard let data = message["action"] as? Data else { return }
-        Task { @MainActor in self.handle(data) }
+        let id = message["id"] as? String, at = message["at"] as? Double
+        Task { @MainActor in self.handle(data, id: id, at: at) }
     }
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         guard let data = userInfo["action"] as? Data else { return }
-        Task { @MainActor in self.handle(data) }
+        let id = userInfo["id"] as? String, at = userInfo["at"] as? Double
+        Task { @MainActor in self.handle(data, id: id, at: at) }
     }
 }
 

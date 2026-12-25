@@ -448,12 +448,12 @@ enum HubCatalog {
     }()
 
     private static let baseGroups: [HubGroup] = [
-        HubGroup(id: "ask", title: "Ask & coach", subtitle: "Your AI: answers, coaching and things done for you", icon: "sparkles", color: .indigo, tools: [
+        HubGroup(id: "ask", title: "Ask & coach", subtitle: "Your AI: answers, coaching and things done for you", icon: "questionmark.bubble", color: .indigo, tools: [
             t("ask", "Ask the Captain", "bubble.left.and.text.bubble.right.fill", "question ai chat assistant") { AssistantView() },
             t("coach", "Coach", "figure.mind.and.body", "coach goals values weekly check-in reflection") { CoachView() },
-            t("askAll", "Ask everything", "sparkle.magnifyingglass", "ask everything question ai search brain") { AskEverythingView() },
+            t("askAll", "Ask everything", "text.magnifyingglass", "ask everything question ai search brain") { AskEverythingView() },
             t("talk", "Talk to Keel", "waveform", "voice speak") { TalkView() },
-            t("autopilot", "Autopilot", "sparkles", "ai suggestions automatic") { AutopilotView() },
+            t("autopilot", "Autopilot", "gearshape.2", "ai suggestions automatic") { AutopilotView() },
             t("doneForYou", "Done for you", "moon.stars.fill", "overnight agent done for you prep drafts filed morning") { DoneForYouView() },
             t("askNotes", "Ask my notes", "text.bubble", "ask question notes search ai answer workspace") { AskNotesView() },
             t("askInbox", "Ask your inbox", "questionmark.bubble", "ask question email mail search ai answer") { AskInboxView() },
@@ -499,7 +499,7 @@ enum HubCatalog {
             t("meds", "Medications", "pills.fill", "meds medication pills dose refill add") { MedsView() },
             t("food", "Food today", "fork.knife.circle.fill", "nutrition protein fiber sugar meals log calories health brain food fish") { NutritionView() },
             t("describeMeal", "Log a meal", "fork.knife", "ate lunch dinner breakfast describe meal food search calories photo snap") { LogFoodView() },
-            t("foodIdeas", "Food ideas", "sparkle.magnifyingglass", "what to eat suggest suggestion in season seasonal fruit vegetable produce high protein fiber low carb snack ideas") { FoodIdeasView() },
+            t("foodIdeas", "Food ideas", "carrot.fill", "what to eat suggest suggestion in season seasonal fruit vegetable produce high protein fiber low carb snack ideas") { FoodIdeasView() },
             t("mealplan", "Meal plan & groceries", "cart.fill", "meal plan grocery list shopping diet week dinner") { MealPlanView() },
             t("drinks", "Caffeine & water", "cup.and.saucer.fill", "coffee tea water hydration caffeine cutoff drink") { ScrollView { DrinksCard().padding() }.navigationTitle("Caffeine & water") },
             t("prn", "As-needed medicines", "cross.case.fill", "ibuprofen painkiller as needed prn inhaler") { PRNView() },
@@ -547,7 +547,7 @@ enum HubCatalog {
         ]),
         HubGroup(id: "ahead", title: "Think ahead", subtitle: "Shape the weeks to come", icon: "binoculars.fill", color: .purple, tools: [
             t("flyer", "Scan a flyer", "doc.viewfinder", "flyer bulletin school schedule invitation photo events import calendar camera") { FlyerScanView() },
-            t("calendarAI", "Change my calendar", "sparkles", "ai move delete reschedule cancel rename add event calendar say it") { CalendarAIView() },
+            t("calendarAI", "Change my calendar", "calendar.badge.clock", "ai move delete reschedule cancel rename add event calendar say it") { CalendarAIView() },
             t("checklist", "Make a checklist", "checklist", "checklist ai captain steps clean out shed garage job break down plan print routine paste text morning tick list") { ChecklistMakerView() },
             t("routineBuilder", "Tasks into routines", "arrow.triangle.2.circlepath", "routine chores repeat tasks clean up calendar morning evening weekly reset") { RoutineBuilderView() },
             t("weekPlan", "Plan the week", "calendar.day.timeline.left", "week schedule") { PlanMyWeekView(embedded: true) },

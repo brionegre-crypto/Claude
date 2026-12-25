@@ -32,7 +32,9 @@ enum ReaderStore {
         guard let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url); req.timeoutInterval = 20
         req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1", forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await URLSession.shared.data(for: req), let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,             // an error page was saved as the article
+              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
         return extract(html)
     }
 
@@ -46,7 +48,7 @@ enum ReaderStore {
         let body = h.range(of: "<article[\\s\\S]*?</article>", options: [.regularExpression, .caseInsensitive]).map { String(h[$0]) } ?? h
         var paras: [String] = []
         let ns = body as NSString
-        if let re = try? NSRegularExpression(pattern: "<(p|h2|h3|li|blockquote)[^>]*>([\\s\\S]*?)</\\1>", options: .caseInsensitive) {
+        if let re = try? NSRegularExpression(pattern: "<(p|h2|h3|li|blockquote)\\b[^>]*>([\\s\\S]*?)</\\1>", options: .caseInsensitive) {
             for m in re.matches(in: body, range: NSRange(location: 0, length: ns.length)) {
                 let inner = ns.substring(with: m.range(at: 2))
                 let text = decode(inner.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
@@ -62,6 +64,13 @@ enum ReaderStore {
         for (k, v) in ["&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&#x27;": "'", "&nbsp;": " ", "&rsquo;": "’", "&lsquo;": "‘", "&ldquo;": "“", "&rdquo;": "”", "&mdash;": "—", "&ndash;": "–", "&hellip;": "…"] {
             t = t.replacingOccurrences(of: k, with: v)
         }
+        // Everything else written as a number: &#8217; &#x2019; (most blogs write their quotes that way).
+        guard t.contains("&#"), let re = try? NSRegularExpression(pattern: "&#(x?)([0-9a-f]{1,6});", options: .caseInsensitive) else { return t }
+        for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
+            guard let all = Range(m.range, in: t), let hex = Range(m.range(at: 1), in: t), let digits = Range(m.range(at: 2), in: t),
+                  let code = UInt32(t[digits], radix: t[hex].isEmpty ? 10 : 16), let c = Unicode.Scalar(code) else { continue }
+            t.replaceSubrange(all, with: String(Character(c)))
+        }
         return t
     }
 
@@ -71,7 +80,12 @@ enum ReaderStore {
         let title = "Highlights · \(link.title.isEmpty ? (URL(string: link.url)?.host() ?? "Article") : link.title)"
         let existing = try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.title == title })).first
         let n = existing ?? Note(title: title, blocks: [])
-        n.blocks = [NoteBlock(kind: .bookmark, text: link.title, refId: link.url)] + hl.map { NoteBlock(kind: .quote, text: $0.text) }
+        if existing == nil {
+            n.blocks = [NoteBlock(kind: .bookmark, text: link.title, refId: link.url)] + hl.map { NoteBlock(kind: .quote, text: $0.text) }
+        } else {                                                  // only what's new: anything you wrote on the page stays
+            let have = Set(n.blocks.map(\.text))
+            n.blocks += hl.filter { !have.contains($0.text) }.map { NoteBlock(kind: .quote, text: $0.text) }
+        }
         n.icon = "🖍️"
         n.folder = n.folder ?? NotePath.make("Resources", "Highlights")
         n.updatedAt = Date()
@@ -172,11 +186,11 @@ enum KindleImport {
             let had = ((try? ctx.fetch(FetchDescriptor<Note>(predicate: #Predicate { $0.title == book }))) ?? []).first { $0.icon == "📚" }
             if let had {
                 let have = Set(had.blocks.map(\.text))
-                let new = Set(quotes).subtracting(have).sorted()
+                let new = quotes.uniqued.filter { !have.contains($0) }
                 if !new.isEmpty { had.blocks += new.map { NoteBlock(kind: .quote, text: $0) }; had.updatedAt = Date() }
                 continue
             }
-            let n = Note(title: book, blocks: [NoteBlock(kind: .text, text: "#book")] + Array(Set(quotes)).sorted().map { NoteBlock(kind: .quote, text: $0) })
+            let n = Note(title: book, blocks: [NoteBlock(kind: .text, text: "#book")] + quotes.uniqued.map { NoteBlock(kind: .quote, text: $0) })
             n.icon = "📚"
             n.folder = NotePath.make("Resources", "Books")
             ctx.insert(n)
@@ -250,7 +264,7 @@ struct CaptureInboxView: View {
             }
             if !pending.isEmpty {
                 Section {
-                    Button(filing ? "Filing…" : "File everything with AI", systemImage: "sparkles") { Task { await fileAll() } }.disabled(filing)
+                    Button(filing ? "Filing…" : "File everything with AI", systemImage: "questionmark.bubble") { Task { await fileAll() } }.disabled(filing)
                     if let message { Text(message).font(.caption).foregroundStyle(DS.Palette.inkSoft) }
                 }
             }
@@ -301,17 +315,24 @@ final class VoiceNoteRecorder {
     private(set) var fileURL: URL?
     private var stopping: Task<Void, Never>?
 
-    var transcript: String { finalText ?? voice.liveText }
+    private var earlier = ""                         // words from before you paused
+    private(set) var parts: [URL] = []               // a recording for each time you talked
+
+    var transcript: String { [earlier, finalText ?? voice.liveText].filter { !$0.isEmpty }.joined(separator: " ") }
     var recording: Bool { voice.state == .listening || voice.state == .preparing }
     var error: String? { voice.error }
 
-    func start(vocabulary: [String] = []) async {
+    /// `adding`: carries on after a pause. Tapping the microphone again used to throw away everything said so far.
+    func start(vocabulary: [String] = [], adding: Bool = false) async {
+        await stopping?.value
+        if adding { earlier = transcript } else { earlier = ""; parts = [] }
         finalText = nil
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("VoiceNotes", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("\(UUID().uuidString).caf")
         let w = AudioFileWriter(url: url)
         writer = w; fileURL = url
+        parts.append(url)
         voice.onBuffer = { buf in w.write(buf) }
         await voice.start(vocabulary: vocabulary)
     }
@@ -323,6 +344,13 @@ final class VoiceNoteRecorder {
             finalText = text
             writer?.close()
         }
+    }
+
+    /// Cancelled: the recordings go too.
+    func discard() {
+        stop()
+        let files = parts
+        Task { await finished(); for f in files { try? FileManager.default.removeItem(at: f) } }
     }
 
     /// Waits for the last words to settle and the recording file to close.
@@ -371,6 +399,7 @@ struct VoiceNoteView: View {
     @AppStorage(VoiceNoteDestination.key) private var remembered = VoiceNoteDestination.ask.rawValue
     @State private var asking = false
     @State private var choosingPage = false
+    @State private var pickNext = false
     @State private var remember = false
     @Query(sort: \Note.updatedAt, order: .reverse) private var pages: [Note]
 
@@ -385,7 +414,7 @@ struct VoiceNoteView: View {
                 .background { PremiumSurface() }
                 if let e = rec.error { Text(e).font(.caption).foregroundStyle(.red) }
                 Button {
-                    if rec.recording { rec.stop() } else { Task { await rec.start(vocabulary: VoiceVocabulary.words(ctx)) } }
+                    if rec.recording { rec.stop() } else { Task { await rec.start(vocabulary: VoiceVocabulary.words(ctx), adding: true) } }
                 } label: {
                     Image(systemName: rec.recording ? "stop.fill" : "mic.fill").font(.system(size: 30)).foregroundStyle(.white)
                         .frame(width: 80, height: 80).background(rec.recording ? Color.red : DS.Palette.accent, in: Circle())
@@ -410,9 +439,10 @@ struct VoiceNoteView: View {
             }
             .padding()
             .navigationTitle("Voice note").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { rec.stop(); dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { rec.discard(); dismiss() } } }
             .task { await rec.start(vocabulary: VoiceVocabulary.words(ctx)) }
-            .sheet(isPresented: $asking) { destinationSheet }
+            // The page picker opens once this one has closed: two at once, iOS often showed neither.
+            .sheet(isPresented: $asking, onDismiss: { if pickNext { pickNext = false; choosingPage = true } }) { destinationSheet }
             .sheet(isPresented: $choosingPage) { pagePicker }
         }
     }
@@ -425,8 +455,9 @@ struct VoiceNoteView: View {
                     ForEach(VoiceNoteDestination.allCases.filter { $0 != .ask }) { d in
                         Button {
                             if remember { remembered = d.rawValue }
+                            if d == .existingPage { pickNext = true }
                             asking = false
-                            if d == .existingPage { choosingPage = true } else { Task { await save(to: d) } }
+                            if d != .existingPage { Task { await save(to: d) } }
                         } label: { Label(d.title, systemImage: d.icon) }
                     }
                 }
@@ -458,9 +489,10 @@ struct VoiceNoteView: View {
         // A conversation (two or more voices): who said what, on this iPhone, as "[0:12] Speaker 1: …" lines
         // that the speaker chips on the page can name. A note in your own voice saves as before.
         var conversation: [MeetingTranscribe.Piece]?
-        if let url = rec.fileURL, MeetingTranscribe.duration(of: url) >= 10 {
+        let files = rec.parts.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if files.reduce(0.0, { $0 + MeetingTranscribe.duration(of: $1) }) >= 10 {
             findingSpeakers = true
-            conversation = await MeetingTranscribe.onDeviceSpeakers(parts: [url], vocabulary: VoiceVocabulary.words(ctx))
+            conversation = await MeetingTranscribe.onDeviceSpeakers(parts: files, vocabulary: VoiceVocabulary.words(ctx))
             findingSpeakers = false
         }
         if let conversation {
@@ -481,6 +513,7 @@ struct VoiceNoteView: View {
         }
         if dest == .task {
             _ = QuickAdd.create(blocks.map(\.text).joined(separator: " "), in: ctx)
+            for f in files { try? FileManager.default.removeItem(at: f) }        // a task keeps the words only
             UndoCenter.shared.notify("Added to Tasks")
             Haptics.success(); dismiss(); return
         }
@@ -492,7 +525,8 @@ struct VoiceNoteView: View {
         default: target = CaptureInbox.add(title: title, blocks: [], ctx: ctx)
         }
         // The recording stays on the page, above the words.
-        if let url = rec.fileURL, let data = try? Data(contentsOf: url) {
+        for url in files.reversed() {
+            guard let data = try? Data(contentsOf: url) else { continue }
             let a = NoteAttachment(noteId: target.id, data: data, kind: "audio")
             ctx.insert(a)
             var audio = NoteBlock(kind: .code, text: "Voice note"); audio.lang = "keel-audio"; audio.refId = a.id.uuidString
@@ -523,7 +557,16 @@ struct AudioBlockView: View {
                     try? AVAudioSession.sharedInstance().setCategory(.playback)
                     player = try? AVAudioPlayer(data: a.data)
                 }
-                player?.play(); playing = player != nil
+                try? AVAudioSession.sharedInstance().setActive(true)
+                playing = player?.play() ?? false
+                guard playing, let p = player else { return }
+                // At the end the button goes back to Play (it stayed on Pause, so playing again took two taps).
+                Task { @MainActor in
+                    while playing {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        if !p.isPlaying { playing = false }
+                    }
+                }
             } label: { Image(systemName: playing ? "pause.circle.fill" : "play.circle.fill").font(.title) }
             .buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
             Text("Recording").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
@@ -597,7 +640,9 @@ struct PDFReaderView: View {
 
     /// Highlights the selected text in the PDF and copies it (with your note) onto the page, linked by page number.
     private func highlight(comment: String = "") {
-        guard let v = pdf, let sel = v.currentSelection, let text = sel.string, !text.isEmpty else { return }
+        guard let v = pdf, let sel = v.currentSelection, let text = sel.string, !text.isEmpty else {
+            UndoCenter.shared.notify("Select some words in the PDF first"); return
+        }
         for line in sel.selectionsByLine() {
             guard let page = line.pages.first else { continue }
             let a = PDFAnnotation(bounds: line.bounds(for: page), forType: .highlight, withProperties: nil)
@@ -785,7 +830,7 @@ enum Flashcards {
     static func cards(_ notes: [Note]) -> [Flashcard] {
         notes.filter { !$0.isLocked && !$0.isTemplate }.flatMap { n in
             n.blocks.compactMap { b -> Flashcard? in
-                if b.text.contains("::") {
+                if b.kind != .code, b.text.contains("::") {
                     let p = b.text.components(separatedBy: "::")
                     let q = RichText.plain(p[0]).trimmingCharacters(in: .whitespaces), a = RichText.plain(p.dropFirst().joined(separator: "::")).trimmingCharacters(in: .whitespaces)
                     return q.isEmpty || a.isEmpty ? nil : Flashcard(id: b.id, note: n, question: q, answer: a)
@@ -889,7 +934,7 @@ struct FlashcardReviewView: View {
                 }
             } else {
                 ContentUnavailableView("All caught up", systemImage: "rectangle.on.rectangle.angled",
-                                       description: Text(done > 0 ? "You reviewed \(done) card\(done == 1 ? "" : "s"). Come back tomorrow." : "Write “question :: answer” on any line, or a toggle ending in “?”, and it becomes a card. Or open a page → ✨ → Make flashcards."))
+                                       description: Text(done > 0 ? "You reviewed \(done) card\(done == 1 ? "" : "s"). Come back tomorrow." : "Write “question :: answer” on any line, or a toggle ending in “?”, and it becomes a card. Or open a page → the lightbulb → Make flashcards."))
             }
         }
         .padding()
@@ -977,7 +1022,7 @@ struct BrainHomeView: View {
             Section {
                 NavigationLink { LazyView(CaptureInboxView()) } label: { LabeledContent { Text("\(inbox)") } label: { Label("Capture inbox", systemImage: "tray.and.arrow.down.fill") } }
                 NavigationLink { LazyView(FlashcardReviewView()) } label: { LabeledContent { Text("\(due)") } label: { Label("Flashcards due", systemImage: "rectangle.on.rectangle.angled") } }
-                NavigationLink { LazyView(AskEverythingView()) } label: { Label("Ask everything", systemImage: "sparkle.magnifyingglass") }
+                NavigationLink { LazyView(AskEverythingView()) } label: { Label("Ask everything", systemImage: "text.magnifyingglass") }
             }
             if !surf.old.isEmpty || !surf.onThisDay.isEmpty {
                 Section("Worth another look") {

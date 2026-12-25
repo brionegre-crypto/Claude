@@ -252,7 +252,7 @@ enum NotesReorganizer {
     }
 }
 
-/// Notes → ✨ Reorganize. Shows the proposed workspaces and folders; edit, untick, then apply in one go.
+/// Notes → the stack icon, Reorganize. Shows the proposed workspaces and folders; edit, untick, then apply in one go.
 struct ReorganizeNotesView: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -327,7 +327,7 @@ struct ReorganizeNotesView: View {
                     Task { await run() }
                 } label: {
                     HStack {
-                        Label(working ? status : "Reorganize \(count) page\(count == 1 ? "" : "s")", systemImage: "sparkles")
+                        Label(working ? status : "Reorganize \(count) page\(count == 1 ? "" : "s")", systemImage: "rectangle.stack")
                         if working { Spacer(); ProgressView() }
                     }
                 }
@@ -352,7 +352,7 @@ struct ReorganizeNotesView: View {
     private func review(_ plan: NotesReorganizer.Plan) -> some View {
         List {
             Section {
-                Label("\(plan.moves.filter(\.include).count) pages into \(plan.workspaces.count) workspaces · by \(plan.engine)", systemImage: "sparkles")
+                Label("\(plan.moves.filter(\.include).count) pages into \(plan.workspaces.count) workspaces · by \(plan.engine)", systemImage: "calendar.badge.clock")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             } footer: { Text("Tap a name to rename it. Tap a page to move it, or untick it to leave it where it is.") }
             ForEach(plan.workspaces) { w in

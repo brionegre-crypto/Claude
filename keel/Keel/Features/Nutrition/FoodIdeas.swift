@@ -364,7 +364,7 @@ struct FoodIdeasView: View {
 
     private var askBar: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkle.magnifyingglass").foregroundStyle(.green)
+            Image(systemName: "carrot.fill").foregroundStyle(.green)
             TextField("Ask: what's in season? what has protein?", text: $text)
                 .focused($focused)
                 .submitLabel(.search)
@@ -403,7 +403,7 @@ struct FoodIdeasView: View {
 
     private var aiCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Keel's take", systemImage: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.ink)
+            Label("Keel's take", systemImage: "lightbulb").font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.ink)
             if thinking && aiAnswer == nil {
                 HStack(spacing: 8) { ProgressView(); Text("Thinking about your day…").font(.caption).foregroundStyle(DS.Palette.inkSoft) }
             } else if let a = aiAnswer {
@@ -422,7 +422,7 @@ struct FoodIdeasView: View {
                 Text(summary).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
                 Spacer()
                 if aiReady && aiAnswer == nil && !thinking {
-                    Button { askAI(text.isEmpty ? summary : text) } label: { Label("Meal ideas", systemImage: "sparkles").font(.caption.weight(.semibold)) }
+                    Button { askAI(text.isEmpty ? summary : text) } label: { Label("Meal ideas", systemImage: "text.alignleft").font(.caption.weight(.semibold)) }
                         .buttonStyle(.bordered).tint(.green)
                 }
             }

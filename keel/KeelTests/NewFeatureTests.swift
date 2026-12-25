@@ -553,4 +553,36 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(Drinks.mergeRemoved(mine: ["a", "b"], theirs: ["b", "a"]), ["b", "a"])
         XCTAssertEqual(Drinks.mergeRemoved(mine: [], theirs: ["b"]), ["b"])
     }
+
+    // Lists changed on two devices.
+    private struct SyncRow: Codable, Equatable { var id = UUID(); var name: String; var at = Date(); var amount = 72.35 }
+
+    func testListsFromTwoDevicesAreCombined() throws {
+        func pack(_ r: [SyncRow]) throws -> Data { try JSONEncoder().encode(r) }
+        func names(_ v: Any?) throws -> [String] { try JSONDecoder().decode([SyncRow].self, from: try XCTUnwrap(v as? Data)).map(\.name) }
+        let a = SyncRow(name: "a"), b = SyncRow(name: "b"), x = SyncRow(name: "x"), y = SyncRow(name: "y")
+        let base = try pack([a, b])
+        let both = SyncMerge.merge(mine: try pack([a, b, x]), theirs: try pack([a, b, y]), last: base, dead: { _ in false })
+        XCTAssertEqual(Set(try names(both)), ["a", "b", "x", "y"])
+        // Deleted here stays deleted.
+        XCTAssertEqual(SyncMerge.changes(last: base, mine: try pack([a])).gone, [b.id.uuidString])
+        let left = SyncMerge.merge(mine: try pack([a]), theirs: base, last: base, dead: { $0 == b.id.uuidString })
+        XCTAssertEqual(try names(left), ["a"])
+        // A settings struct isn't a list: it travels whole.
+        XCTAssertNil(SyncMerge.merge(mine: Data("{\"sleep\":1}".utf8), theirs: Data("{\"sleep\":2}".utf8), last: nil, dead: { _ in false }))
+    }
+
+    // Email addresses.
+    func testAddressLinesSplitOutsideQuotes() {
+        XCTAssertEqual(MailAddresses.split("\"Lee, Sam\" <sam@example.com>, jo@example.com; a@example.com"),
+                       ["\"Lee, Sam\" <sam@example.com>", "jo@example.com", "a@example.com"])
+        XCTAssertEqual(MailAddresses.split("Bob \" x, y@example.com"), ["Bob \" x", "y@example.com"])
+        XCTAssertEqual(parseFrom("a > b <sam@example.com>").1, "sam@example.com")        // this crashed
+    }
+
+    func testOnlyAWholeStopEndsTalk() {
+        XCTAssertTrue(VoiceLoop.endsTalk("Stop."))
+        XCTAssertFalse(VoiceLoop.endsTalk("find the bus stop"))
+        XCTAssertFalse(VoiceLoop.endsTalk("remind me to say bye"))
+    }
 }

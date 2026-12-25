@@ -40,7 +40,7 @@ enum ToolHubs {
               keywords: "calm breathe meditate meditation guided sleep story grounding feelings reframe worry anxious stress panic", group: "calm",
               intro: "Ways to settle your mind and body. Breathe slows you down, Meditate talks you through a few quiet minutes, Grounding brings you back to the room, Feelings names what's going on, Reframe untangles a thought, Worry time parks worries for later.",
               members: [("breathe", "Breathe"), ("meditate", "Meditate"), ("grounding", "Grounding"), ("feelings", "Feelings"), ("reframe", "Reframe"), ("worry", "Worry time")]),
-        .init(id: "autopilotHub", title: "Autopilot", icon: "sparkles", keywords: "autopilot done for you overnight agent suggestions", group: "ask",
+        .init(id: "autopilotHub", title: "Autopilot", icon: "gearshape.2", keywords: "autopilot done for you overnight agent suggestions", group: "ask",
               intro: "What Keel does for you: suggestions now, and work done overnight.", members: [("autopilot", "Suggestions"), ("doneForYou", "Done for you")]),
         .init(id: "focusTools", title: "Focus tools", icon: "moon.zzz.fill", keywords: "focus room forecast history body doubling", group: "go",
               intro: "Focus with others, see your best focus times, and look back at past sessions.", members: [("focusRoom", "Focus room"), ("forecast", "Forecast"), ("focusHistory", "History")]),

@@ -249,7 +249,7 @@ struct BrainMapView: View {
                 Menu {
                     Toggle("Show sub-page connections", isOn: $showTree)
                     Button("Reset view", systemImage: "arrow.counterclockwise") { withAnimation(.spring) { zoom = 1; zoomBase = 1; pan = .zero; panBase = .zero } }
-                    Button("Rearrange", systemImage: "sparkles") { Task { await build() } }
+                    Button("Rearrange", systemImage: "questionmark.bubble") { Task { await build() } }
                 } label: { Image(systemName: "slider.horizontal.3") }
                 .accessibilityLabel("Map options")
             }

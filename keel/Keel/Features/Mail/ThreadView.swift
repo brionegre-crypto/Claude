@@ -32,11 +32,11 @@ struct ThreadView: View {
                 GlassCard(tint: DS.Palette.accent) {
                     VStack(alignment: .leading, spacing: 6) {
                         if let summary {
-                            Label("Where this stands", systemImage: "sparkles").font(DS.Font.headline)
+                            Label("Where this stands", systemImage: "text.alignleft").font(DS.Font.headline)
                             Text(summary).font(.callout)
                         } else {
                             Button { Task { await summarize() } } label: {
-                                Label(summarizing ? "Reading the conversation…" : "Summarize conversation", systemImage: "sparkles")
+                                Label(summarizing ? "Reading the conversation…" : "Summarize conversation", systemImage: "text.alignleft")
                             }
                             .disabled(summarizing)
                         }

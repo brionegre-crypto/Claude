@@ -59,7 +59,7 @@ struct SearchView: View {
         List {
             if live.count >= 3 {
                 Section {
-                    NavigationLink { LazyView(AskEverythingView(initial: live)) } label: { Label("Ask Keel: “\(live)”", systemImage: "sparkle.magnifyingglass") }
+                    NavigationLink { LazyView(AskEverythingView(initial: live)) } label: { Label("Ask Keel: “\(live)”", systemImage: "text.magnifyingglass") }
                     ForEach(SearchActions.matching(live)) { a in
                         Button { a.run(live) } label: { Label(a.title(live), systemImage: a.icon) }
                     }
@@ -71,7 +71,7 @@ struct SearchView: View {
                     Section("Related by meaning") {
                         ForEach(meaning) { h in
                             if let n = notes.first(where: { $0.id.uuidString == h.id }) {
-                                NavigationLink { LazyView(NoteOrCanvas(note: n)) } label: { Label(n.title.isEmpty ? "Untitled" : n.title, systemImage: "sparkle.magnifyingglass") }
+                                NavigationLink { LazyView(NoteOrCanvas(note: n)) } label: { Label(n.title.isEmpty ? "Untitled" : n.title, systemImage: "text.magnifyingglass") }
                             }
                         }
                     }
@@ -85,7 +85,7 @@ struct SearchView: View {
                 if smart.isStructured {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
-                            Image(systemName: refined == nil ? "text.magnifyingglass" : "sparkles").foregroundStyle(DS.Palette.accent)
+                            Image(systemName: refined == nil ? "text.magnifyingglass" : "lightbulb").foregroundStyle(DS.Palette.accent)
                             ForEach(smart.chips, id: \.self) { Chip(text: $0, color: DS.Palette.accent) }
                         }
                     }

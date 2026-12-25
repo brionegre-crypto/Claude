@@ -174,7 +174,7 @@ struct WeeklyRecapSection: View {
         let owed = WeeklyRecap.owed(mail: mail, promises: promises, accounts: accounts)
         GlassCard(tint: DS.Palette.calm) {
             VStack(alignment: .leading, spacing: DS.Space.m) {
-                Label("Your week, recapped", systemImage: "sparkles").font(DS.Font.headline)
+                Label("Your week, recapped", systemImage: "text.alignleft").font(DS.Font.headline)
 
                 group("Finished", "checkmark.circle.fill", DS.Palette.calm, done.isEmpty ? "Nothing ticked off, and that's OK. Rest weeks count." : "\(done.count) things done") {
                     ForEach(done.prefix(showAllDone ? 30 : 4)) { t in bullet(t.title) }

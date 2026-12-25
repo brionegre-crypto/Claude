@@ -107,7 +107,7 @@ final class CalendarService {
 
     func todaysEvents() -> [EKEvent] {
         let start = Calendar.current.startOfDay(for: Date())
-        return events(from: start, to: start.addingTimeInterval(86_400))
+        return events(from: start, to: Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400))
     }
 
     /// Free gaps between events today, for AI planning and "what can I do in 25 min?"
@@ -138,8 +138,10 @@ final class CalendarService {
     }
 
     func timeBlock(_ task: TaskItem, start: Date, minutes: Int) throws {
+        let home = try keelCalendar()
+        removeTimeBlocks(for: task, upcomingOnly: true)          // moved to a new time: the old block goes
         let e = EKEvent(eventStore: store)
-        e.calendar = try keelCalendar()
+        e.calendar = home
         e.title = "◆ \(task.title)"
         e.startDate = start
         e.endDate = start.addingTimeInterval(Double(minutes * 60))

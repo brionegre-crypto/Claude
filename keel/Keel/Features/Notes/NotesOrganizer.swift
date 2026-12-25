@@ -177,7 +177,7 @@ struct OrganizeNotesView: View {
                         Toggle("Suggest new folders", isOn: $allowNew)
                         Button { Task { await run() } } label: {
                             HStack {
-                                Label(running ? "Reading \(done) of \(total)…" : "Sort \(looseCount) loose note\(looseCount == 1 ? "" : "s")", systemImage: "wand.and.stars")
+                                Label(running ? "Reading \(done) of \(total)…" : "Sort \(looseCount) loose note\(looseCount == 1 ? "" : "s")", systemImage: "folder.badge.gearshape")
                                 if running { Spacer(); ProgressView() }
                             }
                         }

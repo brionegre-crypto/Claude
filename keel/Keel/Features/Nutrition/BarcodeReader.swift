@@ -197,7 +197,7 @@ struct BarcodeReaderView: View {
                 .buttonStyle(.borderedProminent).tint(Nautical.chartRed).disabled(seenText.count < 20 || busy)
             case .menu:
                 if menuPicks.isEmpty {
-                    Button { Task { await rankMenu() } } label: { Label("Rank dishes for me", systemImage: "sparkles").frame(maxWidth: .infinity) }
+                    Button { Task { await rankMenu() } } label: { Label("Rank dishes for me", systemImage: "questionmark.bubble").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent).tint(Nautical.chartRed).disabled(seenText.count < 30 || busy || !FoodAI.isAvailable)
                     if !FoodAI.isAvailable { Text("Menu ranking needs Apple Intelligence.").font(.caption).foregroundStyle(.white.opacity(0.7)) }
                 } else {
@@ -460,7 +460,7 @@ struct ScanResultSheet: View {
     @ViewBuilder private var aiCard: some View {
         if FoodAI.isAvailable {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Apple Intelligence · for you", systemImage: "sparkles").font(DS.Font.mono).foregroundStyle(Color.purple)
+                Label("Apple Intelligence · for you", systemImage: "lightbulb").font(DS.Font.mono).foregroundStyle(Color.purple)
                 if let v = verdict {
                     Text(v.headline).font(.subheadline.weight(.semibold))
                         .foregroundStyle(v.rating.lowercased() == "poor" ? Nautical.chartRed : v.rating.lowercased() == "good" ? DS.Palette.calm : DS.Palette.warmth)

@@ -221,8 +221,9 @@ struct TeamsHome: View {
     // MARK: Direct messages
 
     private var directMessages: some View {
-        let known = Set(store.chats.map(\.name))
-        let others = (team?.members ?? []).filter { $0.id != team?.me?.id && !known.contains($0.name) }
+        // By person, not by name: two people called the same thing hid one of them.
+        let known = TeamShare.written(store.chats)
+        let others = (team?.members ?? []).filter { $0.id != team?.me?.id && !known.contains($0.id) }
         return card("Direct messages") {
             ForEach(store.chats) { d in
                 NavigationLink { LazyView(TeamChatView(team: d.id, channel: "general")) } label: { person(d.name, detail: d.channels?.first?.last?.text, count: d.unread) }

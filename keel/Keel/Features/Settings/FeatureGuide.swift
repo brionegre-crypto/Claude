@@ -48,7 +48,7 @@ enum GuideChapter: String, CaseIterable, Identifiable {
         switch self {
         case .basics: "map.fill"; case .day: "sun.max.fill"; case .mail: "tray.fill"; case .time: "calendar"
         case .tasks: "checklist"; case .routines: "sailboat.fill"; case .notes: "note.text"; case .body: "heart.fill"
-        case .voice: "waveform"; case .ai: "sparkles"; case .everywhere: "applewatch"; case .yours: "paintpalette.fill"
+        case .voice: "waveform"; case .ai: "lightbulb"; case .everywhere: "applewatch"; case .yours: "paintpalette.fill"
         }
     }
     var color: Color {
@@ -157,7 +157,7 @@ enum Guide {
                             "Below, every tool is grouped by what you want to do: Get going, Calm down, Stay on top, Look back, Think ahead, Your people, and Ask & capture. Tiles show live numbers, like bills due this week, people waiting on you or your focus window.",
                             "Search the Compass in your own words, like “anxious” or “where was I”. Tools you use often appear under Lately.",
                             "Needs you shows only emails from real people waiting on you. Codes, alerts, receipts and newsletters stay out, and each card has Reply, Task and Done."]),
-        GuideSection(icon: "sparkles", color: DS.Palette.accent, title: "Autopilot",
+        GuideSection(icon: "gearshape.2", color: DS.Palette.accent, title: "Autopilot",
                      summary: "Keel does the prep. You just say yes.",
                      tips: ["After every sync Keel looks across your email, calendar, tasks, promises and bills and prepares actions: replies already drafted, newsletters to clear, an overbooked day rebalanced, focus time found for a deadline, a slipping task split into steps, promises and bills made into tasks, and notes started for tomorrow's meetings.",
                             "It also proposes: unsubscribing in one go from senders you never read (and archiving their old mail), moving your own events that clash with a meeting to the next free gap, tasks people asked you for in email that aren't on your list yet, and turning repeating tasks into habits (from the habit library when one fits) so they get streaks instead of going overdue.",
@@ -213,7 +213,7 @@ enum Guide {
                             "Long-press any block to turn it into another type, color it, make it a task, improve it with AI, duplicate or move it.",
                             "Pages nest inside pages. Notes shows them as a tree, with Favorites at the top. Add an icon and a cover to any page.",
                             "Databases: + → Database gives you pages with properties (status, dates, tags…) as a table, board, calendar, gallery, list, timeline or chart, or a form to fill in, with sorting and filters. Drag cards between board columns.",
-                            "✨ on any page: continue writing, summarize, ask the page a question, or turn its to-dos into tasks.",
+                            "The lightbulb on any page: continue writing, summarize, ask the page a question, or turn its to-dos into tasks.",
                             "“Meeting notes for next event” fills in the time and attendees."]),
         GuideSection(icon: "link", color: .purple, title: "Habit stacks",
                      summary: "Tiny habits chained to things you already do.",
@@ -258,7 +258,7 @@ enum Guide {
                             "When sending, choose “Remind me if no reply”. If they don't answer, Keel nudges you to follow up.",
                             "See everyone you're waiting on under Inbox → Awaiting reply.",
                             "Send later: hold the send button to pick a time. See and change scheduled emails with the clock icon in Inbox.",
-                            "Smart replies: important emails show ✨ reply ideas written for that message. Tap one and Keel drafts it.",
+                            "Smart replies: important emails show reply ideas written for that message. Tap one and Keel drafts it.",
                             "Rules: long-press an email → Create Rule to auto-archive, star, file or turn future mail into tasks. Manage them in Settings → Mail → Rules."]),
         GuideSection(icon: "bolt.horizontal.circle.fill", color: .blue, title: "Replies in your voice",
                      summary: "Drafts that sound like you, and a quick way to clear what's waiting.",
@@ -307,9 +307,9 @@ enum Guide {
                             "Brain foods tracks your guide's priorities: oily fish 2–3 times a week, pumpkin seeds, magnesium foods, omega-3, gut foods and protein at breakfast.",
                             "Settings → Health & Nutrition → Share with Apple Health saves each meal to Health and reads food logged by other apps, so totals are complete. Delete a meal in Keel and it's removed from Health too.",
                             "Meals also show up in your Daily log."]),
-        GuideSection(icon: "wand.and.stars", color: .indigo, title: "Smart notes organizing",
+        GuideSection(icon: "folder.badge.gearshape", color: .indigo, title: "Smart notes organizing",
                      summary: "Loose notes find their folder.",
-                     tips: ["Reorganize everything (✨ at the top of Notes): Keel reads your pages and builds workspaces for the big areas of your life, like Work, Personal and Faith, with a folder for each subject inside, then places every page. Review it, rename anything, untick what should stay, and Apply. Undo any time from the same screen.",
+                     tips: ["Reorganize everything (the stack icon at the top of Notes): Keel reads your pages and builds workspaces for the big areas of your life, like Work, Personal and Faith, with a folder for each subject inside, then places every page. Review it, rename anything, untick what should stay, and Apply. Undo any time from the same screen.",
                             "Notes opens on your folders, each with its page count and latest pages. Tap one to see what's inside. Pages without a folder wait in Unfiled. Hold a folder to rename or remove it (its pages are kept), and tap New folder to make one.",
                             "Notes → Organize (or hold ✎ → Organize my notes). Apple Intelligence reads each note without a folder on your iPhone and suggests where it goes, including new folders when nothing fits.",
                             "Review the list, untick anything or pick a different folder, then tap Move. Nothing moves without you.",
@@ -461,7 +461,7 @@ enum Guide {
                      summary: "Travel plans and a clear inbox, sorted for you.",
                      tips: ["Flight, hotel, car, train and restaurant confirmations in your email become Trips (Inbox → ⋯ → Trips). Add any booking to Calendar in one tap; flights get a 3-hour alert.",
                             "Today shows your next booking with its confirmation code.",
-                            "Inbox → ✨ Catch me up: Apple Intelligence explains your unread mail by who needs what, and clears the noise in one tap.",
+                            "Inbox → Catch me up: Apple Intelligence explains your unread mail by who needs what, and clears the noise in one tap.",
                             "Inbox → ⋯ → Attachments: every file you've been sent, searchable by name.",
                             "Each mail account can have its own signature (Settings → Mail Accounts)."]),
         GuideSection(icon: "shippingbox.fill", color: .brown, title: "Found in your email",
@@ -660,7 +660,7 @@ enum Guide {
                             "Your words: add anything it keeps getting wrong. Your Snippets work too: say \"insert my address\" and it writes it out.",
                             "It learns from your fixes: when you correct a dictated word, Keel remembers and gets it right next time. See or remove them under Learned from your fixes."],
                      chapter: .voice),
-        GuideSection(icon: "wand.and.stars", color: .purple, title: "Edit by voice: \"Keel, …\"",
+        GuideSection(icon: "pencil.line", color: .purple, title: "Edit by voice: \"Keel, …\"",
                      summary: "Start with \"Keel\" to change what you've written instead of adding to it.",
                      tips: ["\"Keel, make this shorter.\" \"Keel, make it friendlier.\" \"Keel, turn this into a list.\" \"Keel, translate this into Spanish.\"",
                             "It works on the paragraph you're in (in the keyboard, the text before the cursor). With nothing written yet, \"Keel, write a thank-you to Sam for the meeting\" writes it for you."],
@@ -700,7 +700,7 @@ enum Guide {
                             "On Mac and iPad, the tabs are a sidebar, with a menu bar and keyboard shortcuts (⌘N new, ⌘F search everything, ⌘O open a page, ⇧⌘P plan my day).",
                             "Handoff: what you're reading on one device can be picked up on the other."],
                      chapter: .everywhere),
-        GuideSection(icon: "sparkles", color: .cyan, title: "AI & privacy",
+        GuideSection(icon: "lightbulb", color: .cyan, title: "AI & privacy",
                      summary: "Keel's AI runs on your iPhone with Apple Intelligence. It's free and private.",
                      tips: ["Prefer Claude, ChatGPT or Gemini? Add your own API key in Settings → AI & Privacy (billed by that provider).",
                             "Turn it on in iPhone Settings → Apple Intelligence & Siri.",

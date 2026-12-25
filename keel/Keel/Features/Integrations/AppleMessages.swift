@@ -249,7 +249,7 @@ struct TextComposerView: View {
                             draft.body = await AppleMessages.write(about: draft.context ?? (draft.body.isEmpty ? "checking in" : draft.body), to: draft.personName)
                             writing = false
                         }
-                    } label: { Label(writing ? "Writing…" : "Write it for me", systemImage: "sparkles") }
+                    } label: { Label(writing ? "Writing…" : "Write it for me", systemImage: "square.and.pencil") }
                     .disabled(writing)
                 } footer: { Text("Keel drafts it in your usual style. Nothing is sent until you press Send in Messages.") }
                 Section("Quick texts") {

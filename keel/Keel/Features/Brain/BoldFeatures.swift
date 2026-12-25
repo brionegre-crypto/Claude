@@ -131,7 +131,7 @@ struct DoneForYouView: View {
                 }
             }
             Section {
-                Button(working ? "Working…" : "Run it now", systemImage: "wand.and.stars") {
+                Button(working ? "Working…" : "Run it now", systemImage: "play.fill") {
                     Task { working = true; await OvernightAgent.run(ctx: ctx); items = OvernightAgent.items; working = false }
                 }
                 .disabled(working)

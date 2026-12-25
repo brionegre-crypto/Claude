@@ -25,7 +25,7 @@ struct AskLibraryBar: View {
     var body: some View {
         NavigationLink { LazyView(AskNotesView()) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "sparkle").foregroundStyle(Nautical.chartRed)
+                Image(systemName: "star.fill").foregroundStyle(Nautical.chartRed)
                 Text("Ask your library… “what did we decide about the trip?”")
                     .font(.subheadline).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
                 Spacer(minLength: 0)

@@ -174,7 +174,7 @@ struct RoutineBuilderView: View {
                             Stepper("\(step.minutes)m", value: $step.minutes, in: 1...60).fixedSize().font(.caption)
                         }
                     }
-                    Button("Create “\(s.name)”", systemImage: "wand.and.stars") {
+                    Button("Create “\(s.name)”", systemImage: "plus.circle") {
                         result = RoutineFinder.create(s, onCalendar: onCalendar, removeTasks: removeTasks, tasks: tasks, ctx: ctx)
                         suggestions.removeAll { $0.id == s.id }
                     }
@@ -320,7 +320,7 @@ struct CalendarAIView: View {
                     .focused($focused).lineLimit(1...4)
                     .onSubmit { Task { await understand() } }
                 Button { Task { await understand() } } label: {
-                    HStack { Label("Check it", systemImage: "sparkles"); if working { Spacer(); ProgressView() } }
+                    HStack { Label("Check it", systemImage: "lightbulb"); if working { Spacer(); ProgressView() } }
                 }
                 .disabled(text.trimmingCharacters(in: .whitespaces).count < 4 || working)
             } footer: {

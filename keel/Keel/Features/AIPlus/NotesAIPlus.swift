@@ -289,7 +289,7 @@ struct WeeklyDigestView: View {
             } else {
                 Form {
                     Section {
-                        Button("Write this week's digest now", systemImage: "sparkles") { made = WeeklyDigest.make(ctx: ctx); Haptics.success() }
+                        Button("Write this week's digest now", systemImage: "text.alignleft") { made = WeeklyDigest.make(ctx: ctx); Haptics.success() }
                     } footer: { Text("One page with what you finished, new pages, deadlines and the week ahead. Saved in Notes → Personal → Weekly digests.") }
                     Section {
                         Toggle("Every Sunday evening", isOn: $on)

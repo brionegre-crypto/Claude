@@ -57,6 +57,10 @@ enum ImportEngine {
         var record = Record(source: bundle.source, name: bundle.name)
         let have = options.skipDuplicates ? existingSignatures(ctx) : []
         let keys = Set(bundle.pages.map(\.key))
+        // Pages you already have still hold their place: links to them work and pages inside them go inside them.
+        let mine: [String: UUID] = !options.skipDuplicates ? [:] : Dictionary(((try? ctx.fetch(FetchDescriptor<Note>())) ?? []).map {
+            (signature(title: $0.title, blocks: $0.blocks), $0.id)
+        }, uniquingKeysWith: { a, _ in a })
 
         // 1. Create every note, so links and parents can point at them.
         var idFor: [String: UUID] = [:]
@@ -66,6 +70,10 @@ enum ImportEngine {
         for (i, p) in bundle.pages.enumerated() {
             if options.skipDuplicates && !p.isDatabase && have.contains(signature(title: p.title, blocks: p.blocks)) {
                 record.skipped += 1
+                if let id = mine[signature(title: p.title, blocks: p.blocks)] {
+                    idFor[p.key] = id
+                    if titleIndex[p.title.lowercased()] == nil { titleIndex[p.title.lowercased()] = id }
+                }
                 continue
             }
             let n = Note(title: p.title, blocks: [])

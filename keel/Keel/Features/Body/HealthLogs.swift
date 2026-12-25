@@ -11,10 +11,15 @@ enum LocalLog {
     // times while drawing don't decode it again each time.
     nonisolated(unsafe) private static var memo: [String: (data: Data, value: Any)] = [:]
     private static let lock = NSLock()
+    /// Logs another device added to that nothing here has read since.
+    nonisolated(unsafe) private static var arrived: Set<String> = []
+    static func markArrived(_ key: String) { lock.lock(); if memo[key] != nil { arrived.insert(key) }; lock.unlock() }     // only logs read here
+    static func arrivedUnread(_ key: String) -> Bool { lock.lock(); defer { lock.unlock() }; return arrived.contains(key) }
 
     static func load<T: Codable>(_ key: String, as: T.Type = T.self) -> [T] {
         guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
         lock.lock()
+        arrived.remove(key)
         if let m = memo[key], m.data == data, let v = m.value as? [T] { lock.unlock(); return v }
         lock.unlock()
         let value = (try? JSONDecoder().decode([T].self, from: data)) ?? []

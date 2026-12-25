@@ -1313,14 +1313,14 @@ struct NoteEditor: View {
             let t = QuickAdd.create(title, in: ctx); t.sourceNoteId = note.id
             UndoCenter.shared.notify("Added “\(t.title)” to Tasks")
         }
-        Menu("Edit with AI", systemImage: "sparkles") {
+        Menu("Edit with AI", systemImage: "lightbulb") {
             ForEach(AIAction.edits) { a in
                 Button(a.title, systemImage: a.icon) { aiWrite = AIWriteRequest(mode: .edit, blockId: b.wrappedValue.id, source: b.wrappedValue.text, preset: a) }
             }
             Button("Tell AI what to change…", systemImage: "text.cursor") { aiWrite = AIWriteRequest(mode: .edit, blockId: b.wrappedValue.id, source: b.wrappedValue.text) }
         }
         .disabled(b.wrappedValue.text.isEmpty || note.isLocked)
-        Button("Quick improve", systemImage: "wand.and.stars") {
+        Button("Quick improve", systemImage: "pencil.line") {
             let original = b.wrappedValue.text
             Task {
                 aiWorking = true
@@ -1399,7 +1399,7 @@ struct NoteEditor: View {
             Button("AI meeting notes", systemImage: "waveform.badge.mic") { recording = true }
             Button("PDF to read and highlight", systemImage: "doc.richtext") { importingPDF = true }
             Button("Paste with formatting", systemImage: "doc.on.clipboard") { pasteFromClipboard() }
-            Button("Paste with AI formatting…", systemImage: "wand.and.sparkles") { pasteFromClipboard(withAI: true) }
+            Button("Paste with AI formatting…", systemImage: "doc.on.clipboard") { pasteFromClipboard(withAI: true) }
             Divider()
             Button("Sub-page", systemImage: "doc.badge.plus") {
                 let nb = NoteBlock(kind: .text, text: "")
@@ -1414,14 +1414,14 @@ struct NoteEditor: View {
         } label: { Image(systemName: "plus.circle") }
         .accessibilityLabel("Insert")
         Menu {
-            Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: note.blocks.last?.id) }
+            Button("Ask AI…", systemImage: "questionmark.bubble") { aiWrite = AIWriteRequest(mode: .ask, blockId: note.blocks.last?.id) }
             Button("ChatGPT & Writing Tools", systemImage: "apple.intelligence") { openWritingTools() }
             Menu("Page actions", systemImage: "doc.text.magnifyingglass") {
                 ForEach(AIAction.page) { a in
                     Button(a.title, systemImage: a.icon) { aiWrite = AIWriteRequest(mode: .page, blockId: note.blocks.last?.id, preset: a) }
                 }
             }
-            Button("Add a live AI block", systemImage: "sparkles.rectangle.stack") {
+            Button("Add a live AI block", systemImage: "rectangle.stack") {
                 var nb = NoteBlock(kind: .code, text: "")
                 nb.lang = SpecialBlock.aiblock
                 note.blocks.append(nb)
@@ -1442,7 +1442,7 @@ struct NoteEditor: View {
             Button("Make flashcards", systemImage: "rectangle.on.rectangle.angled") {
                 Task { aiWorking = true; let n = await Flashcards.generate(for: note); aiWorking = false; UndoCenter.shared.notify(n == 0 ? "Couldn't make cards from this page" : "Added \(n) flashcards") }
             }
-        } label: { Image(systemName: "sparkles") }.accessibilityLabel("AI tools")
+        } label: { Image(systemName: "lightbulb") }.accessibilityLabel("AI tools")
         .disabled(note.isLocked)
         Menu {
             TeamShareButton { .note(note) }.disabled(note.isLocked)
@@ -1544,12 +1544,12 @@ struct NoteEditor: View {
                 Menu {
                     Button("Mention a page, person or date", systemImage: "at") { buffer.flush?(); note.blocks[i].text += (note.blocks[i].text.isEmpty || note.blocks[i].text.hasSuffix(" ") ? "@" : " @"); mentionFor = id; mentionQuery = "" }
                     Divider()
-                    Button("Ask AI…", systemImage: "sparkles") { aiWrite = AIWriteRequest(mode: .ask, blockId: id) }
+                    Button("Ask AI…", systemImage: "questionmark.bubble") { aiWrite = AIWriteRequest(mode: .ask, blockId: id) }
                     ForEach(AIAction.edits) { a in
                         Button(a.title, systemImage: a.icon) { editWithAI(i, preset: a) }
                     }
                     Button("Tell AI what to change…", systemImage: "text.cursor") { editWithAI(i, preset: nil) }
-                } label: { Image(systemName: "sparkles") }
+                } label: { Image(systemName: "lightbulb") }
                 .accessibilityLabel("AI and mentions")
                 .disabled(note.isLocked)
             }
@@ -1640,7 +1640,7 @@ struct NoteEditor: View {
             note.title = text.components(separatedBy: "\n").first?.trimmingCharacters(in: CharacterSet(charactersIn: "\"'# ")) ?? note.title
         case .page where r.preset?.id == "tldr":
             var c = NoteBlock(kind: .callout, text: "**TL;DR** " + text.replacingOccurrences(of: "\n", with: " "))
-            c.icon = "✨"
+            c.icon = "the lightbulb"
             note.blocks.insert(c, at: 0)
         case .page where r.preset?.id == "actions" && text.lowercased().hasPrefix("none"):
             UndoCenter.shared.notify("No action items on this page")

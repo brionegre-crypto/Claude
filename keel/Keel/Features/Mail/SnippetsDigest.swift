@@ -287,7 +287,7 @@ struct DigestView: View {
         List {
             Section {
                 if let briefing {
-                    Label(briefing, systemImage: "sparkles").font(DS.Font.body)
+                    Label(briefing, systemImage: "lightbulb").font(DS.Font.body)
                 } else {
                     Button(summarizing ? "Summarizing…" : "Summarize all \(items.count)") { Task { await summarize() } }
                         .disabled(summarizing || items.isEmpty)

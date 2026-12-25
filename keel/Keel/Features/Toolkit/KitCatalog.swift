@@ -47,7 +47,7 @@ enum KitCatalog {
             t("healthRecords", "Health records", "cross.vial.fill", "lab results blood test records pdf scan doctor letters") { HealthRecordsView() },
             t("biology", "Biology", "drop.fill", "blood results biomarkers cholesterol vitamin d ferritin a1c") { BiologyView() },
             t("body", "Body", "heart.text.square.fill", "body health sleep recovery tide swell anchor heart rate training") { BodyView() },
-            t("askBody", "Ask about my body", "sparkles", "health coach ai question recovery training sleep") { AskBodyView() },
+            t("askBody", "Ask about my body", "questionmark.bubble", "health coach ai question recovery training sleep") { AskBodyView() },
         ],
         "people": [
             t("teamBoards", "Team boards", "person.3.fill", "team shared board assign tasks collaborate family work project comments mentions") { TeamBoardsView() },

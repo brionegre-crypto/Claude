@@ -310,7 +310,7 @@ struct WeekGlanceView: View {
         let overloaded = upcoming.filter { GlanceMath.isFull($0.1, tasks: $0.2, day: $0.0) && $0.2.contains { !$0.hasDueTime } }
         VStack(alignment: .leading, spacing: 10) {
             if !overloaded.isEmpty || upcoming.contains(where: { $0.2.count >= 5 }) {
-                card(icon: "sparkles", title: "Balance my week",
+                card(icon: "scalemass", title: "Balance my week",
                      text: "Move flexible tasks out of full days into open water. You'll see the moves before anything changes.") {
                     Button("Show me") { balancing = true }.buttonStyle(.borderedProminent).tint(DS.Palette.ink)
                 }
@@ -562,7 +562,7 @@ struct ChartRoomSheet: View {
                         action("Plan my day", "calendar.day.timeline.left") { close(planDay) }
                         action("Plan my week", "calendar.badge.clock") { close(planWeek) }
                         link("Ideal week", "square.grid.3x3.topleft.filled") { IdealWeekView() }
-                        link("Change it by saying it", "sparkles") { CalendarAIView() }
+                        link("Change it by saying it", "lightbulb") { CalendarAIView() }
                         link("Routines from repeats", "arrow.triangle.2.circlepath") { RoutineBuilderView() }
                         link("Countdowns", "hourglass") { CountdownsView() }
                         link("Appointments", "stethoscope") { AppointmentsView() }

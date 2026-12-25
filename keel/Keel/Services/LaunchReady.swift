@@ -97,6 +97,7 @@ enum EmailToKeel {
                 if !body.isEmpty { t.notes = String(body.prefix(2_000)) }
             }
             e.isArchived = true
+            MailArchive.onServer(e, ctx: ctx)
         }
     }
 }

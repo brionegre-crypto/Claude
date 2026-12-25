@@ -37,6 +37,7 @@ final class KeelVoice {
     /// Standby (the Keel keyboard's session): the microphone keeps running between dictations, so Keel stays
     /// listening-ready in the background and each dictation starts at once. iOS shows its orange mic dot meanwhile.
     private(set) var inStandby = false
+    private var turn = 0                       // which dictation this is
 
     // MARK: Microphone
 
@@ -93,7 +94,10 @@ final class KeelVoice {
         guard state == .idle else { return }
         error = nil; finalized = ""; volatile = ""; level = 0; engineName = ""
         state = .preparing
-        if !inStandby { guard await prepareAudio() else { state = .idle; return } }
+        turn += 1
+        let mine = turn
+        if !inStandby { guard await prepareAudio() else { if turn == mine { state = .idle }; return } }
+        guard turn == mine, state == .preparing else { if turn == mine { release() }; return }
         do {
             // SpeechAnalyzer runs on this iPhone, so try it before asking for speech-recognition permission (iOS's
             // prompt for that talks about sending audio to Apple, which is about the older recognizer).
@@ -103,6 +107,11 @@ final class KeelVoice {
                 if !started { try startLegacy(vocabulary: vocabulary); engineName = "Speech" }
                 else { engineName = "SpeechAnalyzer" }
             } else if started { engineName = "SpeechAnalyzer" }
+            // Stopped while it was getting ready: it used to turn the microphone on anyway, with nobody listening.
+            guard turn == mine, state == .preparing else {
+                if turn == mine || state == .idle { analyzer = nil; feeder = nil; resultsTask?.cancel(); resultsTask = nil; legacyTask?.cancel(); legacyTask = nil; legacyRequest = nil; release() }
+                return
+            }
             guard started || engineName == "Speech" else {
                 error = "Allow speech recognition for Keel in Settings to dictate."
                 release(); state = .idle; return
@@ -125,7 +134,10 @@ final class KeelVoice {
         if let analyzer {
             feeder?.finish()
             try? await analyzer.finalizeAndFinishThroughEndOfInput()
-            await resultsTask?.value
+            let results = resultsTask                  // the last words, but never waiting forever for them
+            let limit = Task { try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled { results?.cancel() } }
+            await results?.value
+            limit.cancel()
         } else if let legacyRequest {
             legacyRequest.endAudio()
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
@@ -161,8 +173,10 @@ final class KeelVoice {
     private func release() {
         router.clear()
         guard !inStandby else { return }
+        let heard = tapInstalled
         teardownAudio()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if heard { FocusSound.shared.voiceDone() }
     }
 
     private func finishLegacyWait() { legacyDone?.resume(); legacyDone = nil }

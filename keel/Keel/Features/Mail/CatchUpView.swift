@@ -29,7 +29,7 @@ struct CatchUpView: View {
                 } else {
                     Text("\(unread.count) unread: \(needsYou.count) may need you, \(noise.count) can wait.").font(.callout)
                 }
-            } header: { Label("Catch me up", systemImage: "sparkles") }
+            } header: { Label("Catch me up", systemImage: "text.alignleft") }
             if !needsYou.isEmpty {
                 Section("Needs you") {
                     ForEach(needsYou.prefix(15)) { e in

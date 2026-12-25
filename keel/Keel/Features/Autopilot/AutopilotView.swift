@@ -89,7 +89,7 @@ struct AutopilotTodayCard: View {
             NavigationLink { LazyView(AutopilotView()) } label: {
                 GlassCard(tint: DS.Palette.accent) {
                     HStack(spacing: DS.Space.m) {
-                        Image(systemName: "sparkles").font(.title2).foregroundStyle(DS.Palette.accent)
+                        Image(systemName: "lightbulb").font(.title2).foregroundStyle(DS.Palette.accent)
                             .symbolEffect(.pulse, options: .repeat(2))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Keel prepared \(items.count) thing\(items.count == 1 ? "" : "s") for you").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)

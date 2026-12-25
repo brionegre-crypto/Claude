@@ -114,7 +114,7 @@ struct OnboardingFlow: View {
                 planRow("link", "Connect your apps", "1 min")
                 planRow("calendar", "Pick your calendars", "30 sec")
                 planRow("person.crop.circle", "Make it yours", "1 min")
-                planRow("sparkles", "Add Claude (optional)", "30 sec")
+                planRow("calendar.badge.clock", "Add Claude (optional)", "30 sec")
             }
             if account.isSignedIn {
                 Label(account.serverMessage ?? "Signed in with Apple.", systemImage: "checkmark.circle.fill")
@@ -296,7 +296,7 @@ struct OnboardingFlow: View {
              tips: [], tryID: "capture", tryLabel: "Open Capture"),
         Area(icon: "envelope.fill", color: .blue, title: "Inbox", what: "All your email. Replies drafted.",
              tips: [], tryID: "quickReplies", tryLabel: "Quick replies"),
-        Area(icon: "sparkles", color: .purple, title: "The Captain", what: "Ask for anything.",
+        Area(icon: "steeringwheel", color: .purple, title: "The Captain", what: "Ask for anything.",
              tips: [], tryID: "ask", tryLabel: "Ask the Captain"),
         Area(icon: "scope", color: .red, title: "Focus", what: "Timers and app blocking.",
              tips: [], tryID: "focusRoom", tryLabel: "Focus room"),
@@ -397,7 +397,7 @@ struct OnboardingFlow: View {
 
     private var ownClaude: some View {
         VStack(spacing: DS.Space.l) {
-            hero("sparkles", .orange, "Add Claude", "Optional. Keel works free with Apple Intelligence; Claude makes it smarter.")
+            hero("bubble.left.and.text.bubble.right", .orange, "Add Claude", "Optional. Keel works free with Apple Intelligence; Claude makes it smarter.")
             Button { showClaudeConnector = true } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Use Keel inside your Claude app", systemImage: "arrow.left.arrow.right.circle.fill").font(DS.Font.headline)

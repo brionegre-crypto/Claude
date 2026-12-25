@@ -23,8 +23,8 @@ enum TodayCard: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
-        case .autopilot: "sparkles"; case .meds: "pills.fill"; case .planRitual: "list.bullet.clipboard"; case .checkIn: "face.smiling"
-        case .energy: "battery.75"; case .oneThing: "1.circle.fill"; case .aiPlan: "wand.and.stars"; case .upNext: "calendar"
+        case .autopilot: "gearshape.2"; case .meds: "pills.fill"; case .planRitual: "list.bullet.clipboard"; case .checkIn: "face.smiling"
+        case .energy: "battery.75"; case .oneThing: "1.circle.fill"; case .aiPlan: "calendar.day.timeline.left"; case .upNext: "calendar"
         case .needsYou: "person.crop.circle.badge.exclamationmark"; case .pinned: "pin.fill"; case .mail: "shippingbox.fill"; case .trip: "airplane"
         case .dayReview: "moon.stars.fill"; case .countdown: "hourglass"; case .promises: "hand.raised.fill"; case .followUps: "bubble.left.and.exclamationmark.bubble.right"
         case .keepInTouch: "person.2.fill"; case .weeklyReview: "chart.bar.doc.horizontal"; case .avoided: "tortoise.fill"

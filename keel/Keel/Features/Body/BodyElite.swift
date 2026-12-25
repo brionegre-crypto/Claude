@@ -360,7 +360,7 @@ struct TrainingPlanView: View {
                 Stepper("\(daysPerWeek) days a week", value: $daysPerWeek, in: 2...6)
                 Stepper("\(minutes) minutes", value: $minutes, in: 20...90, step: 5)
                 Stepper("At \(hour > 12 ? hour - 12 : hour) \(hour >= 12 ? "PM" : "AM")", value: $hour, in: 5...21)
-                Button { Task { await make() } } label: { Label(working ? "Building your plan…" : (planText.isEmpty ? "Build my week" : "Build a new week"), systemImage: "sparkles") }
+                Button { Task { await make() } } label: { Label(working ? "Building your plan…" : (planText.isEmpty ? "Build my week" : "Build a new week"), systemImage: "calendar.badge.clock") }
                     .disabled(working)
             } footer: { Text("Keel shapes the week around your Tide: harder days when you're recovered, easier ones when you're not.") }
             if !planText.isEmpty {

@@ -477,7 +477,7 @@ struct HarborActions: View {
                 poured = true
                 Task { try? await Task.sleep(for: .seconds(2)); poured = false }
             }
-            action("Captain", "sparkles") { AppRouter.shared.showCaptain = true }
+            action("Captain", "steeringwheel") { AppRouter.shared.showCaptain = true }
         }
     }
 

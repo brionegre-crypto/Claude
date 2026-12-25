@@ -45,7 +45,7 @@ struct BodyFoodPage: View {
             .buttonStyle(.plain)
             NavigationLink { LazyView(FoodIdeasView()) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkle.magnifyingglass").font(.body.weight(.semibold)).foregroundStyle(.green)
+                    Image(systemName: "carrot.fill").font(.body.weight(.semibold)).foregroundStyle(.green)
                         .frame(width: 32, height: 32).background(Color.green.opacity(0.12), in: .rect(cornerRadius: 9, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Food ideas").font(.subheadline.weight(.semibold)).foregroundStyle(DS.Palette.ink)
@@ -264,7 +264,7 @@ struct BodyFoodPage: View {
 
     private var tools: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            tile("Food ideas", "sparkle.magnifyingglass", .green) { FoodIdeasView() }
+            tile("Food ideas", "carrot.fill", .green) { FoodIdeasView() }
             tile("Food library", "books.vertical.fill", .green) { FoodLibraryView() }
             tile("Diet guide", "book.closed.fill", .brown) { DietGuideView() }
             tile("Your diets", "list.bullet.clipboard.fill", .green) { MyDietsView() }

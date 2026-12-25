@@ -33,7 +33,7 @@ struct InboxToolCards: View {
             .accessibilityHint("Opens your inbox as cards you clear one by one")
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                tool("Catch me up", "A short summary of what's new", "sparkles", DS.Palette.accent) { CatchUpView() }
+                tool("Catch me up", "A short summary of what's new", "text.alignleft", DS.Palette.accent) { CatchUpView() }
                 tool("\(quickWins > 0 ? "\(min(quickWins, 5)) " : "")quick replies", quickWins > 0 ? "About 2 minutes each" : "Nothing quick right now", "bolt.horizontal.circle", DS.Palette.warmth) { QuickRepliesView() }
                 tool("Waiting on reply", "Mail you sent with no answer", "arrowshape.turn.up.left", DS.Palette.meeting) { FollowUpsView() }
                 tool(newSenders > 0 ? "Screen \(newSenders) sender\(newSenders == 1 ? "" : "s")" : "Screen senders", newSenders > 0 ? "New to you" : "Nobody new waiting", "person.crop.circle.badge.questionmark", DS.Palette.calm) { ScreenerView() }
@@ -206,7 +206,7 @@ struct InboxTriageView: View {
             Text(e.subject.isEmpty ? "(No subject)" : e.subject)
                 .font(DS.Font.title).foregroundStyle(DS.Palette.ink).lineLimit(3)
             if let s = summary[e.id] ?? e.aiSummary, !s.isEmpty {
-                (Text(Image(systemName: "sparkles")) + Text(" In short: ").bold() + Text(s))
+                (Text(Image(systemName: "text.alignleft")) + Text(" In short: ").bold() + Text(s))
                     .font(.callout).foregroundStyle(DS.Palette.ink)
                     .lineLimit(3)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)

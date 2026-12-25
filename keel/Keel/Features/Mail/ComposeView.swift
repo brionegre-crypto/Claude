@@ -25,13 +25,15 @@ struct ComposeDraft: Identifiable {
         let mine = Set(accounts.map { $0.address.lowercased() })
         var d = ComposeDraft(accountId: e.accountId, subject: prefixed("Re:", e.subject), original: e)
         let others = { (line: String) in addressList(line).filter { !mine.contains($0.lowercased()) } }
-        d.to = ([e.from] + (all ? others(e.toLine) : [])).filter { !mine.contains($0.lowercased()) }.uniqued.joined(separator: ", ")
+        // Answering your own sent email writes to the people it went to, not to nobody.
+        let toThem = all || mine.contains(e.from.lowercased())
+        d.to = ([e.from] + (toThem ? others(e.toLine) : [])).filter { !mine.contains($0.lowercased()) }.uniqued.joined(separator: ", ")
         if all { d.cc = others(e.ccLine).uniqued.joined(separator: ", ") }
         var ctx = e.replyContext
         ctx.replyAll = all
         d.replyTo = ctx
-        // Outlook's reply endpoint appends the original itself; Gmail needs the quote in the body.
-        if accounts.first(where: { $0.id == e.accountId })?.provider == .gmail && MailAccountPrefs.quotesOriginal {
+        // Outlook's reply endpoint appends the original itself; Gmail, iCloud and the rest need the quote in the body.
+        if accounts.first(where: { $0.id == e.accountId })?.provider != .outlook && MailAccountPrefs.quotesOriginal {
             d.body = "\n\n" + quote(e)
         }
         return d
@@ -71,8 +73,8 @@ struct ComposeDraft: Identifiable {
     }
 
     static func addressList(_ line: String) -> [String] {
-        line.split(whereSeparator: { ",;".contains($0) })
-            .map { parseFrom(String($0)).1.trimmingCharacters(in: .whitespaces) }
+        MailAddresses.split(line)
+            .map { parseFrom($0).1.trimmingCharacters(in: .whitespaces) }
             .filter { $0.contains("@") }
     }
 }
@@ -227,7 +229,7 @@ struct ComposeView: View {
                         }
                         Section("Send later") {
                             if let first = recipients(draft.to).first, let best = BestSendTime.suggest(for: first) {
-                                Button("Best time · \(best.formatted(.dateTime.weekday(.abbreviated).hour().minute()))", systemImage: "sparkles") { scheduleSend(at: best) }
+                                Button("Best time · \(best.formatted(.dateTime.weekday(.abbreviated).hour().minute()))", systemImage: "star") { scheduleSend(at: best) }
                             }
                             ForEach(SendLater.presets(), id: \.1) { p in
                                 Button(p.0, systemImage: "clock") { scheduleSend(at: p.1) }
@@ -241,7 +243,7 @@ struct ComposeView: View {
                             Task { @MainActor in try? await Task.sleep(for: .milliseconds(400)); AppRouter.shared.mailHandoff = d }
                         }
                     } label: { Image(systemName: "paperplane.fill") } primaryAction: { checkThenSend() }
-                        .disabled(recipients(draft.to).isEmpty || sendCountdown != nil)
+                        .disabled(recipients(draft.to).isEmpty || sendCountdown != nil || loadingForwarded)     // not before the original's files are on it
                         .accessibilityLabel("Send. Hold for send later")
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
@@ -251,7 +253,10 @@ struct ComposeView: View {
                     SnippetMenu(text: $draft.body, to: draft.to,
                                 recipientName: draft.original?.fromName ?? "", subject: draft.subject)
                     Spacer()
-                    Button { showAI = true } label: { Label("Write with AI", systemImage: "sparkles") }
+                    Button { showAI = true } label: {
+                        if aiWorking { ProgressView() } else { Label("Write with AI", systemImage: "square.and.pencil") }
+                    }
+                    .disabled(aiWorking)
                 }
             }
             .overlay(alignment: .bottom) { if let n = sendCountdown { undoBar(n) } }
@@ -348,14 +353,15 @@ struct ComposeView: View {
     private func undoBar(_ seconds: Int) -> some View {
         HStack {
             ProgressView().tint(.white)
-            Text("Sending in \(seconds)…").font(DS.Font.headline).foregroundStyle(.white)
+            Text(seconds > 0 ? "Sending in \(seconds)…" : "Sending…").font(DS.Font.headline).foregroundStyle(.white)
             Spacer()
-            Button("Undo") {
+            // Once it's on its way there's nothing to undo: stopping it then could leave it sent and still here to send twice.
+            if seconds > 0 { Button("Undo") {
                 sendTask?.cancel(); sendTask = nil; archiveAfterSend = UserDefaults.standard.bool(forKey: "mail.sendArchive")
                 withAnimation(DS.spring) { sendCountdown = nil }
                 Haptics.tap()
             }
-            .font(DS.Font.headline).foregroundStyle(.white)
+            .font(DS.Font.headline).foregroundStyle(.white) }
         }
         .padding(DS.Space.m)
         .background(DS.Palette.ink.opacity(0.9), in: Capsule())
@@ -462,9 +468,13 @@ struct ComposeView: View {
                                                      snippet: "", bodyPlain: "(new email, no previous message)",
                                                      receivedAt: Date(), isRead: true)
         if let text = await AIRouter.shared.draftReply(to: context, intent: aiPrompt) {
-            let quoteStart = draft.body.range(of: "\n\nOn ")?.lowerBound ?? draft.body.range(of: "\n\n---------- Forwarded")?.lowerBound
-            let tail = quoteStart.map { String(draft.body[$0...]) } ?? ""
-            draft.body = text + tail
+            // Your signature and the quoted email stay under it.
+            let sig = signature(for: accountId)
+            let starts = [sig.isEmpty ? nil : draft.body.range(of: sig), draft.body.range(of: "\n\nOn "), draft.body.range(of: "\n\n---------- Forwarded")]
+            let tail = starts.compactMap { $0?.lowerBound }.min().map { String(draft.body[$0...]) } ?? ""
+            draft.body = text + (tail.isEmpty ? "" : "\n\n" + tail.trimmingCharacters(in: .newlines))
+        } else {
+            error = "Keel couldn't write that just now. Turn on Apple Intelligence, or add an AI key in Settings."
         }
         aiPrompt = ""
     }
@@ -472,17 +482,25 @@ struct ComposeView: View {
     private func addFile(_ url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return }
+        guard let data = try? Data(contentsOf: url) else { error = "Couldn't attach “\(url.lastPathComponent)”. If it's in iCloud, open it once in Files, then try again."; return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         attachments.append(OutgoingAttachment(filename: url.lastPathComponent, mimeType: mime, data: data))
     }
 
     private func addPhotos(_ items: [PhotosPickerItem]) async {
-        for (i, item) in items.enumerated() {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                attachments.append(OutgoingAttachment(filename: "Photo \(attachments.count + i + 1).jpg", mimeType: "image/jpeg", data: data))
+        guard !items.isEmpty else { return }
+        var missed = 0
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else { missed += 1; continue }
+            // iPhone photos are usually HEIC. Sent named .jpg, many people couldn't open them.
+            var jpeg: Data? = data
+            if !data.starts(with: [0xFF, 0xD8]) {
+                jpeg = await Task.detached { UIImage(data: data)?.jpegData(compressionQuality: 0.9) }.value
             }
+            let n = attachments.filter { $0.filename.hasPrefix("Photo ") }.count + 1
+            if let jpeg { attachments.append(OutgoingAttachment(filename: "Photo \(n).jpg", mimeType: "image/jpeg", data: jpeg)) } else { missed += 1 }
         }
+        if missed > 0 { error = "\(missed) photo\(missed == 1 ? "" : "s") couldn't be attached. Try again." }
         photoItems = []
     }
 
@@ -491,12 +509,16 @@ struct ComposeView: View {
               let account = accounts.first(where: { $0.id == src.accountId }) else { return }
         loadingForwarded = true; defer { loadingForwarded = false }
         let provider = MailProviderFactory.make(for: account)
-        guard let list = try? await provider.attachments(for: src.providerMessageId) else { return }
+        guard let list = try? await provider.attachments(for: src.providerMessageId) else {
+            error = "Couldn't get the original's attachments. Sending now forwards the words only."; return
+        }
+        var missed: [String] = []
         for a in list {
             if let data = try? await provider.download(a, messageId: src.providerMessageId) {
                 attachments.append(OutgoingAttachment(filename: a.filename, mimeType: a.mimeType, data: data))
-            }
+            } else { missed.append(a.filename) }
         }
+        if !missed.isEmpty { error = "Couldn't get \(missed.joined(separator: ", ")). Sending now leaves it out." }
     }
 
     private func icon(for mime: String) -> String {

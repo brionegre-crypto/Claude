@@ -159,7 +159,14 @@ final class IMAPClient {
     }
 
     func move(_ uid: Int, to mailbox: String) async throws {
-        try await run("UID MOVE \(uid) \(Self.quote(mailbox))")
+        do {
+            try await run("UID MOVE \(uid) \(Self.quote(mailbox))")
+        } catch MailNetError.server {
+            // Some servers have no MOVE: copy it there, then remove it here.
+            try await run("UID COPY \(uid) \(Self.quote(mailbox))")
+            try await store(uid, flag: "\\Deleted", add: true)
+            _ = try? await run("UID EXPUNGE \(uid)")
+        }
     }
 
     /// Saves a sent message into a mailbox (iCloud doesn't file SMTP sends into Sent by itself).
@@ -538,7 +545,7 @@ struct ICloudMailProvider: MailProvider {
             let uids = try await c.search("SINCE \(IMAPClient.searchDate.string(from: date))").sorted().suffix(50)
             return try await c.fetch(Array(uids)).map { f in
                 var m = message(f, prefix: "S:")
-                let (name, email) = parseFrom(m.to.components(separatedBy: ",").first ?? m.to)
+                let (name, email) = parseFrom(MailAddresses.split(m.to).first ?? m.to)
                 m.from = email; m.fromName = name
                 m.body = GmailProvider.stripQuotedReply(m.body)
                 return m

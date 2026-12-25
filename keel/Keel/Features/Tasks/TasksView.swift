@@ -456,7 +456,7 @@ struct TasksView: View {
                             Task { try? await Task.sleep(for: .seconds(2.5)); withAnimation { toast = nil } }
                         }
                         Section("Get unstuck") {
-                            NavigationLink { LazyView(DoneForYouView()) } label: { Label("Break it down for me", systemImage: "sparkles") }
+                            NavigationLink { LazyView(DoneForYouView()) } label: { Label("Break it down for me", systemImage: "list.bullet.indent") }
                             NavigationLink { LazyView(DreadRadarView()) } label: { Label("What am I avoiding?", systemImage: "tortoise.fill") }
                             NavigationLink { LazyView(QuickWinsView()) } label: { Label("Quick wins", systemImage: "bolt.fill") }
                         }
@@ -1325,7 +1325,7 @@ struct TaskDetailView: View {
                     }
                 }
                 Button { Task { await breakDown() } } label: {
-                    Label(breaking ? "Thinking…" : "Break into tiny steps with AI", systemImage: "sparkles")
+                    Label(breaking ? "Thinking…" : "Break into tiny steps with AI", systemImage: "list.bullet.indent")
                 }.disabled(breaking)
                 if !task.microSteps.isEmpty {
                     Button("Print as a checklist", systemImage: "printer") {

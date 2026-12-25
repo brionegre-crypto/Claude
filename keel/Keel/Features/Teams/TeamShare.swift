@@ -115,13 +115,12 @@ struct ShareTarget: Identifiable, Hashable {
             let n = t.members.count
             out.append(ShareTarget(kind: .team, team: t.id, name: t.name, detail: "\(n) \(n == 1 ? "person" : "people")"))
         }
-        var known = Set<String>()
+        var known = TeamShare.written(open.filter(\.isDM))
         for t in open where t.isDM {
             out.append(ShareTarget(kind: .chat, team: t.id, name: t.name, detail: "Direct message"))
-            known.insert(t.name)
         }
         for t in open where !t.isDM {
-            for p in t.members where p.id != t.me?.id && known.insert(p.name).inserted {
+            for p in t.members where p.id != t.me?.id && known.insert(p.id).inserted {
                 out.append(ShareTarget(kind: .person, team: t.id, person: p.id, name: p.name, detail: "In \(t.name)"))
             }
         }
@@ -152,6 +151,11 @@ enum TeamShare {
             host.sheetPresentationController?.prefersGrabberVisible = true
             top.present(host, animated: true)
         }
+    }
+
+    /// The people you already have a direct message with.
+    static func written(_ chats: [Team]) -> Set<String> {
+        Set(chats.flatMap { c in c.members.filter { $0.id != c.me?.id }.map(\.id) })
     }
 
     /// The direct message with this person (made the first time you write to them).

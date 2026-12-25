@@ -90,7 +90,7 @@ struct PlanRitualView: View {
                 }
             }
             if prune.isEmpty {
-                Text("Nothing left to clear ✨").foregroundStyle(DS.Palette.calm)
+                Text("Nothing left to clear").foregroundStyle(DS.Palette.calm)
             } else {
                 Section {
                     Button("Delete all \(prune.count)", systemImage: "trash", role: .destructive) { confirmDeleteAll = true }
@@ -134,7 +134,7 @@ struct PlanRitualView: View {
                     .font(DS.Font.caption).buttonStyle(.bordered)
                 }
             }
-            if leftovers.isEmpty { Text("All handled ✨").foregroundStyle(DS.Palette.calm) }
+            if leftovers.isEmpty { Text("All handled").foregroundStyle(DS.Palette.calm) }
         }
     }
 

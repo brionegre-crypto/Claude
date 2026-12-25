@@ -106,7 +106,7 @@ struct MeetingPrepView: View {
                 Section {
                     if let brief { Text(brief).font(.callout) }
                     Button { Task { await makeBrief(pack) } } label: {
-                        Label(briefing ? "Thinking…" : (brief == nil ? "Brief me" : "Refresh brief"), systemImage: "sparkles")
+                        Label(briefing ? "Thinking…" : (brief == nil ? "Brief me" : "Refresh brief"), systemImage: "lightbulb")
                     }
                     .disabled(briefing || pack.isEmpty)
                 } footer: { Text(pack.isEmpty ? "Nothing related found yet." : "Apple Intelligence reads the emails, notes and tasks below on this iPhone.") }

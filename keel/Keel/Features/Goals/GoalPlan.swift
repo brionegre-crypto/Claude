@@ -186,7 +186,7 @@ struct MonthPlanPrompt: View {
         if !missing.isEmpty {
             Button { open = true } label: {
                 HStack(spacing: DS.Space.m) {
-                    Image(systemName: "wand.and.stars").font(.title3).foregroundStyle(DS.Palette.accent)
+                    Image(systemName: "map").font(.title3).foregroundStyle(DS.Palette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Suggest this week's and today's goals").font(DS.Font.body.weight(.semibold)).foregroundStyle(DS.Palette.ink)
                         Text("From \(missing.count) month goal\(missing.count == 1 ? "" : "s"). You review before anything is added.")

@@ -196,7 +196,7 @@ struct AskBodyView: View {
     var body: some View {
         List {
             Section {
-                KitIntro(icon: "sparkles", color: .indigo, text: "Ask about your body. Keel answers from your own last two weeks: recovery, sleep, heart data, workouts, strength, training load, blood pressure and lab results. Apple Intelligence answers on this iPhone; with your Claude key it can use Claude instead.")
+                KitIntro(icon: "questionmark.bubble", color: .indigo, text: "Ask about your body. Keel answers from your own last two weeks: recovery, sleep, heart data, workouts, strength, training load, blood pressure and lab results. Apple Intelligence answers on this iPhone; with your Claude key it can use Claude instead.")
             }
             .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             Section {

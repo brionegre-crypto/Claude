@@ -35,6 +35,7 @@ final class SettingsSync {
         "focus.block.", "focus.screenTime.", "lag.",      // this device's own speed log
         // Which notification address this device registered for shared spaces (each device has its own).
         "crew.push.",
+        "focus.music.playlist",     // Apple Music numbers playlists differently on every device
         // Signing out, or turning iCloud sync off, is about this device: synced, it switched sync off on all of them.
         "icloud.sync",
     ]
@@ -67,6 +68,7 @@ final class SettingsSync {
         if defaults.bool(forKey: KeelBackup.settingsKey) {
             // Just restored from a backup: what you restored wins over what's in iCloud.
             defaults.removeObject(forKey: KeelBackup.settingsKey)
+            absorbLists(revive: true)                        // things you deleted since that backup come back
             push(overwrite: true, deleteMissing: false)
             pull(nil, onlyMissing: true)
         } else if firstTime && UIDevice.current.userInterfaceIdiom == .phone && !adopted {
@@ -133,6 +135,110 @@ final class SettingsSync {
         Task { await WaterHealth.refresh(); Drinks.scheduleWaterNudge() }
     }
 
+    /// Erase All: every log, list and setting, here and in iCloud. What tells Keel how this device is set up stays.
+    func eraseAll() {
+        pending?.cancel(); pending = nil
+        let keep = ["settingsSync.seeded", "store.split", "icloud.sync", "keychain.", "account.", "push.", "crew.push.", "onboarding."]
+        for k in defaults.dictionaryRepresentation().keys {
+            guard let c = k.first, c.isLowercase, !k.hasPrefix("com."), !keep.contains(where: { k.hasPrefix($0) }) else { continue }
+            defaults.removeObject(forKey: k)
+        }
+        base = [:]; sent = [:]
+        try? FileManager.default.removeItem(at: Self.baseURL)
+        guard started else { return }
+        for rk in kvs.dictionaryRepresentation.keys where rk.hasPrefix(Self.prefix) && !keep.contains(where: { rk.hasPrefix(Self.prefix + $0) }) {
+            kvs.removeObject(forKey: rk)
+        }
+        kvs.removeObject(forKey: Self.goneCloud)
+        kvs.synchronize()
+    }
+
+    // MARK: Lists (see SyncMerge)
+
+    private static let goneKey = "settingsSync.gone"        // what was deleted, this device's copy
+    private static let goneCloud = "sync.gone"              // and the one your devices share
+    /// Each list as this device last sent or received it: how it tells "deleted here" from "not arrived yet".
+    /// A file, since it's as big as the lists themselves; without it nothing is lost, lists are just joined.
+    private static var baseURL: URL { URL.applicationSupportDirectory.appendingPathComponent("settings-base.plist") }
+    private static let disk = DispatchQueue(label: "keel.settings.base", qos: .utility)
+    private lazy var base: [String: Any] = {
+        guard let d = try? Data(contentsOf: Self.baseURL) else { return [:] }
+        return ((try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any]) ?? [:]
+    }()
+    private var cloudMoved = true                            // something came from iCloud since lists were last combined
+
+    private func saveBase() {
+        let file = Self.baseURL
+        guard let d = blob(base) else { return }
+        Self.disk.async {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: file, options: .atomic)
+        }
+    }
+    private func same(_ a: Any?, _ b: Any?) -> Bool {
+        guard let x = a as? NSObject, let y = b as? NSObject else { return false }
+        return x.isEqual(y)
+    }
+
+    /// Combines every list with iCloud's copy, both ways. `revive`: what's here now counts as wanted, even if it was deleted.
+    private func absorbLists(revive: Bool = false) {
+        let mine = defaults.dictionaryRepresentation().filter { item in
+            guard item.value is Data || item.value is [String: Any] else { return false }
+            return Self.syncs(item.key) && !Self.combined.contains(item.key)
+        }
+        let start = (defaults.dictionary(forKey: Self.goneKey) as? [String: Double]) ?? [:]
+        var marks = start
+        let now = Date().timeIntervalSince1970
+        for (k, v) in mine where revive || !same(base[k], v) {
+            let last: Any? = revive ? Data("[]".utf8) : base[k]
+            let c = SyncMerge.changes(last: last, mine: v)
+            // A screen that was open when something arrived, and saved its older copy: that isn't you deleting it.
+            let unseen = LocalLog.arrivedUnread(k)
+            for id in c.gone where !unseen {
+                let m = k + "|" + id
+                marks[m] = max(now, abs(marks[m] ?? 0) + 0.001)
+            }
+            for id in c.added {
+                let m = k + "|" + id
+                if let was = marks[m], was > 0 { marks[m] = -max(now, was + 0.001) }
+            }
+        }
+        let shared = (kvs.dictionary(forKey: Self.goneCloud) as? [String: Double]) ?? [:]
+        marks = SyncMerge.mergeMarks(marks, shared)
+        if marks != shared { kvs.set(marks, forKey: Self.goneCloud) }
+        let marksMoved = marks != start
+        if marksMoved { defaults.set(marks, forKey: Self.goneKey) }
+
+        var newBase = false
+        for (k, v) in mine where cloudMoved || marksMoved || !same(base[k], v) {
+            guard let theirs = kvs.object(forKey: Self.prefix + k) else {
+                if !same(base[k], v), SyncMerge.isList(v) { base[k] = v; newBase = true }
+                continue
+            }
+            if same(theirs, v), !marksMoved {
+                if !same(base[k], v), base[k] != nil || SyncMerge.isList(v) { base[k] = v; newBase = true }
+                continue
+            }
+            let dead: (String) -> Bool = { (marks[k + "|" + $0] ?? 0) > 0 }
+            guard let both = SyncMerge.merge(mine: v, theirs: theirs, last: base[k], dead: dead) else {
+                if base[k] != nil { base[k] = nil; newBase = true }
+                continue
+            }
+            if !same(both, v) { defaults.set(both, forKey: k); arrived(k) }
+            if !same(both, theirs) { sent[k] = nil }                 // iCloud is missing something of ours: send it
+            if !same(base[k], both) { base[k] = both; newBase = true }
+        }
+        cloudMoved = false
+        if newBase { saveBase() }
+    }
+
+    /// A setting came from another device: what's worked out from it catches up now, not the next time Keel opens.
+    private func arrived(_ k: String) {
+        LocalLog.markArrived(k)
+        if k == WaterHealth.sharedKey { waterArrived() }
+        if k == RoutineStore.key { RoutineProgress.shared.reload(); RoutineAlarms.refresh(); RoutinePopUps.refresh() }
+    }
+
     private func blob(_ v: Any) -> Data? {
         try? PropertyListSerialization.data(fromPropertyList: v, format: .binary, options: 0)
     }
@@ -152,6 +258,7 @@ final class SettingsSync {
         // Stamp only when something went up: the stamp is itself a settings write, so stamping every time
         // scheduled another push 2 s later, forever (a main-thread pass over every setting every 2 seconds).
         defer { if changed { stamp() } }
+        absorbLists()
         absorbDrinks()                                         // before sending: iCloud may hold drinks this device hasn't seen
         let mine = defaults.dictionaryRepresentation().filter { Self.syncs($0.key) }
         var used = 0
@@ -185,7 +292,7 @@ final class SettingsSync {
         if deleteMissing {
             for rk in kvs.dictionaryRepresentation.keys where rk.hasPrefix(Self.prefix) {
                 let k = String(rk.dropFirst(Self.prefix.count))
-                if Self.syncs(k) && mine[k] == nil && !Self.combined.contains(k) && k != WaterHealth.sharedKey { kvs.removeObject(forKey: rk); sent[k] = nil; changed = true }    // you cleared it here
+                if Self.syncs(k) && mine[k] == nil && !Self.combined.contains(k) && k != WaterHealth.sharedKey { base[k] = nil; kvs.removeObject(forKey: rk); sent[k] = nil; changed = true }    // you cleared it here
             }
         }
     }
@@ -194,17 +301,21 @@ final class SettingsSync {
     private func pull(_ changed: [String]?, onlyMissing: Bool = false) {
         defer { stamp() }
         let keys = changed ?? Array(kvs.dictionaryRepresentation.keys)
+        cloudMoved = true
+        absorbLists()
+        schedulePush()                                         // anything iCloud was missing goes up
         if keys.contains(where: { k in Self.combined.contains { Self.prefix + $0 == k } }) { absorbDrinks(); schedulePush() }
         for rk in keys where rk.hasPrefix(Self.prefix) {
             let k = String(rk.dropFirst(Self.prefix.count))
             guard Self.syncs(k), !Self.combined.contains(k) else { continue }
             if onlyMissing && defaults.object(forKey: k) != nil { continue }
             if let v = kvs.object(forKey: rk) {
-                if let cur = defaults.object(forKey: k), blob(cur) == blob(v) { continue }
+                if let cur = defaults.object(forKey: k), base[k] != nil || blob(cur) == blob(v) { continue }     // lists were combined above
                 defaults.set(v, forKey: k)
-                if k == WaterHealth.sharedKey { waterArrived() }
+                arrived(k)
             } else if changed != nil {
                 defaults.removeObject(forKey: k)
+                base[k] = nil
             }
         }
     }

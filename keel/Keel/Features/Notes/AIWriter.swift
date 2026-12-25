@@ -38,7 +38,7 @@ struct WriterModel: Hashable, Identifiable {
         }
     }
     var icon: String {
-        switch provider { case .apple: "apple.intelligence"; case .claude: "sparkle"; case .openai: "circle.hexagongrid"; case .gemini: "diamond"; case .openrouter: "point.3.connected.trianglepath.dotted" }
+        switch provider { case .apple: "apple.intelligence"; case .claude: "asterisk"; case .openai: "circle.hexagongrid"; case .gemini: "diamond"; case .openrouter: "point.3.connected.trianglepath.dotted" }
     }
 
     init(provider: AIProvider, model: String) { self.provider = provider; self.model = model }
@@ -267,7 +267,7 @@ struct AIAction: Identifiable, Hashable {
 
     /// For selected text (or the line you're on).
     static let edits: [AIAction] = [
-        .init(id: "improve", title: "Improve writing", icon: "wand.and.stars", instruction: "Improve the writing: clearer, smoother, same meaning and voice."),
+        .init(id: "improve", title: "Improve writing", icon: "pencil.line", instruction: "Improve the writing: clearer, smoother, same meaning and voice."),
         .init(id: "grammar", title: "Fix spelling & grammar", icon: "checkmark.seal", instruction: "Fix spelling, grammar and punctuation only. Change nothing else."),
         .init(id: "shorter", title: "Make shorter", icon: "arrow.down.right.and.arrow.up.left", instruction: "Make it about half as long, keeping what matters."),
         .init(id: "longer", title: "Make longer", icon: "arrow.up.left.and.arrow.down.right", instruction: "Expand it with useful detail, about twice as long."),
@@ -321,7 +321,7 @@ struct WriterModelChip: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: choice?.icon ?? "sparkles")
+                Image(systemName: choice?.icon ?? "lightbulb")
                 Text(choice?.label ?? "No AI available").lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
@@ -611,7 +611,7 @@ struct AIBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(DS.Palette.accent)
+                Image(systemName: "lightbulb").foregroundStyle(DS.Palette.accent)
                 if editingPrompt || block.text.isEmpty {
                     TextField("What should this block always show? e.g. Summarize this page", text: $draft)
                         .font(.caption.weight(.medium))
@@ -696,7 +696,7 @@ struct AIWriterSettings: View {
                 Text("Preview first, with AI formatting").tag("preview")
             }
         } header: { Text("Writing in Notes") } footer: {
-            Text("Keel picks the strongest model you've connected unless you choose one here; you can also switch on each request. Ask AI with ✨, space on an empty line, or by selecting text. Every AI change can Replace or Insert.")
+            Text("Keel picks the strongest model you've connected unless you choose one here; you can also switch on each request. Ask AI with the lightbulb, space on an empty line, or by selecting text. Every AI change can Replace or Insert.")
         }
     }
 }

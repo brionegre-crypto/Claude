@@ -331,7 +331,7 @@ struct MealPlanView: View {
                 Button {
                     Task { working = true; plan = await MealPlanner.makePlan(); working = false }
                 } label: {
-                    HStack { Label(working ? "Planning your week…" : "Plan this week's meals", systemImage: "sparkles"); if working { Spacer(); ProgressView() } }
+                    HStack { Label(working ? "Planning your week…" : "Plan this week's meals", systemImage: "calendar.badge.clock"); if working { Spacer(); ProgressView() } }
                 }
                 .disabled(working)
             } footer: { Text("Built only from foods your diet guide approves: oily fish at least twice, pumpkin seeds daily, no pork, shellfish, soy or refined sugar.") }
@@ -551,7 +551,7 @@ enum Automations {
             c.sound = .default
             UNUserNotificationCenter.current().addKeel(UNNotificationRequest(identifier: "auto.\(UUID().uuidString)", content: c, trigger: nil))
         case .archiveEmail:
-            email?.isArchived = true
+            if let email, !email.isArchived { email.isArchived = true; MailArchive.onServer(email, ctx: ctx) }
         }
     }
 
@@ -651,7 +651,8 @@ private struct AutomationEditor: View {
             }
             .navigationTitle("Automation").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(rule); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { onSave(rule); dismiss() }
+                    .disabled((rule.trigger == .emailFrom || rule.trigger == .emailSubject) && rule.match.trimmingCharacters(in: .whitespaces).isEmpty) }     // with nothing to match it never ran
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }

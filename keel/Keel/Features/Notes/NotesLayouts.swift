@@ -76,7 +76,7 @@ enum NotesSection: String, DesignOption {
         case .pinned: "pin"
         case .recent: "clock.arrow.circlepath"
         case .today: "sun.max"
-        case .newThisWeek: "sparkle"
+        case .newThisWeek: "clock"
         case .folders: "folder"
         case .meetings: "person.2"
         case .databases: "tablecells"

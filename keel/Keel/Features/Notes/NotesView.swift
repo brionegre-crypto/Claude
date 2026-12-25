@@ -273,7 +273,7 @@ struct NotesView: View {
                         .accessibilityLabel("Build my houses")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showReorganize = true } label: { Image(systemName: "sparkles.rectangle.stack") }
+                    Button { showReorganize = true } label: { Image(systemName: "rectangle.stack") }
                         .accessibilityLabel("Reorganize everything into workspaces")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -317,8 +317,8 @@ struct NotesView: View {
                                 }
                             }
                             NavigationLink { LazyView(SelectPagesView()) } label: { Label("Select pages…", systemImage: "checkmark.circle") }
-                            Button("Sort loose pages…", systemImage: "wand.and.stars") { showOrganize = true }
-                            Button("Reorganize everything…", systemImage: "sparkles.rectangle.stack") { showReorganize = true }
+                            Button("Sort loose pages…", systemImage: "folder.badge.gearshape") { showOrganize = true }
+                            Button("Reorganize everything…", systemImage: "rectangle.stack") { showReorganize = true }
                             Button("Tags & saved searches", systemImage: "number") { showTags = true }
                             NavigationLink { LazyView(SupertagsView()) } label: { Label("Supertags", systemImage: "tag.square") }
                             Button("Paperwork vault", systemImage: "archivebox") { showVault = true }
@@ -457,7 +457,7 @@ struct NotesView: View {
                 QuickTile(title: "Second brain", icon: "brain.head.profile.fill", color: .pink) { showBrain = true }
                 QuickTile(title: "Vault", icon: "archivebox.fill", color: .brown) { showVault = true }
                 QuickTile(title: "Canvas", icon: "rectangle.on.rectangle.angled.fill", color: .teal) { opened = KeelCanvas.create(ctx: ctx, folder: nil) }
-                QuickTile(title: "Reorganize", icon: "sparkles.rectangle.stack.fill", color: .indigo) { showReorganize = true }
+                QuickTile(title: "Reorganize", icon: "rectangle.stack.fill", color: .indigo) { showReorganize = true }
                 QuickTile(title: "Database", icon: "tablecells.fill", color: .purple) {
                     opened = NotesDatabase.create(title: "Untitled database", parent: nil, ctx: ctx)
                 }
@@ -834,7 +834,7 @@ struct NotesView: View {
                     Button("Rename", systemImage: "pencil") { newFolderName = NotePath.leaf(name); renamingFolder = name }
                     Button("Remove Folder (Keeps Pages)", systemImage: "folder.badge.minus", role: .destructive) { removeFolder(name) }
                 } else if f.count > 0 {
-                    Button("Sort into folders…", systemImage: "wand.and.stars") { showOrganize = true }
+                    Button("Sort into folders…", systemImage: "folder.badge.gearshape") { showOrganize = true }
                 }
             }
     }
@@ -842,7 +842,7 @@ struct NotesView: View {
     private var reorganizeBanner: some View {
         Button { showReorganize = true } label: {
             HStack(spacing: 12) {
-                Image(systemName: "sparkles.rectangle.stack.fill").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                Image(systemName: "rectangle.stack.fill").font(.title3.weight(.semibold)).foregroundStyle(.white)
                     .frame(width: 40, height: 40).background(Color.indigo.gradient, in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Organize everything into workspaces").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
@@ -904,7 +904,7 @@ struct NotesView: View {
     private func organizeBanner(_ count: Int) -> some View {
         Button { showOrganize = true } label: {
             HStack(spacing: 12) {
-                Image(systemName: "wand.and.stars").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                Image(systemName: "folder.badge.gearshape").font(.title3.weight(.semibold)).foregroundStyle(.white)
                     .frame(width: 40, height: 40).background(Color.indigo.gradient, in: .rect(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Sort \(count) loose page\(count == 1 ? "" : "s")").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
@@ -1242,7 +1242,7 @@ extension NotesView {
         .buttonStyle(.plain)
         .contextMenu {
             Button("See unfiled pages", systemImage: "tray") { openFolder = FolderRef(name: nil) }
-            Button("File them…", systemImage: "wand.and.stars") { showOrganize = true }
+            Button("File them…", systemImage: "folder.badge.gearshape") { showOrganize = true }
         }
     }
 
@@ -1305,7 +1305,7 @@ extension NotesView {
                 if oldCount > 0 {
                     Section {
                         Button { showHouseSetup = true } label: {
-                            Label("Sort \(oldCount) pages from Sermons, Teaching and Admin into the new rooms", systemImage: "wand.and.stars")
+                            Label("Sort \(oldCount) pages from Sermons, Teaching and Admin into the new rooms", systemImage: "folder.badge.gearshape")
                                 .font(DS.Font.caption.weight(.semibold))
                         }
                     } footer: { Text("Drafts and preached sermons, each kind of class, admin documents. You see every move first.") }

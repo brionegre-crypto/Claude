@@ -601,7 +601,7 @@ struct LogFoodView: View {
                 Section {
                     Button { Task { await estimate() } } label: {
                         HStack {
-                            Label("Estimate “\(query)” on this iPhone", systemImage: "sparkles")
+                            Label("Estimate “\(query)” on this iPhone", systemImage: "lightbulb")
                             if estimating { Spacer(); ProgressView() }
                         }
                     }

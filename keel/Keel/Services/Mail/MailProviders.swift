@@ -355,7 +355,7 @@ struct GmailProvider: MailProvider {
         var out: [FetchedMessage] = []
         for m in try await messages((list["messages"] as? [[String: Any]] ?? []).compactMap({ $0["id"] as? String })) {
             var f = m
-            let (name, email) = parseFrom(f.to.components(separatedBy: ",").first ?? f.to)
+            let (name, email) = parseFrom(MailAddresses.split(f.to).first ?? f.to)
             f.from = email; f.fromName = name
             f.body = Self.stripQuotedReply(f.body)
             out.append(f)
@@ -364,7 +364,7 @@ struct GmailProvider: MailProvider {
     }
 
     func search(_ query: String) async throws -> [FetchedMessage] {
-        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let q = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""       // "&" and "+" cut the search short
         let list = try await api.json(URL(string: "\(base)/messages?maxResults=25&q=\(q)")!)
         return try await messages((list["messages"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
     }
@@ -375,8 +375,10 @@ struct GmailProvider: MailProvider {
     }
 
     func unsubscribeHeader(for providerId: String) async throws -> (header: String?, oneClick: Bool) {
-        let m = try await api.json(URL(string: "\(base)/messages/\(providerId)?$select=internetMessageHeaders")!)
-        let headers = (m["internetMessageHeaders"] as? [[String: Any]] ?? []).reduce(into: [String: String]()) {
+        // This asked the question Outlook's way, so Gmail never had an answer.
+        let m = try await api.json(URL(string: "\(base)/messages/\(providerId)?format=metadata&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Unsubscribe-Post")!)
+        let list = (m["payload"] as? [String: Any])?["headers"] as? [[String: Any]] ?? []
+        let headers = list.reduce(into: [String: String]()) {
             $0[($1["name"] as? String ?? "").lowercased()] = $1["value"] as? String
         }
         return (headers["list-unsubscribe"], headers["list-unsubscribe-post"]?.lowercased().contains("one-click") ?? false)
@@ -498,7 +500,7 @@ struct OutlookProvider: MailProvider {
     }
 
     func search(_ query: String) async throws -> [FetchedMessage] {
-        let q = "\"\(query.replacingOccurrences(of: "\"", with: ""))\"".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let q = "\"\(query.replacingOccurrences(of: "\"", with: ""))\"".addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let page = try await api.json(URL(string: "\(base)/messages?$search=\(q)&$top=25&$select=\(Self.select)")!)
         return (page["value"] as? [[String: Any]] ?? []).map(Self.parse)
     }
@@ -568,8 +570,9 @@ enum MIME {
     }
 
     /// Non-ASCII subjects must be RFC 2047 encoded.
-    static func encodeHeader(_ s: String) -> String {
-        s.allSatisfy(\.isASCII) ? s : "=?UTF-8?B?\(Data(s.utf8).base64EncodedString())?="
+    static func encodeHeader(_ raw: String) -> String {
+        let s = raw.components(separatedBy: .newlines).joined(separator: " ")            // a line break would end the header
+        return s.allSatisfy(\.isASCII) ? s : "=?UTF-8?B?\(Data(s.utf8).base64EncodedString())?="
     }
 
     static func wrap(_ b64: String) -> String {
@@ -608,7 +611,8 @@ extension String {
 }
 
 func parseFrom(_ raw: String) -> (String, String) {
-    if let lt = raw.firstIndex(of: "<"), let gt = raw.firstIndex(of: ">") {
+    // The last "<…>": a ">" inside the name came before it, and that crashed Keel.
+    if let lt = raw.lastIndex(of: "<"), let gt = raw[lt...].firstIndex(of: ">") {
         let name = raw[..<lt].trimmingCharacters(in: CharacterSet(charactersIn: " \""))
         return (name, String(raw[raw.index(after: lt)..<gt]))
     }

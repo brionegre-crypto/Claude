@@ -409,7 +409,7 @@ struct DreadFixView: View {
     @ViewBuilder private var primaryFix: some View {
         switch item.reason {
         case .tooBig, .unknown:
-            Button { Task { await shrink() } } label: { fixLabel("Shrink it to a first step", "wand.and.stars") }
+            Button { Task { await shrink() } } label: { fixLabel("Shrink it to a first step", "scissors") }
         case .unclear:
             TextField("The one thing I need to know is…", text: $question).textFieldStyle(.roundedBorder)
             Button { Task { await clarify() } } label: { fixLabel(item.email != nil ? "Draft a reply asking it" : "Add it as the first step", "questionmark.bubble") }
@@ -418,7 +418,7 @@ struct DreadFixView: View {
             Button { Task { await firstSentence() } } label: { fixLabel("Write my first sentence", "text.cursor") }
         case .money, .admin:
             Button { bandAidEnds = Date().addingTimeInterval(120); Haptics.tap() } label: { fixLabel("Start a 2-minute sprint", "timer") }
-            Button { Task { await shrink() } } label: { Label("Or shrink it to a first step", systemImage: "wand.and.stars") }.buttonStyle(.borderless)
+            Button { Task { await shrink() } } label: { Label("Or shrink it to a first step", systemImage: "scissors") }.buttonStyle(.borderless)
         }
     }
 
@@ -512,7 +512,7 @@ struct DreadFixView: View {
 
     private func letGo() {
         if let t = item.task { t.isSomeday = true; t.dueDate = nil }
-        if let e = item.email { e.isArchived = true }
+        if let e = item.email, !e.isArchived { e.isArchived = true; MailArchive.onServer(e, ctx: ctx) }
         Dread.dismiss(item.id)
         try? ctx.save()
         Haptics.tap()

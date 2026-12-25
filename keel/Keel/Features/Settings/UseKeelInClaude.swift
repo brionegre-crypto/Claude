@@ -18,7 +18,7 @@ struct UseKeelInClaudeView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Use your own Claude plan", systemImage: "sparkles").font(DS.Font.headline)
+                    Label("Use your own Claude plan", systemImage: "calendar.badge.clock").font(DS.Font.headline)
                     Text("Add Keel to the Claude app you already use (Pro, Max, Team or free). Claude can then see your plan, tasks, notes and promises, and add tasks or start a focus session. No API key, and nothing extra to pay.")
                         .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 }

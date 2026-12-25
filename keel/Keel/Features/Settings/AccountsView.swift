@@ -107,7 +107,7 @@ struct AccountsView: View {
                     SettingsRow(title: "Appearance", symbol: "textformat.size", color: .gray, value: appearance.capitalized) { AppearanceSettings() }
                     SettingsRow(title: "Siri & Shortcuts", symbol: "waveform", color: .purple) { SiriSettings() }
                     SettingsRow(title: "AI & Privacy", symbol: "hand.raised.fill", color: .blue, value: privateMode ? "Private" : nil) { PrivacySettings() }
-                    SettingsRow(title: "Use Keel in Claude", symbol: "sparkles", color: .orange) { UseKeelInClaudeView() }
+                    SettingsRow(title: "Use Keel in Claude", symbol: "bubble.left.and.text.bubble.right", color: .orange) { UseKeelInClaudeView() }
                 } header: { Text("Look & Feel, AI") }
 
                 Section {
@@ -878,6 +878,7 @@ struct DataSettings: View {
     @State private var exportURL: URL?
     @State private var zipURL: URL?
     @State private var confirmErase = false
+    @State private var eraseFailed = false
     @State private var syncing = false
     @AppStorage("onboarding.done") private var onboarded = true
 
@@ -913,13 +914,14 @@ struct DataSettings: View {
             Section {
                 Button("Erase All Keel Data", role: .destructive) { confirmErase = true }
             } footer: {
-                Text("Removes everything Keel stores on this iPhone, including signed-in accounts. Your email, calendars and Reminders are not touched.")
+                Text("Removes everything Keel stores, including mail accounts and AI keys. With iCloud sync on, it goes from your other devices too; anything one of them hasn't sent yet can come back, so erase there as well. Your Keel sign-in, email, calendars, Reminders and Apple Health are not touched.")
             }
         }
         .navigationTitle("Data & Storage")
-        .confirmationDialog("Erase all Keel data on this iPhone?", isPresented: $confirmErase, titleVisibility: .visible) {
+        .confirmationDialog("Erase all Keel data?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase All Data", role: .destructive) { eraseAll() }
-        } message: { Text("This can't be undone.") }
+        } message: { Text("Tasks, notes, health logs, settings, saved sign-ins and the backups Keel keeps on this device, here and on your other devices with iCloud sync on. This can't be undone. Close Keel and open it again afterwards.") }
+        .alert("Some things couldn't be erased", isPresented: $eraseFailed) { Button("OK") {} } message: { Text("Close Keel, open it again, then erase once more.") }
     }
 
     private var lastSync: String {
@@ -943,25 +945,9 @@ struct DataSettings: View {
     }
 
     private func eraseAll() {
-        for a in (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? [] {
-            KeychainStore.delete("tokens.\(a.id)")
-            KeychainStore.delete("imap.\(a.id)")
-        }
-        try? ctx.delete(model: EmailMessage.self)
-        try? ctx.delete(model: MailAccount.self)
-        try? ctx.delete(model: TaskItem.self)
-        try? ctx.delete(model: Note.self)
-        try? ctx.delete(model: Habit.self)
-        try? ctx.delete(model: HabitStack.self)
-        try? ctx.delete(model: HabitLog.self)
-        try? ctx.delete(model: FocusSession.self)
-        try? ctx.delete(model: Commitment.self)
-        try? ctx.delete(model: Goal.self)
-        try? ctx.delete(model: FollowUp.self)
-        try? ctx.save()
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        let clean = EraseAll.run(ctx: ctx)
         onboarded = false
-        Haptics.success()
+        if clean { Haptics.success() } else { eraseFailed = true }
     }
 }
 
@@ -1091,7 +1077,7 @@ struct PaywallView: View {
                 Text("Keel Pro").font(DS.Font.hero)
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     Label("Unlimited email accounts", systemImage: "tray.2")
-                    Label("AI day planning", systemImage: "sparkles")
+                    Label("AI day planning", systemImage: "calendar.badge.clock")
                     Label("App blocking & Locked focus", systemImage: "lock.shield")
                     Label("Promise tracker & body doubling", systemImage: "person.2.wave.2")
                 }.font(DS.Font.body)
@@ -1531,7 +1517,7 @@ private struct SettingsSearchResults: View {
             e("Appearance & Text Size", "textformat.size", .gray, "appearance dark light theme color accent icon text size bigger font calm haptics") { AppearanceSettings() },
             e("Siri & Shortcuts", "waveform", .purple, "siri shortcuts voice") { SiriSettings() },
             e("AI & Privacy", "hand.raised.fill", .blue, "ai claude chatgpt gemini key server private apple intelligence memory") { PrivacySettings() },
-            e("Use Keel in Claude", "sparkles", .orange, "claude connector mcp pro max subscription plan app") { UseKeelInClaudeView() },
+            e("Use Keel in Claude", "calendar.badge.clock", .orange, "claude connector mcp pro max subscription plan app") { UseKeelInClaudeView() },
             e("Help: How do I…", "questionmark.bubble.fill", .indigo, "help how guide tutorial") { HelpCenterView() },
             e("How Keel Works", "questionmark", .teal, "features guide explained") { FeatureGuideView() },
             e("Data & Storage", "externaldrive.fill", .gray, "backup restore export everything zip markdown erase import storage crash reports diagnostics") { DataSettings() },
@@ -1623,10 +1609,10 @@ struct ChatGPTAccountView: View {
                 Text("Select the text above, then choose Writing Tools → Compose (or right-click on Mac). If ChatGPT writes, you're set. Apple doesn't let apps see your ChatGPT sign-in, so tell Keel here and it'll show as set up.")
             }
             Section {
-                Text("In any page: select text → Writing Tools, or ✨ → ChatGPT & Writing Tools. Rewrite and Proofread run on this device; Compose can use ChatGPT.")
+                Text("In any page: select text → Writing Tools, or the lightbulb → ChatGPT & Writing Tools. Rewrite and Proofread run on this device; Compose can use ChatGPT.")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             } header: { Text("3. Use it in Notes") } footer: {
-                Text("Uses your own ChatGPT account under its limits: no API key, no bill from Keel. Needs Apple Intelligence (iPhone 15 Pro or newer, iPad and Mac with M1 or newer). For ChatGPT inside Keel's own AI writer (✨ Ask AI), add an OpenAI key under Your AI.")
+                Text("Uses your own ChatGPT account under its limits: no API key, no bill from Keel. Needs Apple Intelligence (iPhone 15 Pro or newer, iPad and Mac with M1 or newer). For ChatGPT inside Keel's own AI writer (the lightbulb, Ask AI), add an OpenAI key under Your AI.")
             }
         }
         .navigationTitle("ChatGPT Account")
