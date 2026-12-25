@@ -154,7 +154,7 @@ enum TeamShare {
     }
 
     /// The people you already have a direct message with.
-    static func written(_ chats: [Team]) -> Set<String> {
+    nonisolated static func written(_ chats: [Team]) -> Set<String> {
         Set(chats.flatMap { c in c.members.filter { $0.id != c.me?.id }.map(\.id) })
     }
 
