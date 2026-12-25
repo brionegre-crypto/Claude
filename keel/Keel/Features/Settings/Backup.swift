@@ -11,6 +11,12 @@ enum KeelBackup {
             .appendingPathComponent("restore-pending", isDirectory: true)
     }
 
+    /// Workouts and settings live outside the database, so they travel beside it.
+    static let settingsKey = "backup.settingsRestored"
+    private static let settingsFile = "Keel Settings.plist"
+    private static let workoutsFile = "strength.json"
+    private static var workoutsURL: URL { URL.applicationSupportDirectory.appendingPathComponent(workoutsFile) }
+
     /// The store file plus its -wal/-shm journal and the folder of large attachments.
     static func storeItems(storeURL: URL) -> [URL] {
         let dir = storeURL.deletingLastPathComponent()
@@ -28,6 +34,11 @@ enum KeelBackup {
             let w = try FileWrapper(url: item, options: .immediate)
             w.preferredFilename = item.lastPathComponent
             children[item.lastPathComponent] = w
+        }
+        if let d = try? Data(contentsOf: workoutsURL) { children[workoutsFile] = FileWrapper(regularFileWithContents: d) }
+        let settings = UserDefaults.standard.dictionaryRepresentation().filter { SettingsSync.syncs($0.key) }
+        if let d = try? PropertyListSerialization.data(fromPropertyList: settings, format: .binary, options: 0) {
+            children[settingsFile] = FileWrapper(regularFileWithContents: d)
         }
         let info = "Keel backup\nCreated \(Date().formatted(date: .long, time: .shortened))\nStore: \(url.lastPathComponent)\n"
         children["Keel Backup.txt"] = FileWrapper(regularFileWithContents: Data(info.utf8))
@@ -61,7 +72,17 @@ enum KeelBackup {
         for item in storeItems(storeURL: storeURL) {
             try? fm.moveItem(at: item, to: previous.appendingPathComponent(item.lastPathComponent))
         }
-        for n in names {
+        if let d = try? Data(contentsOf: pending.appendingPathComponent(workoutsFile)) {
+            try? fm.copyItem(at: workoutsURL, to: previous.appendingPathComponent(workoutsFile))
+            try? fm.createDirectory(at: workoutsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: workoutsURL, options: .atomic)
+        }
+        if let d = try? Data(contentsOf: pending.appendingPathComponent(settingsFile)),
+           let saved = (try? PropertyListSerialization.propertyList(from: d, format: nil)) as? [String: Any] {
+            for (k, v) in saved where SettingsSync.syncs(k) { UserDefaults.standard.set(v, forKey: k) }
+            UserDefaults.standard.set(true, forKey: settingsKey)
+        }
+        for n in names where n != workoutsFile && n != settingsFile {
             try? fm.moveItem(at: pending.appendingPathComponent(n), to: dir.appendingPathComponent(n))
         }
         try? fm.removeItem(at: pending)
@@ -99,7 +120,7 @@ struct BackupSection: View {
                 LabeledContent("Last backup", value: Date(timeIntervalSince1970: lastBackup).formatted(.relative(presentation: .named)))
             }
         } header: { Text("Backup") } footer: {
-            Text("Saves everything Keel keeps on this iPhone (tasks, notes, habits, meds, attachments) to Files or iCloud Drive. Email re-syncs from your accounts, and you'll sign in to them again on a new iPhone.")
+            Text("Saves everything Keel keeps on this iPhone (tasks, notes, habits, meds, attachments, workouts, health logs and settings) to Files or iCloud Drive. Email re-syncs from your accounts, and you'll sign in to them again on a new iPhone.")
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: .folder,
                       defaultFilename: "Keel Backup \(Date().formatted(.iso8601.year().month().day()))") { result in

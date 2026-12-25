@@ -295,9 +295,7 @@ enum Gifts {
     /// A reminder a week before each birthday in the next two months (with your gift ideas in it).
     static func scheduleReminders(_ list: [BirthdayEntry]) {
         let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { reqs in
-            center.removePendingNotificationRequests(withIdentifiers: reqs.map(\.identifier).filter { $0.hasPrefix("bday.") })
-        }
+        var fresh: [UNNotificationRequest] = []
         let allIdeas = Self.ideas
         for b in list.prefix(30) {
             guard let at = Calendar.current.date(byAdding: .day, value: -7, to: b.next).flatMap({ Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: $0) }), at > Date() else { continue }
@@ -306,8 +304,15 @@ enum Gifts {
             let i = allIdeas[b.name] ?? []
             c.body = i.isEmpty ? "Time to think about a card or gift." : "Your gift ideas: " + i.prefix(3).joined(separator: ", ")
             c.userInfo = ["deeplink": "com.keel.app://tool/gifts"]
-            center.addKeel(UNNotificationRequest(identifier: "bday.\(b.name).\(Calendar.current.component(.year, from: b.next))", content: c,
+            fresh.append(UNNotificationRequest(identifier: "bday.\(b.name).\(Calendar.current.component(.year, from: b.next))", content: c,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at), repeats: false)))
+        }
+        // The old ones go first, then the new ones are added: the other way round removed what was just set.
+        let ready = fresh
+        Task {
+            let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("bday.") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            for r in ready { try? await center.addKeel(r) }
         }
     }
 }

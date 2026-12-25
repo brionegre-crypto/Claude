@@ -100,7 +100,8 @@ struct TeamTrainView: View {
     @State private var editingGoal = false
     @State private var goal = 12
 
-    private var share: TeamShareChoice { store.team(teamID)?.me?.share ?? TeamShareChoice() }
+    @State private var picked: TeamShareChoice?          // what you just chose, shown while it's being saved
+    private var share: TeamShareChoice { picked ?? store.team(teamID)?.me?.share ?? TeamShareChoice() }
 
     var body: some View {
         List {
@@ -197,9 +198,11 @@ struct TeamTrainView: View {
             guard let team = store.team(teamID) else { return }
             var s = share
             s[keyPath: path] = on
+            picked = s
             Task {
                 do { try await TeamTraining.setShare(team, s); await load() }
                 catch { UndoCenter.shared.notify("Not saved. Check your connection.") }
+                picked = nil
             }
         })
     }

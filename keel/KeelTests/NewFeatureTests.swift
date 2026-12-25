@@ -371,6 +371,31 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertFalse(SettingsSync.syncs(WorkoutDraft.key))
     }
 
+    @MainActor func testUnfinishedWorkoutIsKept() {
+        let old = UserDefaults.standard.data(forKey: WorkoutDraft.key), history = StrengthStore.sessions
+        defer { UserDefaults.standard.set(old, forKey: WorkoutDraft.key); StrengthStore.sessions = history }
+        var s = workout(); s.exercises[0].sets[0].done = true
+        s.start = Date().addingTimeInterval(-86_400)
+        WorkoutDraft.save(s)
+        WorkoutDraft.settle(keeping: s.id)
+        XCTAssertFalse(StrengthStore.sessions.contains(where: { $0.id == s.id }), "still open")
+        WorkoutDraft.settle()
+        let kept = StrengthStore.sessions.first(where: { $0.id == s.id })
+        XCTAssertNotNil(kept)
+        XCTAssertLessThan(kept?.minutes ?? 999, 30, "the hours since don't count")
+        XCTAssertNil(UserDefaults.standard.data(forKey: WorkoutDraft.key))
+        var empty = workout(); empty.name = "nothing ticked"
+        WorkoutDraft.save(empty); WorkoutDraft.settle()
+        XCTAssertFalse(StrengthStore.sessions.contains(where: { $0.id == empty.id }))
+    }
+
+    func testSigningOutStaysOnThisDevice() {
+        XCTAssertFalse(SettingsSync.syncs("icloud.sync"))
+        XCTAssertFalse(SettingsSync.syncs("kitlocal.account.signedOut"))
+        XCTAssertFalse(SettingsSync.syncs("backup.settingsRestored"))
+        XCTAssertTrue(SettingsSync.syncs("onboarding.done"))
+    }
+
     // MARK: Teams
 
     func testTeamTaskFollowsWhicheverSideMoved() {

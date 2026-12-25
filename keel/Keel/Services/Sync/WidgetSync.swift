@@ -222,6 +222,9 @@ final class AppRouter {
             if let code = q.first(where: { $0.name == "code" })?.value, let host = q.first(where: { $0.name == "host" })?.value,
                code.range(of: #"^[a-f0-9]{24}$"#, options: .regularExpression) != nil, host.hasPrefix("https://") || host.hasPrefix("http://127.0.0.1") {
                 teamInvite = TeamInvite(code: code, host: host)
+            } else if let link = q.first(where: { $0.name == "url" })?.value, let target = URL(string: link), target.scheme == "https" || target.scheme == "http" {
+                // com.keel.app://join?url=…  (Join on the meeting Live Activity or widget): open the call itself
+                UIApplication.shared.open(target)
             }
         case "team":
             // com.keel.app://team?id=…  (tapping a team alert)
@@ -241,12 +244,6 @@ final class AppRouter {
         case "resume":
             // After a meeting: offer the latest save point.
             if let p = SavePoints.latest { SavePointCenter.shared.showing = p }
-        case "join":
-            // From the meeting Live Activity or widget: open the call itself.
-            let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value
-            if let link, let target = URL(string: link), target.scheme == "https" || target.scheme == "http" {
-                UIApplication.shared.open(target)
-            }
         default: return false
         }
         return true

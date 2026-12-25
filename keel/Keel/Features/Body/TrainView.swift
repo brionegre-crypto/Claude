@@ -90,9 +90,26 @@ enum WorkoutDraft {
         guard let s, !s.exercises.isEmpty, let d = try? JSONEncoder().encode(s) else { UserDefaults.standard.removeObject(forKey: key); return }
         UserDefaults.standard.set(d, forKey: key)
     }
+
+    /// A workout you never finished goes into your history with the sets you ticked, instead of vanishing when you start
+    /// another one or half a day passes. `keeping` is the one that's still open.
+    @MainActor static func settle(keeping: UUID? = nil) {
+        guard let d = UserDefaults.standard.data(forKey: key), var s = try? JSONDecoder().decode(StrengthSession.self, from: d), s.id != keeping else { return }
+        save(nil)
+        guard s.setCount > 0, !StrengthStore.sessions.contains(where: { $0.id == s.id }) else { return }
+        // When it ended isn't known: count the sets you did, not the hours since.
+        if s.end == nil { s.end = min(Date(), s.start.addingTimeInterval(Double(max(5, s.setCount * 3)) * 60)) }
+        StrengthStore.sessions = StrengthStore.sessions + [s]
+    }
 }
 
 extension StrengthStore {
+    /// Takes workouts out of your history, and out of Apple Health where Keel put them there.
+    static func delete(_ ids: Set<UUID>) {
+        sessions = sessions.filter { !ids.contains($0.id) }
+        for id in ids { StrengthHealth.remove(id) }
+    }
+
     /// Saves a finished workout everywhere it counts. Nil, or nothing ticked, saves nothing.
     static func finish(_ s: StrengthSession?) {
         WorkoutDraft.save(nil)
@@ -106,7 +123,7 @@ extension StrengthStore {
         StrengthSession(name: r.name, exercises: r.items.map { item in
             let sug = suggestion(item.exerciseId, targetReps: item.reps)
             let w = sug?.weight ?? last(item.exerciseId)?.sets.last?.weight ?? 0
-            return LoggedExercise(exerciseId: item.exerciseId, sets: (0..<item.sets).map { _ in LiftSet(reps: sug?.reps ?? item.reps, weight: w) })
+            return LoggedExercise(exerciseId: item.exerciseId, sets: (0..<max(1, item.sets)).map { _ in LiftSet(reps: sug?.reps ?? item.reps, weight: w) })
         })
     }
 
@@ -321,10 +338,13 @@ struct StrengthHomeView: View {
         sessions = StrengthStore.sessions.sorted { $0.start > $1.start }
         routines = StrengthStore.routines
         draft = WorkoutDraft.current
+        if draft == nil, UserDefaults.standard.data(forKey: WorkoutDraft.key) != nil {
+            WorkoutDraft.settle()
+            sessions = StrengthStore.sessions.sorted { $0.start > $1.start }
+        }
     }
     private func remove(_ idx: IndexSet) {
-        let ids = Set(idx.map { sessions[$0].id })
-        StrengthStore.sessions = StrengthStore.sessions.filter { !ids.contains($0.id) }
+        StrengthStore.delete(Set(idx.map { sessions[$0].id }))
         load()
     }
 
@@ -385,8 +405,7 @@ struct TrainHistoryView: View {
                     .contextMenu { TeamShareButton { .workout(s) } }
             }
                 .onDelete { idx in
-                    let ids = Set(idx.map { sessions[$0].id })
-                    StrengthStore.sessions = StrengthStore.sessions.filter { !ids.contains($0.id) }
+                    StrengthStore.delete(Set(idx.map { sessions[$0].id }))
                     sessions.remove(atOffsets: idx)
                 }
         }
@@ -496,7 +515,7 @@ struct ActiveWorkoutView: View {
             Button("Save it and finish") { finish() }
             Button("Throw it away", role: .destructive) { leave() }
         }
-        .onAppear { spot = WorkoutFlow.next(session) ?? spot; WorkoutDraft.save(session) }
+        .onAppear { WorkoutDraft.settle(keeping: session.id); spot = WorkoutFlow.next(session) ?? spot; WorkoutDraft.save(session) }
         .onChange(of: session) { _, s in WorkoutDraft.save(s) }
         .task(id: restEnds) {
             guard let end = restEnds else { return }
@@ -557,8 +576,10 @@ struct ActiveWorkoutView: View {
             if let s = currentSet {
                 if !ex.bodyweight {
                     BigNumber(value: binding(e.id, s.id, \.weight), unit: StrengthStore.unit, step: StrengthStore.increment, decimals: true)
+                        .id("weight-\(s.id)")          // a new set starts clean: what you typed for the last one doesn't stay on screen
                 }
                 BigNumber(value: reps(e.id, s.id), unit: ex.minutes ? "minutes" : ex.timed ? "seconds" : "reps", step: ex.timed ? 5 : 1, decimals: false)
+                    .id("reps-\(s.id)")
                 if s.done {
                     Button { if let next = WorkoutFlow.next(session, from: spot.exercise) { spot = next } else { finish() } } label: {
                         bigLabel(WorkoutFlow.next(session) == nil ? "Finish workout" : "Next set", "arrow.right")
@@ -581,7 +602,21 @@ struct ActiveWorkoutView: View {
             }
             .font(DS.Font.caption)
             TextField("Note", text: note(e.id), axis: .vertical).font(.callout).padding(12).background(DS.Palette.elevated, in: .rect(cornerRadius: 12))
+        } else if let e = currentExercise { unknown(e) }
+    }
+
+    /// An exercise this device doesn't have (one of someone else's own, or one you deleted).
+    private func unknown(_ e: LoggedExercise) -> some View {
+        VStack(spacing: 12) {
+            Text(e.exerciseId.replacingOccurrences(of: "custom-", with: "").replacingOccurrences(of: "-", with: " ").capitalized).font(DS.Font.title)
+            Text("This exercise isn't in your library on this device.").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+            HStack {
+                Button("Remove it", role: .destructive) { removeExercise(e.id) }
+                if session.exercises.count > 1 && !table { Button("Next exercise") { go(spot.exercise == session.exercises.count - 1 ? -spot.exercise : 1) } }
+            }
+            .buttonStyle(.bordered)
         }
+        .frame(maxWidth: .infinity).bodyCard()
     }
 
     private func bigLabel(_ t: String, _ icon: String) -> some View {
@@ -662,7 +697,7 @@ struct ActiveWorkoutView: View {
                     if !e.note.isEmpty { TextField("Note", text: note(e.id), axis: .vertical).font(.caption) }
                 }
                 .bodyCard()
-            }
+            } else { unknown(e) }
         }
         Button("Add exercises", systemImage: "plus") { adding = true }.buttonStyle(.bordered).controlSize(.large)
     }
@@ -874,7 +909,7 @@ struct NumberField: View {
             .keyboardType(decimals ? .decimalPad : .numberPad).monospacedDigit().focused($on)
             .onAppear { text = show(value) }
             .onChange(of: text) { _, t in if on, let v = Double(t.replacingOccurrences(of: ",", with: ".")) { value = v } }
-            .onChange(of: value) { _, v in if !on { text = show(v) } }
+            .onChange(of: value) { _, v in if !on || Double(text.replacingOccurrences(of: ",", with: ".")) != v { text = show(v) } }
             .onChange(of: on) { _, now in text = now ? "" : show(value) }
             .accessibilityLabel(name).accessibilityValue(value.formatted())
     }

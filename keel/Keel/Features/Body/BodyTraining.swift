@@ -549,6 +549,18 @@ struct IntervalEditor: View {
     }
 }
 
+/// Your music comes back up once the voice has finished.
+final class VoiceHush: NSObject, AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        Task { @MainActor in if !s.isSpeaking { VoiceHush.release() } }
+    }
+    @MainActor static func release() {
+        let session = AVAudioSession.sharedInstance()
+        if FocusSound.shared.playing == .off { try? session.setActive(false, options: .notifyOthersOnDeactivation) }
+        else { try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers]) }       // Keel's own sound carries on
+    }
+}
+
 struct IntervalRunView: View {
     let plan: IntervalPlan
     @Environment(\.dismiss) private var dismiss
@@ -560,6 +572,8 @@ struct IntervalRunView: View {
     @State private var finished = false
     @State private var saved = false
     @State private var synth = AVSpeechSynthesizer()
+    @State private var hush = VoiceHush()
+    @State private var ended: Date?
     @AppStorage("body.intervals.voice") private var voice = true
 
     var body: some View {
@@ -577,8 +591,8 @@ struct IntervalRunView: View {
                 }
             }
         }
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; tick(0) }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Kit.cancel(alertIds); synth.stopSpeaking(at: .immediate) }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; synth.delegate = hush; tick(0) }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; Kit.cancel(alertIds); synth.stopSpeaking(at: .immediate); VoiceHush.release() }
         .onChange(of: scene) { _, p in
             // Off screen, notifications call the changes instead.
             if p == .background { scheduleAlerts() } else if p == .active { Kit.cancel(alertIds) }
@@ -594,7 +608,7 @@ struct IntervalRunView: View {
                 if BodyHealth.available {
                     Button(saved ? "Saved to Apple Health" : "Save to Apple Health", systemImage: saved ? "checkmark" : "heart.fill") {
                         saved = true
-                        StrengthHealth.saveWorkout(.highIntensityIntervalTraining, start: began, end: Date(), kcalPerMinute: 8)
+                        StrengthHealth.saveWorkout(plan.work >= 600 ? .mixedCardio : .highIntensityIntervalTraining, start: began, end: ended ?? Date(), kcalPerMinute: 8)
                     }
                     .buttonStyle(.bordered).disabled(saved)
                     Text("Skip this if your Apple Watch recorded it.").font(.caption).foregroundStyle(DS.Palette.inkSoft)
@@ -641,7 +655,13 @@ struct IntervalRunView: View {
 
     private func tick(_ s: Int) {
         guard !finished else { return }
-        if s >= plan.total { finished = true; resumed = nil; before = Double(plan.total); Haptics.milestone(); say("Done. Nice work."); return }
+        if s >= plan.total {
+            // When it finished, not when you came back to look at it.
+            let now = Date()
+            ended = max(began, now.addingTimeInterval(Double(plan.total) - max(Double(plan.total), elapsed(now))))
+            finished = true; resumed = nil; before = Double(plan.total); Haptics.milestone(); say("Done. Nice work.")
+            return
+        }
         guard let p = plan.phase(at: s), p.start != said else { return }
         said = p.start
         Haptics.start()

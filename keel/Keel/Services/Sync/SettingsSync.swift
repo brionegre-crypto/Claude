@@ -20,7 +20,7 @@ final class SettingsSync {
     static let seededKey = "settingsSync.seeded"        // local only (starts with "settingsSync", denied below)
 
     /// Kept on this device.
-    static let deny: [String] = [
+    nonisolated static let deny: [String] = [
         "settingsSync.", "sync.", "account.adopted", "account.welcome", "kitlocal.", "throttle.", "push.", "keychain.", "mac.", "body.connected", "body.alerted", "body.refresh", "reminders.bridge", "store.split", "calendar.hidden",
         "mail.notified", "mail.retriage", "scanners.", "trips.backfilled", "appointments.scanned",
         "savepoints.", "timer.", "backup.", "mirror.", "briefing.text", "briefing.polishedAt",
@@ -35,10 +35,12 @@ final class SettingsSync {
         "focus.block.", "focus.screenTime.", "lag.",      // this device's own speed log
         // Which notification address this device registered for shared spaces (each device has its own).
         "crew.push.",
+        // Signing out, or turning iCloud sync off, is about this device: synced, it switched sync off on all of them.
+        "icloud.sync",
     ]
 
     /// Keel's own settings start with a lowercase letter; iOS and its frameworks use NS…, Apple…, com.apple… and so on.
-    static func syncs(_ key: String) -> Bool {
+    nonisolated static func syncs(_ key: String) -> Bool {
         // iCloud allows keys of at most 64 bytes ("s:" + the setting's name).
         guard let first = key.first, first.isLowercase, !key.hasPrefix("com."), key.utf8.count <= 60 else { return false }
         return !deny.contains { key == $0 || key.hasPrefix($0) }
@@ -62,7 +64,12 @@ final class SettingsSync {
         // The first time on a device: your iPhone's settings win; a new Mac or iPad takes what's already in iCloud.
         // A new iPhone that found your account takes iCloud's settings too, rather than overwriting them with blanks.
         let adopted = defaults.bool(forKey: KeelAccount.adoptedKey)
-        if firstTime && UIDevice.current.userInterfaceIdiom == .phone && !adopted {
+        if defaults.bool(forKey: KeelBackup.settingsKey) {
+            // Just restored from a backup: what you restored wins over what's in iCloud.
+            defaults.removeObject(forKey: KeelBackup.settingsKey)
+            push(overwrite: true, deleteMissing: false)
+            pull(nil, onlyMissing: true)
+        } else if firstTime && UIDevice.current.userInterfaceIdiom == .phone && !adopted {
             push(overwrite: true, deleteMissing: false)
             pull(nil, onlyMissing: true)
         } else {

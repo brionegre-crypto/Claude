@@ -5,6 +5,7 @@ import WidgetKit
 
 @main
 struct KeelWatchApp: App {
+    @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var delegate
     @State private var store = WatchStore.shared
     var body: some Scene {
         WindowGroup {

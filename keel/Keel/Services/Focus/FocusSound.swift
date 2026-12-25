@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import CoreAudioTypes
 #if canImport(CoreAudio)
 import CoreAudio        // where the Mac keeps UnsafeMutableAudioBufferListPointer
@@ -172,12 +173,59 @@ final class FocusSound {
         }
     }
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let generator = Generator()
     private var node: AVAudioSourceNode?
     private(set) var playing: Kind = .off
 
     private var fading: Task<Void, Never>?
+    private var interrupted = false      // a call or an alarm has the sound for now
+    private var unplugged = false        // your headphones came off: never carry on out loud by itself
+
+    private init() {
+        let n = NotificationCenter.default
+        n.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let began = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
+            Task { @MainActor in
+                FocusSound.shared.interrupted = began
+                if !began { FocusSound.shared.revive() }
+            }
+        }
+        n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            guard note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+            Task { @MainActor in if FocusSound.shared.playing != .off { FocusSound.shared.unplugged = true } }
+        }
+        // A new speaker or headphones stops the engine; it needs connecting again.
+        n.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { note in
+            let from = (note.object as? AVAudioEngine).map { ObjectIdentifier($0) }
+            Task { @MainActor in
+                guard from == ObjectIdentifier(FocusSound.shared.engine) else { return }
+                try? await Task.sleep(for: .milliseconds(300))
+                FocusSound.shared.revive(reconnect: true)
+            }
+        }
+        n.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                let s = FocusSound.shared
+                s.engine = AVAudioEngine(); s.node = nil; s.interrupted = false
+                s.revive()
+            }
+        }
+        // iOS doesn't always say when an interruption is over; coming back to Keel means it is.
+        n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in FocusSound.shared.interrupted = false; FocusSound.shared.revive() }
+        }
+    }
+
+    /// Carries on after something stopped the sound (it used to stay silent while the screen said it was playing).
+    private func revive(reconnect: Bool = false) {
+        guard playing != .off, !interrupted, !unplugged, !engine.isRunning || reconnect else { return }
+        // Not while something is recording: that would take the microphone away from it.
+        let using = AVAudioSession.sharedInstance().category
+        guard using != .record, using != .playAndRecord else { return }
+        if reconnect, let node { engine.stop(); engine.detach(node); self.node = nil }
+        try? run()
+    }
 
     /// `level` turns this sound down under a voice (1 = the usual loudness).
     func play(_ kind: Kind, level: Float = 1) {
@@ -189,6 +237,16 @@ final class FocusSound {
         generator.volume = 0.35 * level
         if playing == .off { generator.gain = 0 }
         generator.target = 1
+        unplugged = false; interrupted = false
+        do {
+            try run()
+            playing = kind
+        } catch {
+            playing = .off
+        }
+    }
+
+    private func run() throws {
         if node == nil {
             let format = engine.outputNode.inputFormat(forBus: 0)
             generator.sampleRate = format.sampleRate > 0 ? format.sampleRate : 44_100
@@ -208,15 +266,10 @@ final class FocusSound {
                            format: AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1))
             node = source
         }
-        generator.step = Float(1 / (generator.sampleRate * 1.5))          // a second and a half to full loudness
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try AVAudioSession.sharedInstance().setActive(true)
-            if !engine.isRunning { try engine.start() }
-            playing = kind
-        } catch {
-            playing = .off
-        }
+        if fading == nil { generator.step = Float(1 / (generator.sampleRate * 1.5)) }          // a second and a half to full loudness
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning { try engine.start() }
     }
 
     /// Changes the pulse of a Boost sound that's already playing.

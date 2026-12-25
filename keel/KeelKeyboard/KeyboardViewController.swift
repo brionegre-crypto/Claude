@@ -423,6 +423,8 @@ final class KeyboardModel {
         Task { @MainActor in
             defer { rewriting = false }
             guard let out = await KeyboardAI.rewrite(target, mode) else { note = "Couldn't rewrite that. Try again."; return }
+            // You typed on while it was thinking: rewriting now would delete the wrong words.
+            if selected.isEmpty, !(proxy.documentContextBeforeInput ?? "").hasSuffix(target) { note = "The text changed. Try again."; return }
             if selected.isEmpty { for _ in 0..<target.count { proxy.deleteBackward() } }
             proxy.insertText(out)                                   // replaces the selection when there is one
             undoRewrite = (target, out); canUndoRewrite = true; note = nil

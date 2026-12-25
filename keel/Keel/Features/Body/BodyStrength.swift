@@ -860,20 +860,35 @@ enum StrengthStore {
         return d.appendingPathComponent("strength.json")
     }
     private static var cached: [StrengthSession]?
+    private static var damaged = false
+    private static let disk = DispatchQueue(label: "keel.strength", qos: .utility)
+    /// One workout that can't be read never hides the others.
+    private struct Lossy: Decodable { var session: StrengthSession?; init(from d: Decoder) throws { session = try? StrengthSession(from: d) } }
 
     static var sessions: [StrengthSession] {
         get {
             if let cached { return cached }
-            let s = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([StrengthSession].self, from: $0) } ?? []
+            guard FileManager.default.fileExists(atPath: url.path) else { cached = []; return [] }
+            // There but unreadable (the iPhone is still locked, or a damaged file): nothing is remembered, so it's tried again.
+            guard let d = try? Data(contentsOf: url), let all = try? JSONDecoder().decode([Lossy].self, from: d) else { return [] }
+            let s = all.compactMap(\.session)
+            damaged = s.count != all.count
             cached = s
             return s
         }
         set {
+            // Never written over a history that couldn't be read: that file is kept beside the new one.
+            if damaged || (cached == nil && FileManager.default.fileExists(atPath: url.path)) {
+                let copy = url.deletingLastPathComponent().appendingPathComponent("strength-unread-\(Int(Date().timeIntervalSince1970)).json")
+                try? FileManager.default.copyItem(at: url, to: copy)
+                damaged = false
+            }
             cached = newValue
             lastCache = nil; bestsCache = nil; fatigueCache = nil
             let copy = newValue, file = url
             // Write in the background so finishing a workout never waits on the disk.
-            Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(copy) { try? d.write(to: file, options: .atomic) } }
+            // One at a time, so two quick changes can't land in the wrong order.
+            disk.async { if let d = try? JSONEncoder().encode(copy) { try? d.write(to: file, options: .atomic) } }
         }
     }
 

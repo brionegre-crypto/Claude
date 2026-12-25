@@ -106,6 +106,7 @@ struct TeamChatView: View {
     @State private var editing: TeamMessage?
     @State private var sending = false
     @State private var error: String?
+    @State private var offline = false                  // the error showing is about loading, not about something you sent
     @State private var openThread: Int?
     @State private var searching = false
     @State private var search = ""
@@ -337,9 +338,10 @@ struct TeamChatView: View {
         let text = item == nil ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         guard item != nil || !text.isEmpty else { return }
         sending = true; defer { sending = false }
+        let was = item == nil ? editing : nil
         if item == nil { draft = "" }
         do {
-            if item == nil, let e = editing {
+            if let e = was {
                 editing = nil
                 merge([try await TeamChatAPI.touch(place, e.id, ["text": text])])
             } else {
@@ -347,7 +349,8 @@ struct TeamChatView: View {
             }
             Haptics.tap(); error = nil
         } catch {
-            if item == nil && draft.isEmpty { draft = text }
+            if item == nil { draft = draft.isEmpty ? text : text + "\n" + draft; editing = was }
+            offline = false
             self.error = "Not sent. " + error.localizedDescription
         }
     }
@@ -389,7 +392,8 @@ struct TeamChatView: View {
 
     private func merge(_ fresh: [TeamMessage]) {
         guard !fresh.isEmpty else { return }
-        messages = TeamChatView.merged(messages, fresh)
+        let now = TeamChatView.merged(messages, fresh)
+        if now != messages { messages = now }
         if let last = messages.last?.id, last > newest { newest = last }
     }
     /// New and changed messages put in place. A deleted one goes, unless people replied to it.
@@ -407,9 +411,9 @@ struct TeamChatView: View {
             let changed = p.messages.filter { m in !messages.contains(m) }
             if !changed.isEmpty { merge(changed) }
             if p.last > 0 { store.read(team, channel, last: p.last) }
-            error = nil
+            if offline { error = nil; offline = false }          // "Not sent" stays until you've seen it
         } catch {
-            if messages.isEmpty { self.error = error.localizedDescription }
+            if messages.isEmpty { self.error = error.localizedDescription; offline = true }
         }
     }
     private func older() async {

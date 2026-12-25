@@ -173,6 +173,9 @@ final class TeamStore {
     private(set) var lastError: String?
     private(set) var loaded = false
     @ObservationIgnored private var refreshing: Task<Void, Never>?
+    /// Changes made here, and ones still on their way to the server. An answer that set out before them is out of date.
+    @ObservationIgnored private var edits = 0
+    @ObservationIgnored private var sending = 0
 
     var groups: [Team] { teams.filter { !$0.isDM } }
     var chats: [Team] { teams.filter { $0.isDM }.sorted { ($0.channels?.first?.last?.at ?? 0) > ($1.channels?.first?.last?.at ?? 0) } }
@@ -208,9 +211,18 @@ final class TeamStore {
     private struct Lossy: Decodable { var team: Team?; init(from d: Decoder) throws { team = try? Team(from: d) } }
 
     private func load() async {
-        guard Crew.available else { if !teams.isEmpty, !KeelRuntime.isDemo { clear() }; return }
+        // Not signed in, or the iPhone hasn't been unlocked since it restarted, so the sign-in can't be read yet. Signing
+        // out clears your teams itself.
+        guard Crew.available else { return }
         do {
-            let home = try await TeamServer.get(Home.self, "crew/home")
+            var home: Home?
+            for _ in 0..<4 {
+                let before = edits
+                let answer = try await TeamServer.get(Home.self, "crew/home")
+                if edits == before && sending == 0 { home = answer; break }
+                try? await Task.sleep(for: .milliseconds(600))          // you changed something meanwhile: ask again
+            }
+            guard let home else { return }
             let got = home.teams.compactMap(\.team)
             let keep = teams.filter { t in home.missed.contains(t.id) && !got.contains(where: { $0.id == t.id }) }
             set(got + keep)
@@ -240,6 +252,7 @@ final class TeamStore {
     func take(_ data: Data) {
         guard var t = try? JSONDecoder().decode(Team.self, from: data), !t.id.isEmpty else { return }
         t.url = t.url ?? team(t.id)?.url
+        edits += 1
         set(teams.map { $0.id == t.id ? t : $0 })
     }
 
@@ -249,8 +262,13 @@ final class TeamStore {
         guard let i = all.firstIndex(where: { $0.id == team }), let c = all[i].channels?.firstIndex(where: { $0.id == channel }) else { return }
         guard all[i].channels?[c].unread != 0 || all[i].channels?[c].mentions != 0 else { return }
         all[i].channels?[c].unread = 0; all[i].channels?[c].mentions = 0
+        edits += 1
         set(all)
-        Task { _ = try? await TeamServer.post("space/\(team)/read", ["channel": channel, "last": last]) }
+        sending += 1
+        Task {
+            _ = try? await TeamServer.post("space/\(team)/read", ["channel": channel, "last": last])
+            sending -= 1; edits += 1
+        }
     }
 
     /// Ticks a team task everywhere: shown now, sent after, put back if it couldn't be.
@@ -258,9 +276,17 @@ final class TeamStore {
         change(team, task.id) { $0.status = done ? "done" : "todo"; $0.updated = Date().timeIntervalSince1970 * 1000 }
         Haptics.tap()
         Task {
-            do { try await TeamStore.set(team, project: task.project, task: task.id, "status", done ? "done" : "todo") }
-            catch { change(team, task.id) { $0.status = task.status }; UndoCenter.shared.notify("Not saved. Check your connection.") }
+            if await send(team, task, done) { TeamLinks.reconcile() }              // your own copy of it follows
+            else { change(team, task.id) { $0.status = task.status }; UndoCenter.shared.notify("Not saved. Check your connection.") }
         }
+    }
+    /// Tells the team, then shows it here. False when it didn't get there.
+    func send(_ team: String, _ task: TeamTodo, _ done: Bool) async -> Bool {
+        sending += 1
+        defer { sending -= 1; edits += 1 }
+        do { try await TeamStore.set(team, project: task.project, task: task.id, "status", done ? "done" : "todo") } catch { return false }
+        change(team, task.id) { $0.status = done ? "done" : "todo" }
+        return true
     }
     static func set(_ team: String, project: String, task: String, _ field: String, _ value: String) async throws {
         try await TeamServer.post("space/\(team)/projects/\(project)/ops", ["ops": [["op": "set", "id": task, "field": field, "value": value]]])
@@ -269,6 +295,7 @@ final class TeamStore {
         var all = teams
         guard let i = all.firstIndex(where: { $0.id == team }), let t = all[i].tasks?.firstIndex(where: { $0.id == task }), var it = all[i].tasks?[t] else { return }
         edit(&it); all[i].tasks?[t] = it
+        edits += 1
         set(all)
     }
 
@@ -336,7 +363,9 @@ enum TeamLinks {
         for (id, link) in all {
             guard let uuid = UUID(uuidString: id), let team = TeamStore.shared.team(link.team) else { continue }     // not loaded on this device yet
             var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == uuid }); d.fetchLimit = 1
-            guard let mine = try? ctx.fetch(d).first else { continue }
+            guard let found = try? ctx.fetch(d) else { continue }
+            guard let mine = found.first else { gone.insert(link.ref); continue }
+            gone.remove(link.ref)
             guard let theirs = team.tasks?.first(where: { $0.id == link.ref }) else {
                 if !link.done && !mine.isDone { missing.append((uuid, link)) }
                 continue
@@ -353,8 +382,11 @@ enum TeamLinks {
     }
     /// Agreed only once the team has it, so a tick made offline is sent again later and never undone.
     private static func tell(_ id: String, _ link: Link, _ task: TeamTodo, _ done: Bool) {
+        guard telling.insert(id).inserted else { return }
         Task {
-            guard (try? await TeamStore.set(link.team, project: task.project, task: task.id, "status", done ? "done" : "todo")) != nil else { return }
+            let sent = await TeamStore.shared.send(link.team, task, done)
+            telling.remove(id)
+            guard sent else { return }
             all[id]?.done = done
             await TeamStore.shared.refresh()
         }
@@ -376,5 +408,8 @@ enum TeamLinks {
         Task { reconcile() }
     }
     /// Team tasks that are already on your own list, so they don't show twice.
-    static var refs: Set<String> { Set(all.values.map(\.ref)) }
+    static var refs: Set<String> { Set(all.values.map(\.ref)).subtracting(gone) }
+    /// Shared tasks whose own copy isn't on this device (you deleted it): the team's shows instead.
+    private static var gone: Set<String> = []
+    private static var telling: Set<String> = []
 }

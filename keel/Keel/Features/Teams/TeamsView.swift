@@ -405,6 +405,7 @@ struct TeamPeopleView: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var error: String?
+    @State private var picked: [String: String] = [:]     // what you chose, shown while it's being saved
 
     var body: some View {
         List {
@@ -497,11 +498,11 @@ struct TeamPeopleView: View {
             .disabled(!t.isAdmin)
         }
     }
-    private func pick(_ now: String, _ key: String) -> Binding<String> { Binding(get: { now }, set: { set("settings", [key: $0]) }) }
+    private func pick(_ now: String, _ key: String) -> Binding<String> { Binding(get: { picked[key] ?? now }, set: { picked[key] = $0; set("settings", [key: $0]) }) }
 
     private func alerts(_ t: Team) -> some View {
         Section {
-            Picker("Notify me about", selection: Binding(get: { t.me?.notify ?? "all" }, set: { set("me", ["notify": $0]) })) {
+            Picker("Notify me about", selection: Binding(get: { picked["notify"] ?? t.me?.notify ?? "all" }, set: { picked["notify"] = $0; set("me", ["notify": $0]) })) {
                 Text("Everything").tag("all"); Text("Mentions and my tasks").tag("mentions"); Text("Nothing").tag("none")
             }
         } header: { Text("Alerts from this team") }
@@ -523,6 +524,7 @@ struct TeamPeopleView: View {
         Task {
             do { store.take(try await TeamServer.post("space/\(teamID)/\(path)", body)); Haptics.success() }
             catch { self.error = error.localizedDescription }
+            for k in body.keys { picked[k] = nil }
         }
     }
     private func leave() {

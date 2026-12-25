@@ -26,6 +26,9 @@ final class KeelAccount {
     /// instead of overwriting them, and says "Welcome back" while your things arrive.
     static let adoptedKey = "account.adopted"
     static let welcomeKey = "account.welcome"
+    /// Signed out on this device only (never synced): your other devices stay signed in.
+    static let signedOutKey = "kitlocal.account.signedOut"
+    private static var signedOutHere: Bool { UserDefaults.standard.bool(forKey: signedOutKey) }
 
     /// Automatic sign-in, run once at launch before your data opens. A new iPhone, iPad or Mac on the same
     /// Apple Account finds your Keel account in iCloud Keychain (or your synced settings) and turns iCloud sync
@@ -33,7 +36,7 @@ final class KeelAccount {
     /// A device that already decided (signed in, signed out, or turned sync off) is left alone.
     static func adoptExistingAccount() {
         let d = UserDefaults.standard
-        guard d.object(forKey: KeelStore.syncKey) == nil,
+        guard !signedOutHere, d.object(forKey: KeelStore.syncKey) == nil,
               FileManager.default.ubiquityIdentityToken != nil else { return }       // signed in to iCloud here
         let kvs = NSUbiquitousKeyValueStore.default
         kvs.synchronize()
@@ -56,7 +59,7 @@ final class KeelAccount {
     }
 
     private init() {
-        userID = KeychainStore.read(Self.userKey)
+        userID = Self.signedOutHere ? nil : KeychainStore.read(Self.userKey)
         name = UserDefaults.standard.string(forKey: "keel.account.name") ?? ""
         email = UserDefaults.standard.string(forKey: "keel.account.email") ?? ""
     }
@@ -70,6 +73,7 @@ final class KeelAccount {
             return
         }
         userID = cred.user
+        UserDefaults.standard.removeObject(forKey: Self.signedOutKey)
         KeychainStore.save(cred.user, for: Self.userKey)
         // Apple shares the name and email only the first time; keep them.
         let full = [cred.fullName?.givenName, cred.fullName?.familyName].compactMap { $0 }.joined(separator: " ")
@@ -78,6 +82,8 @@ final class KeelAccount {
         if hasExistingSetup { UserDefaults.standard.set(true, forKey: Self.adoptedKey) }     // signing in to an account you already use
         // Turn on iCloud sync; it starts the next time Keel opens.
         UserDefaults.standard.set(true, forKey: KeelStore.syncKey)
+        // The switch itself stays on this device; this tells a brand-new device there is an account to find.
+        NSUbiquitousKeyValueStore.default.set(true, forKey: SettingsSync.prefix + KeelStore.syncKey)
         Haptics.success()
         if let tokenData = cred.identityToken, let token = String(data: tokenData, encoding: .utf8) {
             await connectServer(identityToken: token)
@@ -121,7 +127,7 @@ final class KeelAccount {
     /// If you stop using Sign in with Apple for Keel (Settings → Apple Account), sign out here too.
     func checkCredential() async {
         // Signed in on another device since Keel opened: pick it up here too (iCloud Keychain brought it over).
-        if userID == nil, let id = KeychainStore.read(Self.userKey) {
+        if userID == nil, !Self.signedOutHere, let id = KeychainStore.read(Self.userKey) {
             userID = id
             if UserDefaults.standard.object(forKey: KeelStore.syncKey) == nil {
                 UserDefaults.standard.set(true, forKey: KeelStore.syncKey)
@@ -130,7 +136,8 @@ final class KeelAccount {
         }
         guard let id = userID else { return }
         let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: id)
-        if state == .revoked || state == .notFound { signOut() }
+        // Only when you turned it off. "Not found" also comes back when Apple can't say (offline, a new device).
+        if state == .revoked { signOut() }
     }
 
     func refreshICloudStatus() async {
@@ -145,11 +152,12 @@ final class KeelAccount {
         }
     }
 
-    /// Signs this device out of the account. Your data stays on the device; sync stops after Keel restarts.
+    /// Signs this device out of the account; your other devices stay signed in. Your data stays on the device; sync
+    /// stops after Keel restarts.
     func signOut() {
         TeamStore.shared.clear()                     // teams belong to the account, not the device
         userID = nil
-        KeychainStore.delete(Self.userKey)
+        UserDefaults.standard.set(true, forKey: Self.signedOutKey)
         UserDefaults.standard.set(false, forKey: KeelStore.syncKey)
         UserDefaults.standard.removeObject(forKey: Self.adoptedKey)
     }
@@ -168,6 +176,8 @@ final class KeelAccount {
             if let base = KeelServer.baseURL { KeelServer.save(address: base.absoluteString, accessCode: "") }
         }
         signOut()
+        KeychainStore.delete(Self.userKey)           // the account is gone, so every device forgets it
+        NSUbiquitousKeyValueStore.default.removeObject(forKey: SettingsSync.prefix + KeelStore.syncKey)
         // The server no longer holds your booking page or push address, so turn those off here too.
         UserDefaults.standard.set(false, forKey: BookingLink.onKey)
         UserDefaults.standard.removeObject(forKey: BookingLink.urlKey)

@@ -190,23 +190,35 @@ enum StrengthHealth {
     static func save(_ s: StrengthSession) {
         guard on else { return }
         // About 5 kcal a minute for weight training, as a conservative estimate.
-        saveWorkout(.traditionalStrengthTraining, start: s.start, end: s.end ?? Date(), kcalPerMinute: 5)
+        saveWorkout(.traditionalStrengthTraining, start: s.start, end: s.end ?? Date(), kcalPerMinute: 5, id: s.id)
     }
 
-    static func saveWorkout(_ type: HKWorkoutActivityType, start: Date, end: Date, kcalPerMinute: Double) {
+    /// Deleted in Keel: Keel's copy in Apple Health goes too. (Workouts from your Watch or other apps are never touched.)
+    static func remove(_ id: UUID) {
         guard BodyHealth.available, !KeelRuntime.isTesting else { return }
+        let mine = HKQuery.predicateForObjects(withMetadataKey: HKMetadataKeyExternalUUID, operatorType: .equalTo, value: id.uuidString)
+        let types: [HKObjectType] = [HKObjectType.workoutType(), HKQuantityType(.activeEnergyBurned)]
+        for t in types where BodyHealth.store.authorizationStatus(for: t) == .sharingAuthorized {
+            BodyHealth.store.deleteObjects(of: t, predicate: mine) { _, _, _ in }
+        }
+    }
+
+    static func saveWorkout(_ type: HKWorkoutActivityType, start: Date, end: Date, kcalPerMinute: Double, id: UUID? = nil) {
+        guard end > start, BodyHealth.available, !KeelRuntime.isTesting else { return }
         Task {
             let store = BodyHealth.store
             try? await store.requestAuthorization(toShare: [HKObjectType.workoutType(), HKQuantityType(.activeEnergyBurned)], read: [])
             let config = HKWorkoutConfiguration()
             config.activityType = type
             let b = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+            let tag: [String: Any] = id.map { [HKMetadataKeyExternalUUID: $0.uuidString] } ?? [:]      // so it can be found again if you delete it
             do {
                 try await b.beginCollection(at: start)
                 let kcal = HKQuantitySample(type: HKQuantityType(.activeEnergyBurned),
                                             quantity: HKQuantity(unit: .kilocalorie(), doubleValue: max(1, end.timeIntervalSince(start) / 60) * kcalPerMinute),
-                                            start: start, end: end)
+                                            start: start, end: end, metadata: tag)
                 try await b.addSamples([kcal])
+                if !tag.isEmpty { try await b.addMetadata(tag) }
                 try await b.endCollection(at: end)
                 _ = try await b.finishWorkout()
             } catch {

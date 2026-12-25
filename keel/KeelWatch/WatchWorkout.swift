@@ -100,10 +100,10 @@ final class WatchWorkout: NSObject {
     }
 
     func end() async {
-        guard let session, let builder, state == .running || state == .paused else { return }
+        guard let builder, state == .running || state == .paused else { return }
         finalTime = builder.elapsedTime
         state = .saving
-        session.end()
+        session?.end()
         do {
             try await builder.endCollection(at: Date())
             _ = try await builder.finishWorkout()
@@ -152,12 +152,34 @@ final class WatchWorkout: NSObject {
     private func changed(to s: HKWorkoutSessionState) {
         if s == .paused, state == .running { state = .paused; lastSample = nil }
         if s == .running, state == .paused { state = .running }
+        // Ended by the Watch itself (another app started a workout, say): save what there is.
+        if s == .ended || s == .stopped { Task { await end() } }
     }
 
     private func failed() {
-        session = nil; builder = nil
-        problem = "The workout stopped unexpectedly."
-        state = .done
+        guard state == .running || state == .paused else { return }
+        Task { await end() }                                    // keep everything up to here
+    }
+
+    /// Keel was closed mid-workout (a crash or a restart): the Watch hands the same workout back.
+    func recover() {
+        guard state == .idle else { return }
+        store.recoverActiveWorkoutSession { found, _ in
+            guard let found else { return }
+            Task { @MainActor in self.carryOn(found) }
+        }
+    }
+    private func carryOn(_ s: HKWorkoutSession) {
+        guard state == .idle else { return }
+        reset()
+        let config = s.workoutConfiguration
+        let same = WatchSport.all.filter { $0.type == config.activityType }
+        sport = same.first(where: { $0.outdoors == (config.locationType == .outdoor) }) ?? same.first ?? WatchSport.all.last
+        let b = s.associatedWorkoutBuilder()
+        b.dataSource = HKLiveWorkoutDataSource(healthStore: store, workoutConfiguration: config)
+        s.delegate = self; b.delegate = self
+        session = s; builder = b
+        state = s.state == .paused ? .paused : .running
     }
 }
 
@@ -172,6 +194,10 @@ extension WatchWorkout: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate {
         Task { @MainActor in self.update() }
     }
     nonisolated func workoutBuilderDidCollectEvent(_ b: HKLiveWorkoutBuilder) {}
+}
+
+final class WatchAppDelegate: NSObject, WKApplicationDelegate {
+    func handleActiveWorkoutRecovery() { Task { @MainActor in WatchWorkout.shared.recover() } }
 }
 
 struct WorkoutPage: View {
