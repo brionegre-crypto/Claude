@@ -1,6 +1,8 @@
 import Foundation
+import CryptoKit
 import SwiftData
 import EventKit
+import UIKit
 import UserNotifications
 
 /// Keeps the Keel backend's Claude connector (MCP) in step with the phone:
@@ -20,10 +22,95 @@ enum ClaudeBridge {
         return r
     }
 
-    static func uploadSnapshot(ctx: ModelContext) async {
-        guard !AIRouter.shared.privateMode else { return }   // private mode: nothing leaves the phone
+    // MARK: Staying in step with Claude
+    //
+    // On opening Keel, every five minutes while it's open, and as you leave: do what Claude asked for, then send a
+    // fresh copy if anything changed. It used to wait for the whole-library jobs, which could be hours.
+
+    nonisolated static let sentKey = "sync.claude.sent"            // when the last copy went ("sync." stays on this device)
+    private static let doneKey = "sync.claude.done"
+    private static var lastRefresh = Date.distantPast
+    private static var loop: Task<Void, Never>?
+    private static var line: Task<Bool, Never>?
+    private static var lastDigest = "", lastSent = Date.distantPast
+    private static var noteText: [UUID: (at: Date, text: String)] = [:]
+
+    /// Keel came on screen.
+    static func opened(ctx: ModelContext) {
+        guard !KeelRuntime.isDemo else { return }
+        loop?.cancel()
+        loop = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))              // what you can see comes first
+            while !Task.isCancelled {
+                await refresh(ctx: ctx)
+                try? await Task.sleep(for: .seconds(300))
+            }
+        }
+    }
+
+    /// You're leaving, maybe for the Claude app: send now, in the time iPhone gives an app as it leaves.
+    static func left(ctx: ModelContext) {
+        guard !KeelRuntime.isDemo else { return }
+        loop?.cancel(); loop = nil
+        noteText = [:]                                          // off screen: read every page again
+        final class Token: @unchecked Sendable { var id: UIBackgroundTaskIdentifier = .invalid }
+        let token = Token()
+        token.id = UIApplication.shared.beginBackgroundTask(withName: "keel.claude") {
+            UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid
+        }
+        Task { @MainActor in
+            await uploadSnapshot(ctx: ctx)
+            if token.id != .invalid { UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid }
+        }
+    }
+
+    /// At most once a minute, however many places ask.
+    static func refresh(ctx: ModelContext) async {
+        guard Date().timeIntervalSince(lastRefresh) > 60 else { return }
+        lastRefresh = Date()
+        await applyQueuedActions(ctx: ctx)
+        await uploadSnapshot(ctx: ctx)
+    }
+
+    /// Sends a copy of your day, one at a time and in order, so an older copy never lands on top of a newer one.
+    /// Skipped when nothing changed in the last hour, unless `force`. Returns whether Claude's copy is up to date.
+    @discardableResult
+    static func uploadSnapshot(ctx: ModelContext, force: Bool = false) async -> Bool {
+        let before = line
+        let mine = Task { @MainActor in
+            _ = await before?.value
+            return await send(ctx: ctx, force: force)
+        }
+        line = mine
+        return await mine.value
+    }
+
+    private struct Copy: @unchecked Sendable { let value: [String: Any] }
+
+    /// Lets the screen draw between the parts while you're using Keel.
+    private static func pause() async {
+        if UIApplication.shared.applicationState == .active { try? await Task.sleep(for: .milliseconds(40)) } else { await Task.yield() }
+    }
+
+    /// A page's text is worked out again only when the page changed.
+    private static func text(of n: Note) -> String {
+        if let had = noteText[n.id], had.at == n.updatedAt { return had.text }
+        let t = String(n.plainText.prefix(2_500))
+        noteText[n.id] = (at: n.updatedAt, text: t)
+        return t
+    }
+
+    private static func send(ctx: ModelContext, force: Bool) async -> Bool {
+        guard !AIRouter.shared.privateMode, KeychainStore.read("keel.session") != nil else { return false }   // private mode: nothing leaves the phone
+        await pause()
+        let pages = await noteCopies(ctx)
+        await pause()
+        let emails = recentEmails(ctx: ctx)
+        await pause()
+        let contacts = people(ctx: ctx)
+        let calendar = upcomingEvents()
+        await pause()
         let tasks = (try? ctx.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { !$0.isDone }))) ?? []
-        let notes = ((try? ctx.fetch(FetchDescriptor<Note>())) ?? []).filter { !$0.isLocked }
         let promises = ((try? ctx.fetch(FetchDescriptor<Commitment>())) ?? []).filter { $0.status == .open }
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
         let snapshot: [String: Any] = [
@@ -39,21 +126,64 @@ enum ClaudeBridge {
                 "promise": $0.promise, "to": $0.displayName, "quote": $0.quote,
                 "due": $0.dueDate?.ISO8601Format() ?? "", "overdue": $0.isOverdue,
             ] as [String: Any] },
-            "notes": notes.filter { !$0.isTemplate }.sorted { $0.updatedAt > $1.updatedAt }.prefix(800)
-                .map { ["title": $0.title, "folder": $0.folder ?? "", "text": String($0.plainText.prefix(2_500))] },
-            "calendar": upcomingEvents(),
-            "emails": recentEmails(ctx: ctx),
+            "notes": pages,
+            "calendar": calendar,
+            "emails": emails,
             "body": bodySummary(),
             "meds": medsToday(ctx: ctx),
-            "people": people(ctx: ctx),
+            "people": contacts,
             "top3": top3(),
             "routines": routines(),
             // Tells the server this Keel knows these, and whether you allow them.
             "can": ["delete_tasks": mayDeleteTasks, "add_routine": mayAddRoutines, "delete_routines": mayDeleteRoutines],
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: snapshot),
-              let req = request("snapshot", method: "POST", body: data) else { return }
-        _ = try? await URLSession.shared.data(for: req)
+        // Packing a few megabytes happens off the screen's thread.
+        let copy = Copy(value: snapshot)
+        let packed = await Task.detached(priority: .utility) { () -> (Data, String)? in
+            guard let d = try? JSONSerialization.data(withJSONObject: copy.value, options: [.sortedKeys]) else { return nil }
+            return (d, digest(d))
+        }.value
+        guard let packed, !AIRouter.shared.privateMode else { return false }
+        if !force, packed.1 == lastDigest, Date().timeIntervalSince(lastSent) < 3600 { return true }
+        guard let req = request("snapshot", method: "POST", body: packed.0),
+              let (_, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }        // tried again next time
+        lastDigest = packed.1
+        lastSent = Date()
+        UserDefaults.standard.set(lastSent.timeIntervalSince1970, forKey: sentKey)
+        return true
+    }
+
+    nonisolated static func digest(_ d: Data) -> String {
+        SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func noteCopies(_ ctx: ModelContext) async -> [[String: Any]] {
+        var d = FetchDescriptor<Note>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+        d.fetchLimit = 1_000
+        let all = (try? ctx.fetch(d)) ?? []
+        var out: [[String: Any]] = [], keep = Set<UUID>(), fresh = 0
+        for n in all where out.count < 800 {
+            if n.isDeleted || n.modelContext == nil { continue }        // deleted during a pause
+            if n.isLocked || n.isTemplate { continue }
+            if noteText[n.id]?.at != n.updatedAt { fresh += 1 }
+            out.append(["title": n.title, "folder": n.folder ?? "", "text": text(of: n)])
+            keep.insert(n.id)
+            if fresh >= 25 { fresh = 0; await pause() }                 // a big library never holds up the screen
+        }
+        noteText = noteText.filter { keep.contains($0.key) }
+        return out
+    }
+
+    /// The server's queue can be read twice within a minute. Each request from Claude is done once.
+    nonisolated static func unseen(_ actions: [[String: Any]], done: [String]) -> (todo: [[String: Any]], done: [String]) {
+        var seen = done, todo: [[String: Any]] = []
+        for a in actions {
+            guard a["at"] != nil, let d = try? JSONSerialization.data(withJSONObject: a, options: [.sortedKeys]) else { todo.append(a); continue }
+            let id = digest(d)
+            if !seen.contains(id) { seen.append(id); todo.append(a) }
+        }
+        return (todo: todo, done: Array(seen.suffix(300)))
     }
 
     // MARK: What Claude may change (Settings → Use Keel in Claude)
@@ -154,7 +284,7 @@ enum ClaudeBridge {
 
     private static func medsToday(ctx: ModelContext) -> [[String: Any]] {
         let meds = ((try? ctx.fetch(FetchDescriptor<Medication>())) ?? []).filter(\.isActive)
-        let doses = (try? ctx.fetch(FetchDescriptor<MedDose>())) ?? []
+        let doses = RecentData.doses(ctx)                 // today's; the whole log isn't needed
         return meds.map { m in [
             "name": m.name, "dose": m.dose,
             "times": m.times.sorted().map { slot in [
@@ -180,7 +310,10 @@ enum ClaudeBridge {
     static func applyQueuedActions(ctx: ModelContext) async {
         guard let req = request("actions", method: "GET"),
               let (data, _) = try? await URLSession.shared.data(for: req),
-              let actions = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+              let all = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]], !all.isEmpty else { return }
+        let fresh = unseen(all, done: UserDefaults.standard.stringArray(forKey: doneKey) ?? [])
+        UserDefaults.standard.set(fresh.done, forKey: doneKey)
+        let actions = fresh.todo
         for a in actions {
             let args = a["args"] as? [String: Any] ?? [:]
             switch a["type"] as? String {
@@ -268,7 +401,7 @@ enum ClaudeBridge {
             default: break
             }
         }
-        // Claude sees the result straight away, not up to three hours later.
+        // Claude sees the result straight away.
         if !actions.isEmpty { try? ctx.save(); await uploadSnapshot(ctx: ctx) }
     }
 

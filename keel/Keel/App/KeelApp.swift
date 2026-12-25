@@ -96,6 +96,7 @@ struct KeelApp: App {
                 WidgetActions.applyPending(ctx: container.mainContext)   // taps on interactive widgets
                 // Reminders and mail, together, now. (At launch this waits for `configure` and `.task` starts it.)
                 Task { @MainActor in await SyncEngine.shared.openingPass() }
+                ClaudeBridge.opened(ctx: container.mainContext)          // what Claude asked for, and a fresh copy for it
                 Task { await KeelServer.refreshAccess() }        // a tester may have just been turned on for Claude (≤ every 10 min)
                 if Throttle.due("crew.sync", every: 300) { Task { await Crew.sync() } }   // invites waiting, spaces joined elsewhere
                 ShutdownManager.shared.restoreAfterRelaunch(ctx: container.mainContext)   // focus that ran while Keel was closed
@@ -156,6 +157,7 @@ struct KeelApp: App {
             }
             if phase == .background {
                 SettingsSync.shared.flush()                              // a drink or setting from the last two seconds goes up now
+                ClaudeBridge.left(ctx: container.mainContext)            // Claude sees what you just changed
                 SyncEngine.shared.syncOnLeave()                          // whole-library jobs now, not while you're using Keel
                 // Save now, after open pages have stored what was just typed, so nothing waits on autosave
                 // (iPhone may close Keel while it's in the background).

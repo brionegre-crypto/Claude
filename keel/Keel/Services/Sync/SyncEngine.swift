@@ -470,7 +470,7 @@ final class SyncEngine {
 
         // 4. Claude connector: apply what Claude queued, then publish a fresh snapshot
         guard await breathe("Claude actions") else { return }
-        await ClaudeBridge.applyQueuedActions(ctx: ctx)
+        await ClaudeBridge.refresh(ctx: ctx)
         try? ctx.save()
         guard await breathe("Health habits") else { return }
         await HealthHabits.check(ctx: ctx)
@@ -483,10 +483,8 @@ final class SyncEngine {
         await Autopilot.refresh(ctx: ctx)
         await Task.yield()
         // Heavy whole-library jobs: at most every 15 minutes, not on every pull-to-refresh.
-        guard await breathe("Claude snapshot") else { return }
         // Whole-library jobs: in the background (or at most every 3 hours while you're using Keel).
         let quiet = UIApplication.shared.applicationState != .active
-        if Throttle.due("sync.snapshot", every: quiet ? 900 : 3 * 3600) { await ClaudeBridge.uploadSnapshot(ctx: ctx) }
         guard await breathe("Widgets") else { return }
         WidgetSync.update(ctx)
         guard await breathe("Spotlight") else { return }

@@ -645,4 +645,16 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(RoutineStore.all, [r])
         XCTAssertFalse(RoutineTrash.all.contains { $0.routine.id == r.id })
     }
+
+    // The server can hand over the same request twice: it's done once, and a real second one still is.
+    func testClaudeRequestsAreDoneOnce() {
+        let a: [String: Any] = ["type": "log_drink", "args": ["ounces": 8], "at": "2026-01-05T10:00:00.000Z"]
+        let b: [String: Any] = ["type": "log_drink", "args": ["ounces": 8], "at": "2026-01-05T10:05:00.000Z"]
+        let first = ClaudeBridge.unseen([a], done: [])
+        XCTAssertEqual(first.todo.count, 1)
+        let second = ClaudeBridge.unseen([a, b], done: first.done)
+        XCTAssertEqual(second.todo.count, 1)
+        XCTAssertEqual(second.todo.first?["at"] as? String, "2026-01-05T10:05:00.000Z")
+        XCTAssertEqual(ClaudeBridge.unseen([a, b], done: second.done).todo.count, 0)
+    }
 }

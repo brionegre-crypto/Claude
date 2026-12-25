@@ -10,6 +10,9 @@ struct UseKeelInClaudeView: View {
     @State private var error: String?
     @State private var copied = ""
     @State private var account = KeelAccount.shared
+    @AppStorage(ClaudeBridge.sentKey) private var sentAt = 0.0
+    @State private var sending = false
+    @State private var sendFailed = false
     @AppStorage(ClaudeBridge.deleteKey) private var mayDelete = true
     @AppStorage(ClaudeBridge.routineKey) private var mayAddRoutines = true
     @AppStorage(ClaudeBridge.deleteRoutineKey) private var mayDeleteRoutines = true
@@ -64,7 +67,32 @@ struct UseKeelInClaudeView: View {
                     if let error { Text(error).font(DS.Font.caption).foregroundStyle(.red) }
                     step(4, "Tap Allow. Done: ask Claude “What's on my plate today in Keel?”")
                 } header: { Text("Connect in four steps") } footer: {
-                    Text("Claude sees a copy of your day that Keel refreshes after it syncs. Changes Claude asks for (like a new task) are added the next time Keel syncs. Remove it any time in Claude's Connectors.")
+                    Text("Changes Claude asks for (like a new task) are made when you open Keel, and every few minutes while it's open. Remove it any time in Claude's Connectors.")
+                }
+                Section {
+                    Button {
+                        sending = true
+                        Task {
+                            sendFailed = !(await ClaudeBridge.uploadSnapshot(ctx: KeelStore.container.mainContext, force: true))
+                            sending = false
+                            if !sendFailed { Haptics.success() }
+                        }
+                    } label: {
+                        HStack {
+                            Label("Send Claude a fresh copy now", systemImage: "arrow.clockwise")
+                            Spacer()
+                            if sending { ProgressView() }
+                        }
+                    }
+                    .disabled(sending || AIRouter.shared.privateMode)
+                    if sentAt > 0 {
+                        LabeledContent("Last sent") { Text(Date(timeIntervalSince1970: sentAt), format: .relative(presentation: .named)) }
+                    }
+                    if sendFailed {
+                        Text("Couldn't send it. Check your connection and that you're signed in to Keel.").font(.footnote).foregroundStyle(.red)
+                    }
+                } header: { Text("What Claude sees") } footer: {
+                    Text(AIRouter.shared.privateMode ? "Private mode is on, so nothing is sent." : "Keel sends a fresh copy when you open it, every few minutes while it's open, and when you leave it.")
                 }
                 Section {
                     Toggle("Delete tasks", isOn: $mayDelete)
