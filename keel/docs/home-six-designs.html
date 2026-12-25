@@ -1,0 +1,104 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Keel home: six designs</title><style>
+:root{--ink:#1d2733;--soft:#66707b;--paper:#f3eee2;--card:#fbf8f0;--line:#ddd5c3;--red:#b8392b;--sea:#2f6d80;--green:#3f7a5a;--gold:#b98a2f}
+*{box-sizing:border-box;margin:0}body{font:15px/1.35 Inter,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:#e4e6e8;padding:56px 60px;width:1420px}
+h1{font-size:34px;letter-spacing:-.6px}.lead{font-size:18px;color:#4b5560;margin:8px 0 40px;max-width:900px}
+h2{font-size:24px;letter-spacing:-.3px;margin:56px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(3,390px);gap:48px 65px}
+.cap{margin-bottom:14px;min-height:88px}.cap b{font-size:20px;display:block}.cap span{color:#4b5560}
+.ph{width:390px;height:800px;border-radius:48px;overflow:hidden;position:relative;border:7px solid #15181c;background:var(--paper);display:flex;flex-direction:column}
+.st{height:46px;padding:15px 26px 0;display:flex;justify-content:space-between;font-weight:600;font-size:14px;flex:none}
+.in{padding:8px 16px 0;flex:1;min-height:0;position:relative}
+.tab{height:74px;flex:none;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:11px 8px;font-size:10.5px;color:var(--soft)}
+.tab i{display:block;width:21px;height:21px;border:2px solid currentColor;border-radius:6px;margin:0 auto 5px}.tab .on{color:var(--red);font-weight:600}.tab .on i{background:currentColor}
+.row{display:flex;align-items:center;gap:10px}.sp{flex:1}.s{color:var(--soft);font-size:13px}.x{font-size:12px;color:var(--soft)}
+.big{font-size:28px;font-weight:700;letter-spacing:-.6px}.t{font-weight:600}
+.c{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px}
+.ck{width:20px;height:20px;border-radius:50%;border:2px solid #9aa3ab;flex:none}.ck.d{background:var(--green);border-color:var(--green)}
+.btn{background:var(--ink);color:#fff;border-radius:99px;padding:9px 17px;font-weight:600;font-size:14px;display:inline-block}
+.pill{border:1px solid var(--line);border-radius:99px;padding:7px 13px;font-size:13px;white-space:nowrap;background:var(--card)}
+.pill.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.bar{height:7px;border-radius:9px;background:#00000014;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px}
+/* canvas */
+.cv{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:76px;gap:10px}
+.cv>div{border-radius:20px;padding:12px;overflow:hidden;position:relative}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:26px 26px 0 0;padding:10px 18px 20px;box-shadow:0 -8px 30px #0002}
+.grab{width:38px;height:5px;border-radius:9px;background:#ccd0d4;margin:0 auto 12px}
+.set{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eceef0;font-size:14.5px}.set:last-child{border:0}
+.seg{display:flex;background:#eceef0;border-radius:10px;padding:2px;font-size:12.5px}.seg span{padding:5px 9px;border-radius:8px}.seg .on{background:#fff;font-weight:600;box-shadow:0 1px 3px #0002}
+.sw{width:42px;height:25px;border-radius:99px;background:var(--green);position:relative;flex:none}.sw:after{content:"";position:absolute;right:2px;top:2px;width:21px;height:21px;border-radius:50%;background:#fff}.sw.off{background:#cfd4d8}.sw.off:after{right:19px}
+.dot{box-shadow:inset 0 0 0 1px #0000002e;width:24px;height:24px;border-radius:50%;display:inline-block;margin-left:7px}.sl{width:130px;height:4px;border-radius:9px;background:#dfe3e6;position:relative}.sl:after{content:"";position:absolute;left:var(--v);top:-8px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #0004}
+.hd{outline:2px solid var(--sea);outline-offset:2px}.hd:after{content:"";position:absolute;right:4px;bottom:4px;width:15px;height:15px;border-right:4px solid var(--sea);border-bottom:4px solid var(--sea);border-radius:0 0 8px 0}
+.x0{position:absolute;left:4px;top:4px;width:19px;height:19px;border-radius:50%;background:#1d2733;color:#fff;font-size:14px;line-height:18px;text-align:center}
+</style></head><body>
+<h1>Six home pages for Keel</h1><p class="lead">Each one answers “what should I look at now?” in its own way. They share the same blocks, so anything you see in one can be put in any other.</p>
+<div class="grid" id="g"></div>
+<h2>How customizing works, on all six</h2><p class="lead" style="margin-bottom:26px">Hold anywhere on the page to edit. Every block and every part of the page itself can be changed or switched off.</p>
+<div class="grid" id="e"></div>
+<script>
+const st=(c='')=>`<div class="st" style="${c}"><span>10:20</span><span>87%</span></div>`;
+const tab=(c='',on='var(--red)')=>`<div class="tab" style="${c}">${['Home','Tasks','Inbox','Notes','Body'].map((t,i)=>`<div class="${i?'':'on'}" ${i?'':`style="color:${on}"`}><i></i>${t}</div>`).join('')}</div>`;
+const ph=(n,d,body,bg='',o={})=>`<div><div class="cap"><b>${n}</b><span>${d}</span></div><div class="ph" style="${bg}">${st(o.st)}<div class="in" style="${o.in||''}">${body}</div>${o.no?'':tab(o.tab,o.on)}</div></div>`;
+const ring=(v,c,s=52,w=6,l='')=>{const r=(s-w)/2,k=2*Math.PI*r;return `<svg width="${s}" height="${s}"><circle cx="${s/2}" cy="${s/2}" r="${r}" fill="none" stroke="${c}33" stroke-width="${w}"/><circle cx="${s/2}" cy="${s/2}" r="${r}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${k*v/100} ${k}" transform="rotate(-90 ${s/2} ${s/2})"/><text x="50%" y="50%" dy=".35em" text-anchor="middle" font-size="${s*.3}" font-weight="700" fill="${l||'#1d2733'}">${v}</text></svg>`};
+const task=(t,s,d)=>`<div class="row" style="padding:9px 0"><div class="ck ${d?'d':''}"></div><div><div class="t" style="font-weight:500">${t}</div>${s?`<div class="x">${s}</div>`:''}</div></div>`;
+const tile=(w,h,bg,b,x='',cls='')=>`<div class="${cls}" style="grid-column:span ${w};grid-row:span ${h};background:${bg};${x}">${b}</div>`;
+const canvas=(ed)=>{const k=ed?'<span class="x0">×</span>':'';return `<div class="cv">
+${tile(3,2,'#1d2733',k+`<div class="x" style="color:#a9b6c2;margin-top:${ed?20:0}px">Next, 25 min</div><div style="font-size:21px;font-weight:700;color:#fff;line-height:1.15;margin:3px 0 12px">Send the invoice to Morgan</div><span class="btn" style="background:#ffc453;color:#1d2733">Start</span>`,'color:#fff',ed?'hd':'')}
+${tile(1,1,'#cfe3e6',k+`<div class="t" style="margin-top:${ed?17:0}px">1.0 L</div><div class="x">of 2.0</div>`)}
+${tile(1,1,'#f0d9c0',k+`<div class="t" style="margin-top:${ed?17:0}px">12:00</div><div class="x">Meds</div>`)}
+${tile(2,2,'#fff',k+`<div class="x" style="margin-top:${ed?17:0}px">Today</div>${[['11:00','Team sync'],['14:00','Dentist'],['18:30','Dinner']].map(a=>`<div style="margin-top:8px"><b>${a[0]}</b> ${a[1]}</div>`).join('')}`)}
+${tile(2,1,'#dfe8d8',k+`<div class="row" style="margin-top:${ed?12:0}px"><b style="font-size:22px">2</b><span class="x">people waiting<br>on a reply</span></div>`)}
+${tile(1,1,'#fff',k+ring(72,'#2f6d80'),'display:grid;place-items:center')}
+${tile(1,1,'#fff',k+ring(84,'#3f7a5a'),'display:grid;place-items:center')}
+${tile(4,2,'#fff',k+`<div class="row" style="padding-left:${ed?18:0}px"><span class="x">Errands</span><span class="sp"></span><span class="x">1 of 3</span></div>${task('Pick up the parcel','',1)}${task('Book the car service')}${task('Buy milk')}`,'padding-bottom:0')}
+${ed?'':tile(2,1,'#f7dcd6','<div class="t">Capture</div><div class="x">Say it or type it</div>')+tile(2,1,'#fff','<div class="t">Trip in 9 days</div><div class="x">Packing: 4 left</div>')}
+</div>`};
+// 2 wheel
+const pol=(r,h)=>{const a=(h/24*360-180-90+0)*Math.PI/180;return [170+r*Math.cos(a+0),170+r*Math.sin(a+0)]};
+const arc=(r,a,b,c,w)=>{const [x1,y1]=pol(r,a),[x2,y2]=pol(r,b);return `<path d="M${x1} ${y1}A${r} ${r} 0 ${(b-a)>12?1:0} 1 ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="butt"/>`};
+const lab=(h,t,r=162)=>{const [x,y]=pol(r,h);return `<text x="${x}" y="${y}" dy=".35em" text-anchor="middle" font-size="12" fill="#66707b">${t}</text>`};
+const [nx,ny]=pol(148,10.33),[mx,my]=pol(92,10.33);
+const wheel=`<div class="row"><div><div class="big">Thursday</div><div class="s">3 events, 5 tasks, bed at 23:00</div></div></div>
+<svg width="346" height="346" viewBox="0 0 340 340" style="margin:10px 0 4px"><circle cx="170" cy="170" r="128" fill="none" stroke="#e8e1d0" stroke-width="34"/>
+${arc(128,0,6.8,'#aebccb',34)}${arc(128,23,24,'#aebccb',34)}${arc(128,7,8,'#e6c27a',34)}${arc(128,11,11.5,'#2f6d80',34)}${arc(128,14,15,'#2f6d80',34)}${arc(128,18.5,20.5,'#2f6d80',34)}${arc(128,10.4,10.85,'#b8392b',34)}${arc(128,12,12.4,'#b98a2f',34)}${arc(128,15.5,17,'#3f7a5a',34)}
+${arc(100,8,11.5,'#3f7a5a',5)}${arc(100,15,18,'#3f7a5a',5)}
+${lab(0,'0')}${lab(6,'6')}${lab(12,'12')}${lab(18,'18')}<line x1="${mx}" y1="${my}" x2="${nx}" y2="${ny}" stroke="#1d2733" stroke-width="3" stroke-linecap="round"/><circle cx="${nx}" cy="${ny}" r="5" fill="#1d2733"/>
+<text x="170" y="143" text-anchor="middle" font-size="13" fill="#66707b">Free for</text><text x="170" y="177" text-anchor="middle" font-size="36" font-weight="700" fill="#1d2733">40 min</text><text x="170" y="201" text-anchor="middle" font-size="13" fill="#66707b">then Team sync</text></svg>
+<div class="c row"><div style="width:5px;height:38px;border-radius:9px;background:var(--red)"></div><div><div class="t">Send the invoice</div><div class="x">25 min, fits before 11:00</div></div><span class="sp"></span><span class="btn">Start</span></div>
+<div class="row" style="margin-top:12px;gap:8px"><span class="pill">Events</span><span class="pill">Tasks</span><span class="pill">Sleep</span><span class="pill">Energy</span></div>
+<p class="x" style="margin-top:11px">Turn the wheel to look ahead. Drag a task onto it to give it a time.</p>`;
+const rooms=`<div class="row" style="gap:7px;margin:0 -6px"><span class="pill">Morning</span><span class="pill on" style="background:#26475a;border-color:#26475a">Work</span><span class="pill">Home</span><span class="pill">Evening</span><span class="pill">+</span></div>
+<div class="big" style="margin:18px 0 2px">Work</div><div class="s">Until 17:00, then Home takes over</div>
+<div style="background:#26475a;color:#fff;border-radius:22px;padding:18px;margin:16px 0 12px"><div class="x" style="color:#b9cfd9">11:00, in 40 min</div><div style="font-size:21px;font-weight:700">Team sync</div><div style="color:#d5e2e8;font-size:14px;margin:3px 0 13px">Notes from last time are ready</div><span class="btn" style="background:#fff;color:#26475a">Open notes</span> <span class="btn" style="background:#ffffff22">Join</span></div>
+<div class="c" style="background:#fff;border-color:#d6e0e4;padding:6px 14px">${task('Send the invoice to Morgan','25 min')}<div style="border-top:1px solid #e8edef"></div>${task('Reply to Jo Park','Email, waiting 2 days')}<div style="border-top:1px solid #e8edef"></div>${task('Review the draft budget','45 min')}</div>
+<div class="row" style="margin-top:12px;gap:12px"><div class="c sp" style="background:#fff;border-color:#d6e0e4"><div class="t">Focus</div><div class="x">50 min, Rain</div></div><div class="c sp" style="background:#fff;border-color:#d6e0e4"><div class="t">Projects</div><div class="x">2 moving, 1 stuck</div></div></div>
+<p class="x" style="margin-top:14px">Hidden at work: groceries, meals, personal mail</p>`;
+const sc=(b,bg,h,z,top,extra='')=>`<div style="position:absolute;left:0;right:0;top:${top}px;height:${h}px;background:${bg};border-radius:24px;padding:15px 18px;box-shadow:0 -3px 12px #0000001f;z-index:${z};${extra}">${b}</div>`;
+const pk=(a,b)=>`<div class="row"><b style="font-size:17px">${a}</b><span class="sp"></span><span style="font-size:14px;opacity:.85">${b}</span></div>`;
+const stack=`<div class="big" style="margin-bottom:14px">Today</div><div style="position:relative;height:604px">
+${sc(pk('Email','2 waiting'),'#dcd3ee',150,1,0,'color:#3b2d63')}${sc(pk('Calendar','11:00 Team sync'),'#cfe3e6',150,2,54,'color:#184652')}${sc(pk('Body','Tide 72'),'#d7e6cf',150,3,108,'color:#274d2f')}
+${sc(`${pk('Tasks','5 left')}<div style="font-size:25px;font-weight:700;letter-spacing:-.4px;margin:18px 0 2px;line-height:1.15">Send the invoice to Morgan</div><div style="opacity:.75">25 min, due today</div><div style="margin:16px 0 14px"><span class="btn" style="background:#5a2116">Start</span> <span class="btn" style="background:#5a211622;color:#5a2116">Not now</span></div>${['Reply to Jo Park','Book the car service','Buy milk'].map(t=>`<div class="row" style="border-top:1px solid #5a211622;padding:9px 0"><div class="ck" style="border-color:#5a2116"></div>${t}</div>`).join('')}`,'#f5cdbd',380,4,162,'color:#5a2116')}
+${sc(pk('Meds','12:00, 1 due'),'#f6e2ad',110,5,494,'color:#5b430c')}${sc(pk('Groceries','3 items'),'#fff',56,6,548)}</div>`;
+const glass='background:#ffffff26;border:1px solid #ffffff3a;border-radius:20px;color:#fff;padding:13px';
+const poster=`<svg style="position:absolute;inset:-46px 0 -74px 0;width:100%;height:calc(100% + 120px)" preserveAspectRatio="none" viewBox="0 0 390 800"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b4a6b"/><stop offset=".42" stop-color="#d98f6c"/><stop offset=".55" stop-color="#e9b98c"/></linearGradient></defs><rect width="390" height="800" fill="url(#a)"/><circle cx="285" cy="355" r="34" fill="#ffe6b8"/><path d="M0 400L70 330L130 385L215 290L300 390L345 350L390 392V800H0Z" fill="#6d5a72"/><path d="M0 455L90 400L180 450L270 395L390 460V800H0Z" fill="#45425c"/><path d="M0 520L120 470L250 525L390 480V800H0Z" fill="#25293f"/></svg>
+<div style="position:relative;color:#fff;height:100%;display:flex;flex-direction:column"><div style="font-size:16px;font-weight:600;margin-top:10px">Thursday 14 May</div><div style="font-size:74px;font-weight:700;letter-spacing:-3px;line-height:1">10:20</div><div style="font-size:17px;margin-top:6px">Team sync in 40 min</div><div class="sp"></div>
+<div style="${glass}"><div style="font-size:13px;opacity:.85">Before then</div><div class="row"><div style="font-size:20px;font-weight:700">Send the invoice</div><span class="sp"></span><span class="btn" style="background:#fff;color:#25293f">Start</span></div></div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:10px 0">${[['1.0 L','Water'],['12:00','Meds'],['72','Tide'],['2','Replies']].map(a=>`<div style="${glass};text-align:center;padding:11px 4px"><div style="font-size:18px;font-weight:700">${a[0]}</div><div style="font-size:12px;opacity:.85">${a[1]}</div></div>`).join('')}</div>
+<div class="row" style="${glass};margin-bottom:14px;border-radius:99px;padding:12px 18px"><span style="opacity:.9">Say or type anything</span></div></div>`;
+const lane=(n,w,items,on)=>`<div style="border-radius:22px;padding:${on?16:12}px 16px;margin-bottom:10px;background:${on?'#ffd569':'#26282c'};color:${on?'#201b0a':'#e9e9e6'}"><div class="row"><b style="font-size:${on?19:15}px">${n}</b><span class="sp"></span><span style="font-size:13px;opacity:.75">${w}</span></div>${on?items.map(t=>`<div class="row" style="padding:10px 0;border-top:1px solid #0000001a;margin-top:${t==items[0]?10:0}px"><div class="ck" style="border-color:#201b0a"></div><div class="t">${t}</div></div>`).join('')+'<span class="btn" style="background:#201b0a;margin-top:6px">Start the first one</span>':''}</div>`;
+const energy=`<div style="color:#fff"><div class="big">How much have you got?</div><div style="color:#a5a8ad;margin:4px 0 16px">Your page changes to match.</div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:18px">${['Empty','Low','Okay','Full'].map((t,i)=>`<div style="text-align:center;font-size:13px;color:${i==1?'#ffd569':'#a5a8ad'};font-weight:${i==1?700:400}"><div style="height:64px;border-radius:14px;border:2px solid ${i==1?'#ffd569':'#45484e'};padding:4px;display:flex;align-items:flex-end;margin-bottom:6px"><div style="width:100%;height:${[8,34,64,100][i]}%;border-radius:8px;background:${i==1?'#ffd569':'#45484e'}"></div></div>${t}</div>`).join('')}</div>
+${lane('Good for right now','3, about 20 min',['Reply “yes” to Jo Park','Book the car service','Buy milk'],1)}${lane('Needs a bit more','2 tasks')}${lane('Save for a full battery','2 tasks')}
+<div style="border-radius:22px;border:1px solid #3a3d42;padding:14px 16px;font-size:14px;color:#d6d7d4"><b style="color:#fff">Can’t skip:</b> Team sync 11:00, meds 12:00</div></div>`;
+g.innerHTML=ph('1. Canvas','Put any block anywhere, at any size, like your iPhone’s own home screen. The most open of the six.',canvas(),'background:#ece7da')
++ph('2. Day wheel','Your 24 hours as a ring you can turn. Shows how much time you have, not just what’s in it.',wheel)
++ph('3. Rooms','Separate pages for work, home and so on. Keel switches by time, place or Focus, and hides the rest.',rooms,'background:#edf2f4',{tab:'border-color:#d6e0e4',on:'#26475a'})
++ph('4. Stack','One card open, the others tucked behind like Wallet. Tap an edge to bring that part of your day forward.',stack,'background:#faf8f5')
++ph('5. Poster','Your own photo full screen, with a few see-through blocks. Calm, and yours at a glance.',poster,'background:#25293f',{st:'color:#fff;position:relative;z-index:2',tab:'border-color:#ffffff22;color:#ffffffb0;position:relative',on:'#ffe6b8'})
++ph('6. Battery','Say how much energy you have. The page puts what you can manage now on top and shrinks the rest.',energy,'background:#17181b',{st:'color:#fff',tab:'border-color:#2c2f34;color:#8d9197',on:'#ffd569'});
+const set=(a,b)=>`<div class="set"><span>${a}</span>${b}</div>`,seg=(o,i)=>`<div class="seg">${o.map((t,k)=>`<span class="${k==i?'on':''}">${t}</span>`).join('')}</div>`,sw=(o)=>`<div class="sw ${o?'':'off'}"></div>`,dots=c=>`<span>${c.map((x,i)=>`<i class="dot" style="background:${x};${i?'':'outline:2px solid #1d2733;outline-offset:2px'}"></i>`).join('')}</span>`,sl=v=>`<div class="sl" style="--v:${v}%"></div>`,val=t=>`<span class="s">${t} ›</span>`;
+e.innerHTML=ph('Move and resize','Drag to move, pull the corner to resize, × to remove. Undo goes back as far as you like.',`<div class="row" style="margin-bottom:14px"><span class="pill">Undo</span><span class="pill">Add block</span><span class="pill">Page</span><span class="sp"></span><span class="pill on">Done</span></div>`+canvas(1),'background:#ece7da',{no:1})
++ph('Every block','What it shows, how it looks, what a tap does, and when it appears.',`<div class="sheet"><div class="grab"></div><b style="font-size:19px">Next task</b>
+${set('Shows',val('1 task, today only'))}${set('Size',seg(['S','M','L','Wide','Full'],2))}${set('Style',seg(['Filled','Card','Glass','Plain'],0))}${set('Color',dots(['#1d2733','#2f6d80','#b8392b','#ffc453','#3f7a5a']))}${set('Text size',sl(55))}${set('Corners',sl(40))}${set('Title',val('Next, 25 min'))}${set('Icon',sw(0))}${set('Start button',sw(1))}${set('Tap opens',val('The task'))}${set('Hold does',val('Start focus'))}${set('Appears',val('Weekdays, 8:00 to 17:00'))}${set('Hide when empty',sw(1))}${set('Lock behind Face ID',sw(0))}</div>`,'background:#8f8b81',{no:1})
++ph('The whole page','Background, spacing, fonts and the bars around it. Save it, and keep a different one for each device.',`<div class="sheet"><div class="grab"></div><b style="font-size:19px">Page</b>
+${set('Design',val('Canvas'))}${set('Background',dots(['#ece7da','#ffffff','#17181b','#d98f6c']))}${set('Use a photo',val('Choose'))}${set('Font',val('Rounded'))}${set('Columns',seg(['2','4','6'],1))}${set('Spacing',sl(30))}${set('Date and greeting',sw(1))}${set('Focus bar',sw(1))}${set('Tab bar',val('5 tabs, your order'))}${set('Icons with labels',sw(1))}${set('Movement',seg(['Full','Less','None'],1))}${set('Different at night',sw(1))}${set('Saved pages',val('Weekday, Weekend'))}${set('Start over',val('Reset'))}</div>`,'background:#8f8b81',{no:1});
+</script></body></html>
