@@ -226,7 +226,7 @@ struct HomeView: View {
                 }
                 Button { editing = true } label: { Label("Edit your cards", systemImage: "rectangle.stack") }
                 ScreenLayoutPicker<TodayLayout>(raw: $designRaw, current: todayDesign)
-                Button { customisingDesign = true } label: { Label("Customise layouts & sections…", systemImage: "square.grid.3x2") }
+                Button { customisingDesign = true } label: { Label("Today settings: layouts, sections…", systemImage: "square.grid.3x2") }
             } label: { Image(systemName: "square.grid.2x2") } primaryAction: { openCompass = true }
             .accessibilityLabel("Compass")
             .accessibilityHint("Hold for Edit Today")

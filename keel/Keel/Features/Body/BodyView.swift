@@ -203,7 +203,7 @@ struct BodyView: View {
                 ForEach(BodyPage.visible) { p in
                     Button(p.rawValue, systemImage: p.icon) { withAnimation(.smooth) { pageRaw = p.rawValue } }
                 }
-                NavigationLink { LazyView(BodyCustomizeView()) } label: { Label("Customize Body…", systemImage: "slider.horizontal.3") }
+                NavigationLink { LazyView(BodyCustomizeView()) } label: { Label("Body settings…", systemImage: "slider.horizontal.3") }
             }
             if live {
                 Button("Refresh from Apple Health", systemImage: "arrow.clockwise") {
@@ -318,7 +318,7 @@ struct BodyView: View {
                     if let m = i.metric {
                         NavigationLink { LazyView(BodyMetricDetailView(metric: m)) } label: { BodyMetricTile(metric: m, day: t, days: engine.days) }.buttonStyle(.plain)
                     } else if let tool = i.tool {
-                        NavigationLink { LazyView(tool.dest()) } label: { linkTile(tool.title, tool.icon, BodyStyle.tide) }.buttonStyle(.plain)
+                        NavigationLink { LazyView(tool.page()) } label: { linkTile(tool.title, tool.icon, BodyStyle.tide) }.buttonStyle(.plain)
                     }
                 }
             }

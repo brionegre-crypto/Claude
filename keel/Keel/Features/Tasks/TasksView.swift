@@ -388,7 +388,6 @@ struct TasksView: View {
             .navigationTitle(showsListsHome ? (page == .todayFirst ? "Lists" : "Tasks") : screenTitle)
             .keelVoiceHost()                       // Keel Voice's listening bar
             .chartInlineTitle()
-            .keelSettingsButton(help: .tasks)
             .inspector(isPresented: Binding(get: { inspected != nil && macOpenTab == nil && Self.sideBySide && sizeClass == .regular }, set: { if !$0 { inspected = nil } })) {
                 if let t = inspected {
                     NavigationStack { TaskDetailView(task: t).id(t.id) }
@@ -499,8 +498,8 @@ struct TasksView: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("tasks.more")
-                    .accessibilityLabel("Schedule")
                 }
+                ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .tasks) }       // always last: the far right
             }
             .refreshable { await SyncEngine.shared.refreshNow() }
             .sheet(item: $madeRoutine) { r in

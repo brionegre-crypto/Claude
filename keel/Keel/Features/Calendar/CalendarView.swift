@@ -245,7 +245,6 @@ struct CalendarView: View {
         )
         .modifier(ChartBackdrop(look: look))
         .navigationTitle(!designed && PaletteCache.look == .chart && Custom.nauticalNames ? "Tide chart · " + title : title)
-        .keelSettingsButton(help: .calendar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { tools }
         .task {
@@ -297,6 +296,7 @@ struct CalendarView: View {
                 Button("New task", systemImage: "checklist") { newTaskDate = defaultNewStart() }
             } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
         }
+        ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .calendar) }       // always last: the far right
     }
 
     private var header: some View {

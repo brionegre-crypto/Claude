@@ -354,7 +354,7 @@ struct RootView: View {
             MacDeskShell(router: router, items: tabBarItems)          // Mac: sidebar, section, panel beside it
         } else {
             TabView(selection: $router.tab) {
-            // Your tab bar (Settings → Look & Feel → Tab bar).
+            // Your menu bar (any page's gear → Menu bar).
             ForEach(tabBarItems, id: \.self) { id in
                 SwiftUI.Tab(TabBarConfig.title(id), systemImage: TabBarConfig.icon(id), value: TabBarConfig.value(id)) { TabBarConfig.content(id) }
             }
@@ -510,6 +510,12 @@ private struct MoreRouterSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .sheet(isPresented: $router.showMenuBar) {
+                NavigationStack {
+                    TabBarSettings()
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { router.showMenuBar = false } } }
+                }
+            }
             .sheet(isPresented: $router.showAutopilot) { NavigationStack { AutopilotView() } }
             .sheet(isPresented: $router.showRecorder) { NavigationStack { MeetingRecorderView(autoStart: true) } }
             .sheet(isPresented: $router.showReview) { NavigationStack { WeeklyReviewView() } }
@@ -581,6 +587,7 @@ struct KeelCommands: Commands {
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { AppRouter.shared.showSettings = true }.keyboardShortcut(",")
+            Button("Change the Menu Bar…") { AppRouter.shared.showMenuBar = true }
         }
         // Not ⌃⌘S: the system already uses it, and two menu items with the same shortcut crash the app at launch.
         CommandGroup(after: .sidebar) {
@@ -675,76 +682,6 @@ enum KeelQuickActions {
     }
 }
 
-/// The gear at the top of every tab: Settings is always one tap away, in the same place.
-struct SettingsButton: ViewModifier {
-    var help: HelpArea? = nil
-    @State private var account = KeelAccount.shared
-    @State private var showPage = false
-    @State private var openAllAfter = false
-    /// The page's own settings, for the main pages.
-    private var page: PageSettingsKind? {
-        switch help {
-        case .today: .today
-        case .inbox: .inbox
-        case .calendar: .calendar
-        case .tasks: .tasks
-        case .notes: .notes
-        default: nil
-        }
-    }
-    @State private var showHelp = false
-    @State private var showTour = false
-    func body(content: Content) -> some View {
-        content.toolbar {
-            if let help {
-                // Every main screen: what it does and how, plus the tour of Keel.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        // Mac has no gear in the toolbar, so the page's settings live here too.
-                        if ProcessInfo.processInfo.isMacCatalystApp, let page {
-                            Button("\(page.name) settings…", systemImage: "slider.horizontal.3") { showPage = true }
-                        }
-                        Button("How do I… (\(help.title))", systemImage: "questionmark.circle") { showHelp = true }
-                        Button("Take the tour", systemImage: "map") { showTour = true }
-                    } label: { Image(systemName: "questionmark.circle") }
-                    primaryAction: { showHelp = true }
-                    .accessibilityLabel("Help with \(help.title)")
-                }
-            }
-            // Mac: Settings lives in the sidebar, and one more toolbar button pushed the others into a "…" overflow
-            // that covered the search field.
-            if !ProcessInfo.processInfo.isMacCatalystApp { ToolbarItem(placement: .topBarTrailing) {
-                if let page {
-                    PageSettingsButton(page: page)       // tap: this page's settings; hold: all of Keel's
-                } else {
-                Button { AppRouter.shared.showSettings = true } label: {
-                    Image(systemName: "gearshape")
-                        .overlay(alignment: .topTrailing) {
-                            if !account.isSignedIn { Circle().fill(.red).frame(width: 7, height: 7).offset(x: 3, y: -2) }   // sign-in reminder
-                        }
-                }
-                .accessibilityLabel(account.isSignedIn ? "Settings" : "Settings. Sign in to sync your devices")
-                }
-            } }
-        }
-        .fullScreenCover(isPresented: $showTour) { WelcomeTour() }
-        .sheet(isPresented: $showPage, onDismiss: {
-            if openAllAfter { openAllAfter = false; AppRouter.shared.showSettings = true }
-        }) {
-            if let page { PageSettingsSheet(page: page) { openAllAfter = true; showPage = false } }
-        }
-        .sheet(isPresented: $showHelp) {
-            NavigationStack {
-                HelpCenterView(area: help)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showHelp = false } } }
-            }
-        }
-    }
-}
-
-extension View {
-    func keelSettingsButton(help: HelpArea? = nil) -> some View { modifier(SettingsButton(help: help)) }
-}
 
 
 /// Mac and iPad: the sidebar, or (hidden with View → Hide Keel Sidebar, ⌥⌘S) a compact tab strip so the page gets the room.

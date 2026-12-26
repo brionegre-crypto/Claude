@@ -37,6 +37,17 @@ enum TabBarConfig {
         }
     }
 
+    /// Today stays, and the bar keeps at least two.
+    static func canRemove(_ id: String) -> Bool { id != "today" && items.contains(id) && items.count > 2 }
+    static func remove(_ id: String) {
+        guard canRemove(id) else { return }
+        if AppRouter.shared.tab == value(id) { AppRouter.shared.tab = .today }
+        let before = items
+        items = before.filter { $0 != id }
+        UndoCenter.shared.offer("Took \(title(id)) out of the menu bar") { items = before }
+        Haptics.tap()
+    }
+
     static func valid(_ id: String) -> Bool {
         core.contains(id) || (id.hasPrefix("tool:") && HubCatalog.tool(String(id.dropFirst(5))) != nil)
     }
@@ -92,7 +103,7 @@ enum TabBarConfig {
         case "notes": NotesView()
         default:
             if let t = HubCatalog.tool(String(id.dropFirst(5))) {
-                NavigationStack { if t.id == "body" { t.dest() } else { t.dest().keelSettingsButton() } }      // Body has its own gear
+                NavigationStack { t.page() }
             }
         }
     }
@@ -114,13 +125,31 @@ struct HiddenSectionSheet: View {
     }
 }
 
+/// Hold a page in the bar for this: change the bar, or take that page out of it.
+struct MenuBarMenu: View {
+    let id: String
+    var body: some View {
+        Button("Change the menu bar", systemImage: "dock.rectangle") { AppRouter.shared.showMenuBar = true }
+        if TabBarConfig.canRemove(id) {
+            Button("Take \(TabBarConfig.title(id)) out of the bar", systemImage: "minus.circle", role: .destructive) { TabBarConfig.remove(id) }
+        }
+    }
+}
+
+/// The menu bar: which pages are in it and in what order, and what sits around it.
 struct TabBarSettings: View {
     @State private var items = TabBarConfig.items
+    @State private var search = ""
+    @AppStorage(Binnacle.key) private var floating = true
+
+    private var full: Bool { items.count >= TabBarConfig.maxTabs }
 
     private var available: [(id: String, title: String, icon: String)] {
-        let core = TabBarConfig.core.map { ($0, TabBarConfig.title($0), TabBarConfig.icon($0)) }
-        let tools = HubCatalog.everyTool.map { ("tool:" + $0.id, $0.title, $0.icon) }
-        return (core + tools).filter { !items.contains($0.0) }.map { (id: $0.0, title: $0.1, icon: $0.2) }
+        let core = TabBarConfig.core.map { (id: $0, title: TabBarConfig.title($0), icon: TabBarConfig.icon($0)) }
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let tools = HubCatalog.everyTool.filter { q.isEmpty || (HubCatalog.haystack[$0.id] ?? $0.title.lowercased()).contains(q) }
+            .map { (id: "tool:" + $0.id, title: $0.title, icon: $0.icon) }
+        return (core.filter { q.isEmpty || $0.title.lowercased().contains(q) } + tools).filter { !items.contains($0.id) }
     }
 
     var body: some View {
@@ -128,7 +157,7 @@ struct TabBarSettings: View {
             Section {
                 ForEach(items, id: \.self) { id in
                     Label(TabBarConfig.title(id), systemImage: TabBarConfig.icon(id))
-                        .deleteDisabled(id == "today" || items.count <= 2)
+                        .deleteDisabled(!TabBarConfig.canRemove(id))
                         .moveDisabled(id == "today")
                 }
                 .onMove { from, to in
@@ -137,21 +166,39 @@ struct TabBarSettings: View {
                     save()
                 }
                 .onDelete { idx in items.remove(atOffsets: idx); save() }
-            } header: { Text("In your tab bar (\(items.count) of \(TabBarConfig.maxTabs))") } footer: {
-                Text("Today stays first. Drag to reorder, swipe to remove. Anything you remove still opens from links, widgets and Siri, and lives in Today → ⊞.")
+            } header: { Text("In your menu bar (\(items.count) of \(TabBarConfig.maxTabs))") } footer: {
+                Text("Today stays first. Drag to reorder, tap the red button to remove. Anything you remove still opens from Compass, links, widgets and Siri.")
             }
-            Section("Add") {
+            Section {
                 ForEach(available, id: \.id) { a in
                     Button { items.append(a.id); save(); Haptics.tap() } label: {
-                        HStack { Label(a.title, systemImage: a.icon).foregroundStyle(DS.Palette.ink); Spacer(); Image(systemName: "plus.circle.fill").foregroundStyle(DS.Palette.accent) }
+                        HStack {
+                            Label(a.title, systemImage: a.icon).foregroundStyle(DS.Palette.ink)
+                            Spacer()
+                            Image(systemName: "plus.circle.fill").foregroundStyle(full ? DS.Palette.inkSoft : DS.Palette.accent)
+                        }
                     }
-                    .disabled(items.count >= TabBarConfig.maxTabs)
+                    .disabled(full)
+                }
+                if available.isEmpty { Text("Nothing by that name").foregroundStyle(DS.Palette.inkSoft) }
+            } header: { Text("Add a page or tool") } footer: {
+                if full { Text("The bar is full. Take one out above to add another.") }
+            }
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Section("Around the bar") {
+                    if PaletteCache.look.isNautical {
+                        Toggle(isOn: $floating) { Label("Floating bar with the Log button", systemImage: "capsule.bottomhalf.filled") }
+                    }
+                    FocusBarToggle()
                 }
             }
-            Section { Button("Restore the default tabs") { items = TabBarConfig.core; save() } }
+            Section { Button("Restore the default menu bar") { items = TabBarConfig.core; save() } }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("Tab bar")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a page or tool to add")
+        .onChange(of: floating) { items = TabBarConfig.items }        // the system bar holds one fewer
+        .navigationTitle("Menu bar")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func save() { TabBarConfig.items = items }

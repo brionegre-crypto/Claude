@@ -73,6 +73,6 @@ struct CaptainSettings: View {
                 NavigationLink { LazyView(AssistantView()) } label: { Label(Captain.title, systemImage: "steeringwheel") }
             } footer: { Text("The Captain is Keel Intelligence: it runs on Apple Intelligence on this iPhone, and only uses Claude or another AI if you've connected one.") }
         }
-        .navigationTitle("The Captain")
+        .navigationTitle(PageSettingsKind.captain.title)
     }
 }

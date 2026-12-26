@@ -28,7 +28,7 @@ struct DidYouKnowCard: View {
         case .bodyToday: BodyView().onAppear { UserDefaults.standard.set(BodyPage.today.rawValue, forKey: "body.page") }
         case .diets: MyDietsView()
         case .watch: HelpCenterView(area: .settings)
-        case .tool(let id): if let t = HubCatalog.tool(id) { t.dest() } else { HubView() }
+        case .tool(let id): if let t = HubCatalog.tool(id) { t.page() } else { HubView() }
         case .tasks: EmptyView()
         }
     }

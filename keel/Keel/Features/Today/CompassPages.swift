@@ -72,7 +72,7 @@ struct CompassGroupPage: View {
             Text("Everything here").font(DS.Font.headline).foregroundStyle(DS.Palette.ink).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .top)], spacing: 10) {
                 ForEach(group.tools) { t in
-                    NavigationLink { LazyView(t.dest().navigationTransition(.zoom(sourceID: "page" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: group.color) }
+                    NavigationLink { LazyView(t.page().navigationTransition(.zoom(sourceID: "page" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: group.color) }
                         .buttonStyle(PressStyle()).hoverEffect(.lift)
                         .matchedTransitionSource(id: "page" + t.id, in: zoom)
                         .simultaneousGesture(TapGesture().onEnded { HubRecents.opened(t.id) })

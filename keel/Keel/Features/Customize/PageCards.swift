@@ -68,7 +68,7 @@ struct PageCardView: View {
 private struct PageToolTile: View {
     let tool: HubTool
     var body: some View {
-        NavigationLink { LazyView(tool.dest()) } label: {
+        NavigationLink { LazyView(tool.page()) } label: {
             HStack(spacing: 10) {
                 Image(systemName: tool.icon).foregroundStyle(HubCatalog.colorById[tool.id] ?? DS.Palette.accent).frame(width: 24)
                 Text(tool.title).font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.ink).lineLimit(2).multilineTextAlignment(.leading)

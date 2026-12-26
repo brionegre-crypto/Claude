@@ -1316,7 +1316,7 @@ struct InboxDesignSettings: View {
             }
         }
         .toolbar { ToolbarItem(placement: .primaryAction) { EditButton() } }      // Edit shows the handles to reorder widgets
-        .navigationTitle("Customise Inbox")
+        .navigationTitle(PageSettingsKind.inbox.title)
         .onAppear { list = InboxDesign.widgets(widgetsRaw) }
     }
 

@@ -100,7 +100,7 @@ struct CustomizeHubView: View {
             } footer: { Text("Off: Inbox, Tasks, Calendar, Food. On: Correspondence, Voyage plan, Tide chart, Galley and the other voyage names. Tide, Swell, Anchor and the Captain keep their names.") }
             Section {
                 link("Look & feel (theme, colors, fonts, text size)", "paintbrush.fill", .pink) { AppearanceSettings() }
-                link("Tab bar", "dock.rectangle", .gray) { TabBarSettings() }
+                link("Menu bar: which pages, in what order", "dock.rectangle", .gray) { TabBarSettings() }
                 FocusBarToggle()
                 link("Inbox tabs", "rectangle.split.3x1", .blue) { InboxTabsSettings() }
             }
@@ -202,7 +202,7 @@ struct TodayCustomizeView: View {
             .onChange(of: wrapMinute) { DayWrap.reschedule(ctx: ctx) }
             Section { NavigationLink { LazyView(DailyAffirmationsEditor()) } label: { Label("My affirmations", systemImage: "quote.bubble") } }
         }
-        .navigationTitle("Today")
+        .navigationTitle(PageSettingsKind.today.title)
     }
 }
 
@@ -262,7 +262,7 @@ struct TasksCustomizeView: View {
                 NavigationLink { LazyView(DeletedTasksView()) } label: { Label("Recently deleted", systemImage: "trash") }
             }
         }
-        .navigationTitle("Tasks")
+        .navigationTitle(PageSettingsKind.tasks.title)
     }
 }
 
@@ -306,7 +306,7 @@ struct CalendarCustomizeView: View {
             } footer: { Text("Keel adds a “Buffer” block after each meeting (on your Keel calendar, next 7 days) when that time is free, so nothing gets booked right on top. Your booking link respects it.") }
             Section { NavigationLink { LazyView(CalendarSettings()) } label: { Label("Calendars, alerts and meeting autopilot", systemImage: "calendar.badge.clock") } }
         }
-        .navigationTitle("Calendar")
+        .navigationTitle(PageSettingsKind.calendar.title)
     }
 }
 
@@ -377,7 +377,7 @@ struct BodyCustomizeView: View {
                 NavigationLink { LazyView(BodyScoreSettingsView()) } label: { Label("Sleep, heart rate, alarms and water", systemImage: "gearshape") }
             }
         }
-        .navigationTitle("Body")
+        .navigationTitle(PageSettingsKind.body.title)
     }
 
     private var hiddenSet: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
@@ -423,7 +423,7 @@ struct NotesCustomizeView: View {
                 Text((NoteSearchPrefs.Match(rawValue: searchMatch) ?? .all).help + " Shortcuts: \"exact phrase\", -word, title:, in:Folder, #tag, is:todo, is:pinned, edited:week.")
             }
         }
-        .navigationTitle("Notes")
+        .navigationTitle(PageSettingsKind.notes.title)
     }
 }
 
@@ -446,7 +446,7 @@ struct CompassCustomizeView: View {
                 }
             } header: { Text("Their pages") } footer: { Text("Each group has its own page (tap its name in Compass). Edit page there moves, adds and removes anything on it.") }
         }
-        .navigationTitle("Compass")
+        .navigationTitle(PageSettingsKind.compass.title)
     }
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
 }

@@ -624,7 +624,7 @@ private struct PageStyleSheet: View {
     private var bars: some View {
         Section("Around the page") {
             FocusBarToggle()
-            NavigationLink { LazyView(TabBarSettings()) } label: { Label("Tab bar", systemImage: "dock.rectangle") }
+            NavigationLink { LazyView(TabBarSettings()) } label: { Label("Menu bar", systemImage: "dock.rectangle") }
         }
     }
 

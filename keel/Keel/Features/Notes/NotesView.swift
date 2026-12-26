@@ -254,7 +254,6 @@ struct NotesView: View {
             }
             .navigationTitle("Notes")
             .chartInlineTitle()
-            .keelSettingsButton(help: .notes)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showBrain = true } label: { Image(systemName: "brain.head.profile") }
@@ -268,14 +267,7 @@ struct NotesView: View {
                     Button { AppRouter.shared.showQuickOpen = true } label: { Image(systemName: "magnifyingglass") }
                         .accessibilityLabel("Jump to a page")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showHouseSetup = true } label: { Image(systemName: "house.lodge") }
-                        .accessibilityLabel("Build my houses")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showReorganize = true } label: { Image(systemName: "rectangle.stack") }
-                        .accessibilityLabel("Reorganize everything into workspaces")
-                }
+                // Build my houses and Reorganize are under New page → Organize: five buttons folded the gear away.
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Section("Layout") {
@@ -332,6 +324,7 @@ struct NotesView: View {
                     } label: { Image(systemName: "square.and.pencil") } primaryAction: { newPage() }
                     .accessibilityLabel("New page. Hold for more")
                 }
+                ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .notes) }       // always last: the far right
             }
             .navigationDestination(isPresented: $recording) { MeetingRecorderView() }
             .navigationDestination(isPresented: $showBrain) { BrainHomeView() }      // the brain map, unchanged, on top of your second-brain home

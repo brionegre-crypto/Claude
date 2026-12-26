@@ -149,6 +149,7 @@ struct BinnacleShell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { MenuBarMenu(id: id) }               // hold a page to change the bar
         .accessibilityLabel(TabBarConfig.title(id))
         .accessibilityIdentifier("tab." + id)              // stable for UI tests ("Today" also labels Calendar's button)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)

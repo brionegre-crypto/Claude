@@ -154,6 +154,7 @@ final class AppRouter {
     var chromeHidden = false          // a page is hiding its bars while you read; the + button steps aside too
     var showSearch = false
     var showSettings = false
+    var showMenuBar = false          // changing which pages are in the menu bar
     var showPlan = false
     var showAutopilot = false
     var showRecorder = false

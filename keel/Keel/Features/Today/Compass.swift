@@ -96,7 +96,7 @@ struct HubView: View {
                 HStack(spacing: DS.Space.m) {
                     ForEach(picks, id: \.0.id) { pick in
                         let t = pick.0
-                        NavigationLink { LazyView(t.dest().navigationTransition(.zoom(sourceID: "p" + t.id, in: zoom))) } label: {
+                        NavigationLink { LazyView(t.page().navigationTransition(.zoom(sourceID: "p" + t.id, in: zoom))) } label: {
                             PrescriptionCard(tool: t, why: pick.1, stat: stats[t.id], color: state?.color ?? color(of: t.id))
                         }
                         .buttonStyle(PressStyle()).hoverEffect(.lift)
@@ -124,7 +124,7 @@ struct HubView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(top) { t in
-                            NavigationLink { LazyView(t.dest()) } label: {
+                            NavigationLink { LazyView(t.page()) } label: {
                                 Label(t.title, systemImage: t.icon).font(DS.Font.caption.weight(.semibold))
                                     .padding(.horizontal, 12).padding(.vertical, 8)
                                     .background { PremiumSurface(tint: color(of: t.id), radius: 18) }
@@ -147,7 +147,7 @@ struct HubView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(recent.compactMap(tool)) { t in
-                        NavigationLink { LazyView(t.dest()) } label: {
+                        NavigationLink { LazyView(t.page()) } label: {
                             Label(t.title, systemImage: t.icon).font(DS.Font.caption.weight(.medium))
                                 .padding(.horizontal, 12).padding(.vertical, 8)
                                 .background(color(of: t.id).opacity(0.12), in: Capsule())
@@ -188,7 +188,7 @@ struct HubView: View {
             .accessibilityAddTraits(.isHeader)
 
             if let hero = g.tools.first {
-                NavigationLink { LazyView(hero.dest().navigationTransition(.zoom(sourceID: "g" + hero.id, in: zoom))) } label: { HeroTile(tool: hero, stat: stats[hero.id], color: g.color) }
+                NavigationLink { LazyView(hero.page().navigationTransition(.zoom(sourceID: "g" + hero.id, in: zoom))) } label: { HeroTile(tool: hero, stat: stats[hero.id], color: g.color) }
                     .buttonStyle(PressStyle()).hoverEffect(.lift)
                     .matchedTransitionSource(id: "g" + hero.id, in: zoom)
                     .simultaneousGesture(TapGesture().onEnded { remember(hero.id) })
@@ -196,7 +196,7 @@ struct HubView: View {
             }
             FlexGrid(columns: 2, spacing: 10) {
                 ForEach(Array(g.tools.dropFirst().prefix(openGroups.contains(g.id) ? 99 : 6))) { t in
-                    NavigationLink { LazyView(t.dest().navigationTransition(.zoom(sourceID: "g" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: g.color) }
+                    NavigationLink { LazyView(t.page().navigationTransition(.zoom(sourceID: "g" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: g.color) }
                         .buttonStyle(PressStyle()).hoverEffect(.lift)
                         .matchedTransitionSource(id: "g" + t.id, in: zoom)
                         .simultaneousGesture(TapGesture().onEnded { remember(t.id) })
@@ -251,7 +251,7 @@ struct HubView: View {
                 ContentUnavailableView.search(text: search)
             }
             ForEach(hits) { t in
-                NavigationLink { LazyView(t.dest().navigationTransition(.zoom(sourceID: "s" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: color(of: t.id), wide: true) }
+                NavigationLink { LazyView(t.page().navigationTransition(.zoom(sourceID: "s" + t.id, in: zoom))) } label: { ToolTile(tool: t, stat: stats[t.id], color: color(of: t.id), wide: true) }
                     .buttonStyle(PressStyle()).hoverEffect(.lift)
                     .matchedTransitionSource(id: "s" + t.id, in: zoom)
                     .simultaneousGesture(TapGesture().onEnded { remember(t.id) })

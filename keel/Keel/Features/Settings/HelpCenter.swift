@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "How do I…": short, step-by-step answers for every part of Keel, searchable in your own words.
-/// Open it from Settings → Help, Today → ⊞ → Help, or the ? button in Notes.
+/// Open it from Settings → Help, Today → ⊞ → Help, any page's gear → Help, or the ? button in Notes.
 struct HowTo: Identifiable, Hashable {
     let id: String
     let area: HelpArea
@@ -644,11 +644,11 @@ enum HelpLibrary {
               steps: ["Settings → Customize Keel: tap one of the three designs at the top. It sets Today, Tasks, Inbox, the calendar and the running timer together.", "To mix them, open a page's ⋯ menu → Layout and pick a different one just for that page. Every earlier layout is still in the list.", "To edit a page, hold its title or tap Edit page at the bottom. Drag blocks to move them, make them half width, change their color, size, text and what a tap does, remove them, or add more. Undo steps back.", "Page in the edit bar sets the background or a photo, font, spacing and columns, and saves versions you can go back to.", "The running timer's design is under the palette button in Focus."],
               keywords: "design clear day time left plain words layout edit page customize blocks background photo default"),
         HowTo(id: "look", area: .settings, question: "Change the theme, font or layout",
-              steps: ["Settings → Look & Feel → Theme: Standard, Paper, Midnight or High contrast.", "Font: Default, Serif, Rounded or Monospaced, everywhere in the app.", "Layout → Mail layout, Inbox tabs and Tab bar."],
+              steps: ["Settings → Look & Feel → Theme: Standard, Paper, Midnight or High contrast.", "Font: Default, Serif, Rounded or Monospaced, everywhere in the app.", "Layout → Mail layout, Inbox tabs and Menu bar."],
               keywords: "theme font dark paper midnight contrast serif look customize appearance"),
-        HowTo(id: "tabbar", area: .settings, question: "Choose what's in the bottom tab bar",
-              steps: ["Settings → Look & Feel → Tab bar.", "Remove sections you don't use and add any tool (Habits, Journal, Focus room…), up to five. Today stays first.", "Anything you take out still opens from links, widgets and Siri."],
-              keywords: "tab bar bottom customize sections order"),
+        HowTo(id: "tabbar", area: .settings, question: "Change the menu bar",
+              steps: ["Tap the gear on any page, then Menu bar at the bottom. It's also in Settings → Menu Bar.", "Or hold a page in the floating bar (on a Mac, right-click it) → Change the menu bar, or take that page out right there.", "Drag to reorder, remove what you don't use, and search to add any tool (Habits, Journal, Focus room…): up to six, or five with the standard iPhone bar. Today stays first.", "Anything you take out still opens from Compass, links, widgets and Siri."],
+              keywords: "menu bar tab bar bottom navigation dock customize change pages sections order add remove"),
         HowTo(id: "mailtabs", area: .inbox, question: "Make my own inbox tabs",
               steps: ["Settings → Mail → Inbox Tabs → New tab.", "Pick senders or words, or just describe it (\"anything from investors\") and Keel's AI sorts mail into it.", "Reorder or hide tabs there too. All always stays."],
               keywords: "inbox tabs custom split filter category ai sort"),
@@ -894,8 +894,8 @@ enum HelpLibrary {
               keywords: "memory remember facts"),
 
         // Settings & Watch
-        HowTo(id: "opensettings", area: .start, question: "Open Settings",
-              steps: ["Tap the gear at the top right of any tab: Today, Inbox, Calendar, Tasks or Notes.", "On Mac or iPad, Settings is also at the bottom of the sidebar, and ⌘, opens it.", "Use the search field at the top of Settings to jump straight to something, like “alarms” or “text size”.", "A red dot on the gear means you haven't signed in to sync your devices yet."],
+        HowTo(id: "opensettings", area: .start, question: "Find the settings for a page",
+              steps: ["Every page has the same gear at the far right of the top bar. Tap it for that page's own settings.", "Along the bottom of those settings: Menu bar, Help and All settings, on every page.", "Hold the gear (on a Mac, click it) for the same choices without opening the page's settings.", "On Mac or iPad, Settings is also at the bottom of the sidebar, and ⌘, opens it.", "Use the search field at the top of Settings to jump straight to something, like “alarms” or “text size”.", "A red dot on the gear means you haven't signed in to sync your devices yet."],
               keywords: "settings preferences options gear where find"),
         HowTo(id: "textsize", area: .settings, question: "Make the text bigger",
               steps: ["Keel follows your iPhone text size.", "To change Keel only: Settings → Appearance → Text Size."],

@@ -6,7 +6,6 @@ import Charts
 struct WaterView: View {
     @State private var water = WatchBridge.water()
     @State private var width: CGFloat = 0
-    @State private var showSettings = false
     @State private var tick = 0
     @AppStorage(WaterPart.hiddenKey) private var hidden = ""
     @AppStorage(Drinks.goalKey) private var goal = 2_000
@@ -32,11 +31,8 @@ struct WaterView: View {
         .navigationTitle("Water & caffeine")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Water settings", systemImage: "gearshape") { showSettings = true }
-            }
+            ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .water) { reload() } }
         }
-        .sheet(isPresented: $showSettings, onDismiss: { reload() }) { WaterSettingsSheet() }
         .onReceive(NotificationCenter.default.publisher(for: WaterHealth.changed)) { _ in reload() }
         .onChange(of: goal) { reload() }
         .task { await WaterHealth.refresh(); reload() }
@@ -238,14 +234,12 @@ private struct WaterAmountCard: View {
     }
 }
 
-private struct WaterSettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
+struct WaterSettingsForm: View {
     @AppStorage(WaterPart.hiddenKey) private var hidden = ""
     @AppStorage(Drinks.goalKey) private var goal = 2_000
     @AppStorage(Drinks.adaptiveKey) private var adaptive = true
     @AppStorage("drinks.nudge") private var nudge = true
     var body: some View {
-        NavigationStack {
             Form {
                 Section("Goal and reminders") {
                     Stepper("Everyday goal: \(Drinks.format(goal))", value: $goal, in: 1_000...4_000, step: 250)
@@ -257,10 +251,7 @@ private struct WaterSettingsSheet: View {
                     ForEach(WaterPart.allCases) { p in Toggle(p.rawValue, isOn: BodyRows.binding(p.rawValue, $hidden)) }
                 }
             }
-            .navigationTitle("Water settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
+            .navigationTitle(PageSettingsKind.water.title)
         .onChange(of: goal) { Drinks.scheduleWaterNudge() }
         .onChange(of: nudge) { Drinks.scheduleWaterNudge() }
     }

@@ -148,6 +148,11 @@ struct MacDeskShell: View {
                 barButton("Search (⌘F)", "magnifyingglass") { router.showSearch = true }
                 barButton("Captain (⌘J)", "bubble.left.and.text.bubble.right", on: captainOpen) { withAnimation(.smooth(duration: 0.25)) { captainOpen.toggle() } }
                 boardMenu
+                // The other pages have this gear in their own top bar; the Home board has none.
+                if sel == "today" && tabs.selected == nil && !fullToday {
+                    PageSettingsButton(page: .today).font(.body.weight(.medium)).frame(width: 36, height: 34)
+                        .buttonStyle(.plain).foregroundStyle(DS.Palette.ink).help("Today settings")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -166,7 +171,8 @@ struct MacDeskShell: View {
             Toggle("Lists and pages", systemImage: "sidebar.left", isOn: $sideOpen)
             layoutPicker.pickerStyle(.menu)
             Divider()
-            Button("Settings", systemImage: "gearshape") { router.showSettings = true }
+            Button("Change the menu bar", systemImage: "dock.rectangle") { router.showMenuBar = true }
+            Button("All Keel settings", systemImage: "gearshape") { router.showSettings = true }
         } label: {
             Image(systemName: "ellipsis").font(.body.weight(.medium)).frame(width: 36, height: 34).contentShape(Rectangle())
         }
@@ -206,6 +212,7 @@ struct MacDeskShell: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu { MenuBarMenu(id: id) }
                 .help(TabBarConfig.title(id))
                 .accessibilityLabel(TabBarConfig.title(id)).accessibilityValue(count > 0 ? "\(count)" : "")
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -297,6 +304,7 @@ struct MacDeskShell: View {
                         router.tab = TabBarConfig.value(id)
                         tabs.selected = nil
                     }
+                    .contextMenu { MenuBarMenu(id: id) }
                 }
             }
             MacPagesSection { tabs.open(.note($0.id)) }

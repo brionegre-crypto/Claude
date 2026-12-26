@@ -64,7 +64,7 @@ extension AppRouter {
     /// Closes anything showing (sheets, full-screen covers, the Captain, Settings) straight away, without animation,
     /// then shows the new screen on the next turn of the run loop, so it is never blocked by what was open.
     func present(_ show: @escaping @MainActor () -> Void) {
-        let open = showCaptain || showQuickReplies || showFocus || showCapture || showSearch || showSettings || showPlan
+        let open = showCaptain || showQuickReplies || showFocus || showCapture || showSearch || showSettings || showMenuBar || showPlan
             || showAutopilot || showRecorder || showReview || showMoney || showLeaving || showJournal || showQuickOpen
             || showShortcuts || showVoice || openTool != nil || openTaskId != nil || openNoteId != nil || openEmailId != nil
             || openChatSpace != nil || pendingImport != nil || openTeamBoard != nil
@@ -72,7 +72,7 @@ extension AppRouter {
         let presented = root?.presentedViewController != nil
         guard open || presented else { show(); return }
         showCaptain = false; showQuickReplies = false; showFocus = false; showCapture = false; showSearch = false
-        showSettings = false; showPlan = false; showAutopilot = false; showRecorder = false; showReview = false
+        showSettings = false; showMenuBar = false; showPlan = false; showAutopilot = false; showRecorder = false; showReview = false
         showMoney = false; showLeaving = false; showJournal = false; showQuickOpen = false; showShortcuts = false
         showVoice = false; openTool = nil; openTaskId = nil; openNoteId = nil; openEmailId = nil; openChatSpace = nil
         pendingImport = nil; openTeamBoard = nil

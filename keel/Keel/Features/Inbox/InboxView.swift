@@ -276,7 +276,6 @@ struct InboxView: View {
             }
             .navigationTitle(mailbox.rawValue)
             .chartInlineTitle()
-            .keelSettingsButton(help: .inbox)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail, or try from: has:attachment")
             .searchSuggestions {
                 if search.isEmpty {
@@ -319,11 +318,8 @@ struct InboxView: View {
                     .accessibilityLabel("Mailboxes and accounts")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { LazyView(CatchUpView()) } label: { Image(systemName: "text.alignleft") }
-                        .accessibilityLabel("Catch me up")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        NavigationLink { LazyView(CatchUpView()) } label: { Label("Catch me up", systemImage: "text.alignleft") }
                         Button(selecting ? "Done Selecting" : "Select Messages", systemImage: "checkmark.circle") {
                             withAnimation { selecting.toggle(); selected = [] }
                         }
@@ -357,7 +353,7 @@ struct InboxView: View {
                             Picker("Layout", selection: $layoutRaw) {
                                 ForEach(InboxLayout.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
                             }
-                            Button("Customise This Inbox…", systemImage: "slider.horizontal.3") { customising = true }
+                            Button("Inbox settings: layout, widgets, look…", systemImage: "slider.horizontal.3") { customising = true }
                         }
                         Menu("Set up", systemImage: "gearshape") {
                             Toggle(isOn: $showToolCards) { Label("Tool cards under Needs you", systemImage: "square.grid.2x2") }
@@ -374,6 +370,7 @@ struct InboxView: View {
                     Button { compose = ComposeDraft(accountId: accountFilter) } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("New message")
                 }
+                ToolbarItem(placement: .topBarTrailing) { PageSettingsButton(page: .inbox) }       // always last: the far right
             }
             .sheet(item: $compose) { ComposeView(draft: $0) }
             .sheet(isPresented: $customising) {

@@ -114,6 +114,7 @@ struct AccountsView: View {
                 Section {
                     // Every section's options in one place (Today, Tasks, Calendar, Focus bar, Body, Compass…).
                     SettingsRow(title: "Customize Keel", symbol: "slider.horizontal.3", color: .pink) { CustomizeHubView() }
+                    SettingsRow(title: "Menu Bar", symbol: "dock.rectangle", color: .gray, value: "\(TabBarConfig.items.count) pages") { TabBarSettings() }
                     SettingsRow(title: "Keel Voice", symbol: "waveform", color: .indigo) { KeelVoiceSettings() }
                     SettingsRow(title: "The Captain (Keel Intelligence)", symbol: "steeringwheel", color: .teal) { CaptainSettings() }
                     SettingsRow(title: "Appearance", symbol: "textformat.size", color: .gray, value: appearance.capitalized) { AppearanceSettings() }
@@ -676,7 +677,7 @@ struct FocusSettings: View {
                 Text(shutdown.blockingUnavailableReason ?? "Shield and Locked focus can block the apps you choose. Choose them on the Focus screen.")
             }
         }
-        .navigationTitle("Focus")
+        .navigationTitle(PageSettingsKind.focus.title)
     }
 }
 
@@ -1525,6 +1526,7 @@ private struct SettingsSearchResults: View {
             e("Connected Apps", "app.connected.to.app.below.fill", .indigo, "connect notion health apps integrations") { ConnectedAppsView() },
             e("Notifications", "bell.badge.fill", .red, "notifications alerts time sensitive pop up briefing reminders sound") { NotificationSettings() },
             e("Customize Keel", "slider.horizontal.3", .pink, "customize customise personalize options layout look order hide show sort density breaks pages groups focus bar today tab bar smart sort autofill") { CustomizeHubView() },
+            e("Menu Bar", "dock.rectangle", .gray, "menu bar tab bar tabs bottom bar navigation dock pages buttons reorder add remove change order floating log") { TabBarSettings() },
             e("Mail", "paperplane.fill", .blue, "mail swipe signature batched delivery vip notify") { MailSettings() },
             e("Tasks & Full-Screen Alarms", "checkmark.circle.fill", .green, "tasks alarms full screen default list alert") { TaskSettings() },
             e("Focus", "moon.fill", .indigo, "focus block apps screen time sounds hyperfocus") { FocusSettings() },
