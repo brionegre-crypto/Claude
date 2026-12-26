@@ -46,12 +46,26 @@ struct CalendarView: View {
     @State private var planning = false
     @State private var planningWeek = false
     @AppStorage("calendar.showTasks") private var showTasks = true
+    @AppStorage(ScreenDesign.calendar.layoutKey) private var layoutRaw = CalendarLayout.standard.rawValue
+    @AppStorage(ChartPrefs.key) private var prefsRaw = ""
+    @AppStorage(ChartPrefs.spansKey) private var spansRaw = ""
+    @State private var ahead = 14                 // how many days Clear week has loaded; it grows as you scroll
+    @State private var filling: FillGap?
+    @Environment(\.colorScheme) private var scheme
 
     private let cal = Calendar.current
+    private var layout: CalendarLayout { CalendarLayout(rawValue: layoutRaw) ?? .standard }
+    private var designed: Bool { layout != .original }
+    private var span: ChartSpan { ChartMath.span(spansRaw, layout: layout.key).flatMap(ChartSpan.init(rawValue:)) ?? layout.opensOn }
+    private func setSpan(_ s: ChartSpan) {
+        withAnimation(DS.spring) { spansRaw = ChartMath.setting(spansRaw, layout: layout.key, to: s.rawValue) }
+        Haptics.tap()
+    }
     private var mode: CalendarMode { CalendarMode(rawValue: modeRaw) ?? .glance }
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
 
     private var visibleDays: [Date] {
+        if designed { return designedDays }
         switch mode {
         case .day: return [anchor]
         case .week, .glance:
@@ -64,114 +78,36 @@ struct CalendarView: View {
         }
     }
 
+    /// What a design needs loaded: the week you're in and, on a day, the days after it; six weeks for a month.
+    private var designedDays: [Date] {
+        let week = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
+        switch span {
+        case .week: return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: week) }
+        case .month:
+            let first = cal.date(from: cal.dateComponents([.year, .month], from: anchor)) ?? anchor
+            let start = cal.dateInterval(of: .weekOfYear, for: first)?.start ?? first
+            return (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        case .day:
+            let into = cal.dateComponents([.day], from: week, to: anchor).day ?? 0
+            let after = layout == .clearDay || layout == .monthMap ? ahead : 5
+            return (0..<max(7, into + after)).compactMap { cal.date(byAdding: .day, value: $0, to: week) }
+        }
+    }
+
     private var title: String {
+        if designed { return Custom.name("Tide chart", plain: "Calendar") }
         switch mode {
-        case .day: anchor.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .day: return anchor.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         case .glance:
-            cal.isDate(anchor, equalTo: Date(), toGranularity: .weekOfYear) ? "This week"
+            return cal.isDate(anchor, equalTo: Date(), toGranularity: .weekOfYear) ? "This week"
                 : "Week of " + (cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor).formatted(.dateTime.month(.abbreviated).day())
-        case .week, .month: anchor.formatted(.dateTime.month(.wide).year())
+        case .week, .month: return anchor.formatted(.dateTime.month(.wide).year())
         }
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                header
-                if let first = visibleDays.first, let last = visibleDays.last { TeamCalendarStrip(from: first, to: last.addingTimeInterval(86_400)) }
-                switch mode {
-                case .glance:
-                    WeekGlanceView(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
-                                   onTapEvent: { viewing = EventRef(event: $0) },
-                                   onTapTask: { openTask = $0 },
-                                   onChanged: { load() })
-                case .day, .week:
-                    TimelineGrid(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
-                                 onTapSlot: { draft = EventDraft(event: nil, start: $0) },
-                                 onTapEvent: { viewing = EventRef(event: $0) },
-                                 onTapTask: { openTask = $0 },
-                                 onTapTaskGroup: { taskGroup = TaskGroupRef(tasks: $0) },
-                                 onTapDay: { anchor = $0; modeRaw = CalendarMode.day.rawValue },
-                                 onMoveEvent: moveEvent, onMoveTask: moveTask,
-                                 onTapOpenWater: { planning = true })
-                case .month:
-                    ScrollView {
-                        MonthGrid(days: visibleDays, month: anchor, selected: anchor, events: events, tasks: showTasks ? tasks : []) { day in
-                            withAnimation(DS.spring) { anchor = day }
-                            Haptics.tap()
-                        }
-                        .padding(.horizontal, DS.Space.s)
-                        DayAgenda(day: anchor, events: events, tasks: tasks,
-                                  onTapEvent: { viewing = EventRef(event: $0) },
-                                  onTapTask: { openTask = $0 })
-                            .padding()
-                    }
-                }
-            }
-            // Like Apple's Calendar: swipe left or right to go to the next or previous day, week or month,
-            // and pinch the timeline to make hours taller or shorter. Moving an event never also turns the page.
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 40)
-                    .onEnded { v in
-                        guard Date().timeIntervalSince(CalendarSwipe.movingEvent) > 0.6 else { return }
-                        let dx = v.translation.width, dy = v.translation.height
-                        guard abs(dx) > 90, abs(dx) > abs(dy) * 2.2, abs(v.predictedEndTranslation.width) > 160 else { return }
-                        step(dx < 0 ? 1 : -1)
-                    }
-            )
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { v in
-                        guard mode != .month else { return }
-                        if pinchStart == nil { pinchStart = density }
-                        let next = min(1.8, max(0.6, (pinchStart ?? 1) * v.magnification))
-                        if abs(next - density) > 0.03 { density = next }      // fewer redraws while pinching
-                    }
-                    .onEnded { _ in pinchStart = nil; Haptics.tap() }
-            )
-            .premiumBackground(DS.Palette.meeting)
-            .navigationTitle(PaletteCache.look == .chart && Custom.nauticalNames ? "Tide chart · " + title : title)
-            .keelSettingsButton(help: .calendar)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    // Every calendar tool as a tile (the Chart room), instead of a long menu.
-                    Button { chartRoom = true; Haptics.tap() } label: { Image(systemName: "square.grid.3x3") }
-                        .accessibilityLabel(Custom.name("Chart room: every calendar tool", plain: "Every calendar tool"))
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Quick event…", systemImage: "text.bubble") { showQuick = true }
-                        Button("New event", systemImage: "calendar.badge.plus") { draft = EventDraft(event: nil, start: defaultNewStart()) }
-                        Menu("From template", systemImage: "square.on.square") {
-                            ForEach(EventTemplate.all) { t in
-                                Button("\(t.title) · \(t.minutes) min") {
-                                    let start = defaultNewStart()
-                                    draft = EventDraft(event: t.makeEvent(start: start), start: start)
-                                }
-                            }
-                        }
-                        Button("New task", systemImage: "checklist") { newTaskDate = defaultNewStart() }
-                    } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
-                }
-            }
-            .task {
-                if !CalendarService.shared.hasCalendarAccess { await CalendarService.shared.requestAccess() }
-                // Coming back to this tab: changes already arrive through EKEventStoreChanged, so only reload
-                // when it's been a while, and after the tab has finished appearing (no hitch on switching).
-                if let at = loadedAt, Date().timeIntervalSince(at) < 120, !events.isEmpty { return }
-                if loadedAt != nil { try? await Task.sleep(for: .milliseconds(300)) }
-                guard !Task.isCancelled else { return }
-                load()
-            }
-            .onAppear {
-                // The week at a glance becomes the calendar's home view once; your own choice is kept after that.
-                if !glanceIntroduced { glanceIntroduced = true; modeRaw = CalendarMode.glance.rawValue }
-            }
-            .onChange(of: anchor) { load() }
-            .onChange(of: modeRaw) { load() }
-            .onChange(of: hiddenRaw) { load() }
-            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in load() }
+            page
             .sheet(item: $draft) { d in
                 EventEditor(event: d.event, start: d.start) { draft = nil; load() }.ignoresSafeArea()
             }
@@ -179,6 +115,7 @@ struct CalendarView: View {
                 EventSheet(event: ref.event) { viewing = nil; load() }
             }
             .sheet(item: $openTask) { t in NavigationStack { TaskDetailView(task: t) } }
+            .sheet(item: $filling, onDismiss: { load() }) { FillOpenWaterSheet(gap: $0) }
             .sheet(isPresented: $showCalendars) { CalendarPicker(hiddenRaw: $hiddenRaw) }
             .sheet(isPresented: $chartRoom) {
                 ChartRoomSheet(showTasks: $showTasks,
@@ -218,6 +155,150 @@ struct CalendarView: View {
         }
     }
 
+    /// Glance, Day, Week and Month, as they were before the designs.
+    @ViewBuilder private var originalPage: some View {
+        switch mode {
+        case .glance:
+            WeekGlanceView(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
+                           onTapEvent: { viewing = EventRef(event: $0) },
+                           onTapTask: { openTask = $0 },
+                           onChanged: { load() })
+        case .day, .week:
+            TimelineGrid(days: visibleDays, events: events, tasks: showTasks ? tasks : [],
+                         onTapSlot: { draft = EventDraft(event: nil, start: $0) },
+                         onTapEvent: { viewing = EventRef(event: $0) },
+                         onTapTask: { openTask = $0 },
+                         onTapTaskGroup: { taskGroup = TaskGroupRef(tasks: $0) },
+                         onTapDay: { anchor = $0; modeRaw = CalendarMode.day.rawValue },
+                         onMoveEvent: moveEvent, onMoveTask: moveTask,
+                         onTapOpenWater: { planning = true })
+        case .month:
+            ScrollView {
+                MonthGrid(days: visibleDays, month: anchor, selected: anchor, events: events, tasks: showTasks ? tasks : []) { day in
+                    withAnimation(DS.spring) { anchor = day }
+                    Haptics.tap()
+                }
+                .padding(.horizontal, DS.Space.s)
+                DayAgenda(day: anchor, events: events, tasks: tasks,
+                          onTapEvent: { viewing = EventRef(event: $0) },
+                          onTapTask: { openTask = $0 })
+                    .padding()
+            }
+        }
+    }
+
+    private var designedPage: some View {
+        ChartHost(layout: layout, prefs: ChartPrefs.decode(prefsRaw), span: span, dates: visibleDays, anchor: anchor, events: events, tasks: showTasks ? tasks : [],
+                  setSpan: setSpan, step: step,
+                  go: { anchor = cal.startOfDay(for: $0) },
+                  more: { if ahead < 84 { ahead += 14; load() } },
+                  actions: ChartActions(events: events, act: taskDo,
+                                        openEvent: { viewing = EventRef(event: $0) },
+                                        new: { draft = EventDraft(event: nil, start: $0) },
+                                        openDay: { d in setSpan(.day); anchor = cal.startOfDay(for: d) },
+                                        fill: { filling = $0 },
+                                        moveEvent: moveEvent))
+    }
+
+    private var taskDo: TaskDo {
+        TaskDo(ctx: ctx, start: { t in
+            if let t { NowTimer.start(t, ctx: ctx); try? ctx.save() }
+            AppRouter.shared.showFocus = true
+            Haptics.tap()
+        }, open: { openTask = $0 }, changed: { load() })
+    }
+
+    private var barScheme: ColorScheme {
+        guard let look else { return scheme }
+        return look.dark ? .dark : .light
+    }
+    /// The bar at the top takes the design's color, and its light or dark.
+    private var look: DesignLook? { designed ? layout.look(ChartPrefs.decode(prefsRaw), system: scheme == .dark, now: Date()) : nil }
+
+    /// The page itself, its gestures and when it reloads; `body` adds the sheets.
+    private var page: some View {
+        VStack(spacing: 0) {
+            if !designed { header }
+            if let first = visibleDays.first, let last = visibleDays.last { TeamCalendarStrip(from: first, to: last.addingTimeInterval(86_400)).environment(\.colorScheme, barScheme) }
+            if designed { designedPage } else { originalPage }
+        }
+        // Like Apple's Calendar: swipe left or right to go to the next or previous day, week or month,
+        // and pinch the timeline to make hours taller or shorter. Moving an event never also turns the page.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 40)
+                .onEnded { v in
+                    guard Date().timeIntervalSince(CalendarSwipe.movingEvent) > 0.6 else { return }
+                    let dx = v.translation.width, dy = v.translation.height
+                    guard abs(dx) > 90, abs(dx) > abs(dy) * 2.2, abs(v.predictedEndTranslation.width) > 160 else { return }
+                    step(dx < 0 ? 1 : -1)
+                }
+        )
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { v in
+                    guard designed ? span != .month : mode != .month else { return }
+                    if pinchStart == nil { pinchStart = density }
+                    let next = min(1.8, max(0.6, (pinchStart ?? 1) * v.magnification))
+                    if abs(next - density) > 0.03 { density = next }      // fewer redraws while pinching
+                }
+                .onEnded { _ in pinchStart = nil; Haptics.tap() }
+        )
+        .modifier(ChartBackdrop(look: look))
+        .navigationTitle(!designed && PaletteCache.look == .chart && Custom.nauticalNames ? "Tide chart · " + title : title)
+        .keelSettingsButton(help: .calendar)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { tools }
+        .task {
+            if !CalendarService.shared.hasCalendarAccess { await CalendarService.shared.requestAccess() }
+            // Coming back to this tab: changes already arrive through EKEventStoreChanged, so only reload
+            // when it's been a while, and after the tab has finished appearing (no hitch on switching).
+            if let at = loadedAt, Date().timeIntervalSince(at) < 120, !events.isEmpty { return }
+            if loadedAt != nil { try? await Task.sleep(for: .milliseconds(300)) }
+            guard !Task.isCancelled else { return }
+            load()
+        }
+        .onAppear {
+            // The week at a glance becomes the calendar's home view once; your own choice is kept after that.
+            if !glanceIntroduced { glanceIntroduced = true; modeRaw = CalendarMode.glance.rawValue }
+        }
+        .onChange(of: anchor) { ahead = 14; load() }
+        .onChange(of: layoutRaw) { ahead = 14; load() }
+        .onChange(of: spansRaw) { load() }
+        .onChange(of: modeRaw) { load() }
+        .onChange(of: hiddenRaw) { load() }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in load() }
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            // Every calendar tool as a tile (the Chart room), instead of a long menu.
+            Button { chartRoom = true; Haptics.tap() } label: { Image(systemName: "square.grid.3x3") }
+                .accessibilityLabel(Custom.name("Chart room: every calendar tool", plain: "Every calendar tool"))
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                Picker("Layout", selection: $layoutRaw) { ForEach(CalendarLayout.allCases) { l in Label(l.title, systemImage: l.icon).tag(l.rawValue) } }
+                    .pickerStyle(.inline)
+            } label: { Image(systemName: "rectangle.3.group") }
+                .accessibilityLabel("Calendar layout: \(layout.title)")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("Quick event…", systemImage: "text.bubble") { showQuick = true }
+                Button("New event", systemImage: "calendar.badge.plus") { draft = EventDraft(event: nil, start: defaultNewStart()) }
+                Menu("From template", systemImage: "square.on.square") {
+                    ForEach(EventTemplate.all) { t in
+                        Button("\(t.title) · \(t.minutes) min") {
+                            let start = defaultNewStart()
+                            draft = EventDraft(event: t.makeEvent(start: start), start: start)
+                        }
+                    }
+                }
+                Button("New task", systemImage: "checklist") { newTaskDate = defaultNewStart() }
+            } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
+        }
+    }
+
     private var header: some View {
         HStack(spacing: DS.Space.s) {
             Button { step(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous")
@@ -233,7 +314,9 @@ struct CalendarView: View {
     }
 
     private func step(_ dir: Int) {
-        let component: Calendar.Component = switch mode { case .day: .day; case .week, .glance: .weekOfYear; case .month: .month }
+        let original: Calendar.Component = switch mode { case .day: .day; case .week, .glance: .weekOfYear; case .month: .month }
+        let own: Calendar.Component = switch span { case .day: .day; case .week: .weekOfYear; case .month: .month }
+        let component = designed ? own : original
         withAnimation(DS.spring) { anchor = cal.date(byAdding: component, value: dir, to: anchor) ?? anchor }
         Haptics.tap()
     }
@@ -251,13 +334,18 @@ struct CalendarView: View {
         let fresh = CalendarService.shared.events(from: first, to: end)
             .filter { $0.calendar != nil && !hiddenIds.contains($0.calendar.calendarIdentifier) }
         loadedAt = Date()
+        ChartLinks.forget()
         events = fresh
     }
 
     private func moveEvent(_ e: EKEvent, to start: Date) {
+        let old = e.startDate
         do {
             try CalendarService.shared.move(e, to: start)
             Haptics.success()
+            if let old, old != start {
+                UndoCenter.shared.offer("Moved to \(start.formatted(.dateTime.weekday(.wide).hour().minute()))", undo: { try? CalendarService.shared.move(e, to: old); load() })
+            }
         } catch {
             flash("“\(e.calendar?.title ?? "This calendar")” is read-only")
         }
@@ -274,6 +362,18 @@ struct CalendarView: View {
     private func flash(_ text: String) {
         withAnimation { message = text }
         Task { try? await Task.sleep(for: .seconds(2)); withAnimation { message = nil } }
+    }
+}
+
+/// The original calendar's background, or a design's own page color with its top bar to match.
+private struct ChartBackdrop: ViewModifier {
+    let look: DesignLook?
+    @ViewBuilder func body(content: Content) -> some View {
+        if let look {
+            content.background(look.page.ignoresSafeArea())
+                .toolbarBackground(look.page, for: .navigationBar)
+                .toolbarColorScheme(look.dark ? .dark : .light, for: .navigationBar)
+        } else { content.premiumBackground(DS.Palette.meeting) }
     }
 }
 

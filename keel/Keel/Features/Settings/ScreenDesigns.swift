@@ -19,6 +19,7 @@ struct ScreenDesign {
     static let tasks = ScreenDesign(screen: "tasks")
     static let notes = ScreenDesign(screen: "notes")
     static let today = ScreenDesign(screen: "today")
+    static let calendar = ScreenDesign(screen: "calendar")
 
     /// Every section, in your order, with whether it's on. Ones you've never touched come last, on unless listed in `off`.
     static func sections<S: DesignOption>(_ raw: String, off: Set<S> = []) -> [(S, Bool)] {

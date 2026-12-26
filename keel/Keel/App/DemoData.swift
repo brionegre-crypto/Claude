@@ -24,6 +24,7 @@ enum DemoData {
         d.set(design?.rawValue ?? TodayLayout.original.rawValue, forKey: ScreenDesign.today.layoutKey)
         d.set(design?.rawValue ?? TasksLayout.original.rawValue, forKey: ScreenDesign.tasks.layoutKey)
         d.set(design?.rawValue ?? InboxLayout.split.rawValue, forKey: InboxDesign.layoutKey)
+        d.set(design?.rawValue ?? CalendarLayout.original.rawValue, forKey: ScreenDesign.calendar.layoutKey)
         d.set(design?.rawValue ?? FocusFace.original.rawValue, forKey: KeelDesign.focusKey)
         if let space = d.string(forKey: "KeelDemoSpace"), space.count == 32 {   // a family space on a test server (UI test)
             Spaces.all = [SpaceRef(id: space, name: "Family", url: "")]

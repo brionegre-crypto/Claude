@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Clear day, Time left and Plain words: three designs that run through Today, the running timer, Tasks and Inbox.
+// Clear day, Time left and Plain words: three designs that run through Today, the running timer, Tasks, Inbox and the calendar.
 // Clear day is what a page shows until you pick something else. Every earlier layout is still in the same lists, and
 // each page can use a different one.
 
@@ -25,9 +25,9 @@ enum KeelDesign: String, DesignOption {
     /// The running timer's own choice ("original" is the ring).
     static var focusKey: String { "focus.design.layout.\(InboxDesign.deviceKey)" }
     static var pageKeys: [String] {
-        [ScreenDesign.today.layoutKey, ScreenDesign.tasks.layoutKey, InboxDesign.layoutKey, focusKey]
+        [ScreenDesign.today.layoutKey, ScreenDesign.tasks.layoutKey, InboxDesign.layoutKey, focusKey, ScreenDesign.calendar.layoutKey]
     }
-    /// Puts this design on all four pages of this device.
+    /// Puts this design on all five pages of this device.
     @MainActor func useEverywhere() {
         for k in Self.pageKeys { UserDefaults.standard.set(rawValue, forKey: k) }
         Haptics.success()
@@ -246,8 +246,9 @@ struct KeelDesignSection: View {
     @AppStorage(ScreenDesign.tasks.layoutKey) private var tasks = TasksLayout.standard.rawValue
     @AppStorage(InboxDesign.layoutKey) private var inbox = InboxLayout.standard.rawValue
     @AppStorage(KeelDesign.focusKey) private var focus = KeelDesign.clearDay.rawValue
+    @AppStorage(ScreenDesign.calendar.layoutKey) private var calendar = CalendarLayout.standard.rawValue
 
-    private func everywhere(_ d: KeelDesign) -> Bool { [today, tasks, inbox, focus].allSatisfy { $0 == d.rawValue } }
+    private func everywhere(_ d: KeelDesign) -> Bool { [today, tasks, inbox, focus, calendar].allSatisfy { $0 == d.rawValue } }
 
     var body: some View {
         Section {
@@ -261,7 +262,7 @@ struct KeelDesignSection: View {
             }
             .padding(.vertical, 4)
         } header: { Text("Design for the whole app") } footer: {
-            Text("Sets Today, Tasks, Inbox and the running timer together. You can still give any page a different layout in its own settings.")
+            Text("Sets Today, Tasks, Inbox, the calendar and the running timer together. You can still give any page a different layout in its own settings.")
         }
     }
 

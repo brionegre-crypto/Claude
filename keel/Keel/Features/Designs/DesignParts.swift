@@ -65,22 +65,59 @@ import SwiftData
     /// Not now: the next one is offered instead, and this one stays on today.
     func later(_ t: TaskItem) { NextSkip.shared.add(t.id); changed(); Haptics.tap() }
 
-    /// Puts a task at a time today. It lands on your calendar too when Keel may write there.
-    func place(_ t: TaskItem, at minute: Int) {
-        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(Double(minute * 60))
-        let minutes = max(10, ADHDCoach.minutes(t))
-        let due = t.dueDate
-        if due.map({ Calendar.current.isDateInToday($0) }) != true { TaskActions.reschedule(t, to: Calendar.current.startOfDay(for: Date())) }
-        t.isSomeday = false
-        do { try CalendarService.shared.timeBlock(t, start: start, minutes: minutes) } catch { t.scheduledBlockStart = start }
-        save(t)
+    /// Puts a task at a time, today or on another day. It lands on your calendar too when Keel may write there.
+    func place(_ t: TaskItem, at minute: Int, on day: Date = Date()) {
+        let start = ChartDay.date(day, minute)
+        let back = put(t, at: start)
         Haptics.success()
-        UndoCenter.shared.offer("\(t.title) at \(start.formatted(date: .omitted, time: .shortened))", undo: {
-            CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: false)
-            t.scheduledBlockStart = nil
-            if let due { TaskActions.reschedule(t, to: due) } else { t.dueDate = nil }
-            save(t)
-        })
+        let said = start.formatted(date: .omitted, time: .shortened) + (Calendar.current.isDateInToday(day) ? "" : ", " + start.formatted(.dateTime.weekday(.wide)))
+        UndoCenter.shared.offer("\(t.title) at \(said)", undo: back)
+    }
+
+    /// Several at once, with one Undo.
+    func placeAll(_ list: [(task: TaskItem, minute: Int, day: Date)]) {
+        let back = list.map { put($0.task, at: ChartDay.date($0.day, $0.minute)) }
+        guard !back.isEmpty else { return }
+        Haptics.success()
+        UndoCenter.shared.offer(back.count == 1 ? "Added 1 task" : "Added \(back.count) tasks", undo: { for b in back { b() } })
+    }
+
+    /// Takes a task's time away: it keeps its day and goes back to waiting for one.
+    func unplace(_ t: TaskItem) {
+        let due = t.dueDate, block = t.scheduledBlockStart
+        CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: false)
+        t.scheduledBlockStart = nil
+        if t.hasDueTime, let due { t.dueDate = Calendar.current.startOfDay(for: due) }
+        settle(t)
+        Haptics.tap()
+        UndoCenter.shared.offer("\(t.title) has no time now", undo: { restore(t, due: due, block: block) })
+    }
+
+    /// Moves it, and hands back what puts it back.
+    private func put(_ t: TaskItem, at start: Date) -> () -> Void {
+        let due = t.dueDate, block = t.scheduledBlockStart, parked = t.isSomeday, times = t.timesRescheduled
+        if due.map({ Calendar.current.isDate($0, inSameDayAs: start) }) != true { TaskActions.reschedule(t, to: Calendar.current.startOfDay(for: start)) }
+        t.isSomeday = false
+        do { try CalendarService.shared.timeBlock(t, start: start, minutes: max(10, ADHDCoach.minutes(t))) } catch { t.scheduledBlockStart = start }
+        save(t)
+        return {
+            t.isSomeday = parked
+            t.timesRescheduled = times
+            restore(t, due: due, block: block)
+        }
+    }
+    private func restore(_ t: TaskItem, due: Date?, block: Date?) {
+        CalendarService.shared.removeTimeBlocks(for: t, upcomingOnly: false)
+        t.scheduledBlockStart = nil
+        t.dueDate = due
+        if let block { do { try CalendarService.shared.timeBlock(t, start: block, minutes: max(10, ADHDCoach.minutes(t))) } catch { t.scheduledBlockStart = block } }
+        settle(t)
+    }
+    /// After its date changed by hand: Reminders and its alert follow.
+    private func settle(_ t: TaskItem) {
+        try? CalendarService.shared.push(t)
+        TaskAlerts.schedule(t)
+        save(t)
     }
 
     /// A task dragged from anywhere in Keel, by its id.

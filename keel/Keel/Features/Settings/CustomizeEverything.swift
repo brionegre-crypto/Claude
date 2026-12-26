@@ -274,11 +274,16 @@ struct CalendarCustomizeView: View {
     @AppStorage("calendar.mode") private var modeRaw = CalendarMode.glance.rawValue
     @AppStorage("calendar.showTasks") private var showTasks = true
 
+    @AppStorage(ScreenDesign.calendar.layoutKey) private var layoutRaw = CalendarLayout.standard.rawValue
+
     var body: some View {
         Form {
+            ChartDesignSettings()
             Section {
-                Picker("Opens on", selection: $modeRaw) {
-                    ForEach(CalendarMode.allCases) { m in Text(m.rawValue).tag(m.rawValue) }
+                if layoutRaw == CalendarLayout.original.rawValue {
+                    Picker("Opens on", selection: $modeRaw) {
+                        ForEach(CalendarMode.allCases) { m in Text(m.rawValue).tag(m.rawValue) }
+                    }
                 }
                 Toggle("Show tasks on the calendar", isOn: $showTasks)
             } header: { Text("View") }

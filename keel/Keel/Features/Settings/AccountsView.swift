@@ -284,6 +284,7 @@ struct CalendarSettings: View {
     @AppStorage(CalendarService.hiddenListsKey) private var hiddenListsRaw = ""
     private var hiddenLists: Set<String> { Set(hiddenListsRaw.split(separator: ",").map(String.init)) }
     @AppStorage("calendar.mode") private var mode = CalendarMode.week.rawValue
+    @AppStorage(ScreenDesign.calendar.layoutKey) private var layoutRaw = CalendarLayout.standard.rawValue
     @AppStorage("leaveBy.on") private var leaveBy = true
     @AppStorage("prep.on") private var prepOn = true
     @AppStorage(TransitionAlerts.onKey) private var transitions = true
@@ -297,7 +298,10 @@ struct CalendarSettings: View {
     var body: some View {
         List {
             Section {
-                Picker("Default View", selection: $mode) { ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0.rawValue) } }
+                NavigationLink { LazyView(CalendarCustomizeView()) } label: { Label("Layout and look", systemImage: "rectangle.3.group") }
+                if layoutRaw == CalendarLayout.original.rawValue {
+                    Picker("Default View", selection: $mode) { ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0.rawValue) } }
+                }
                 Toggle("Show Tasks on Calendar", isOn: $showTasks)
             }
             Section {

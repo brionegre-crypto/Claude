@@ -550,6 +550,7 @@ struct ChartRoomSheet: View {
     var chooseCalendars: () -> Void
     var planDay: () -> Void
     var planWeek: () -> Void
+    @AppStorage(ScreenDesign.calendar.layoutKey) private var layoutRaw = CalendarLayout.standard.rawValue
     @Environment(\.dismiss) private var dismiss
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
@@ -558,6 +559,14 @@ struct ChartRoomSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    group("Layout") {
+                        ForEach(CalendarLayout.allCases) { l in
+                            Button { layoutRaw = l.rawValue; Haptics.tap(); dismiss() } label: {
+                                tile(l.title, l.icon).overlay { if layoutRaw == l.rawValue { RoundedRectangle(cornerRadius: 12).strokeBorder(DS.Palette.accent, lineWidth: 2.5) } }
+                            }
+                            .buttonStyle(.plain).accessibilityHint(l.detail).accessibilityAddTraits(layoutRaw == l.rawValue ? .isSelected : [])
+                        }
+                    }
                     group("Plan") {
                         action("Plan my day", "calendar.day.timeline.left") { close(planDay) }
                         action("Plan my week", "calendar.badge.clock") { close(planWeek) }

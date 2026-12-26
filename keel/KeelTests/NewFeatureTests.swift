@@ -748,4 +748,83 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertGreaterThan(WorkoutEdit.swapScore(primary: ["chest"], secondary: ["triceps"], of: ["chest"], ["triceps"]),
                              WorkoutEdit.swapScore(primary: ["shoulders", "chest"], secondary: [], of: ["chest"], ["triceps"]))
     }
+
+    // MARK: Calendar designs
+
+    func testHowFullADayIs() {
+        let d = [DaySpan(id: "a", start: 540, end: 600), DaySpan(id: "b", start: 570, end: 660), DaySpan(id: "c", start: 1300, end: 1400)]
+        XCTAssertEqual(ChartMath.busy(d, from: 480, to: 1260), 120)
+        XCTAssertEqual([0, 0.1, 0.3, 0.5, 0.9].map(ChartMath.level), [0, 1, 2, 3, 4])
+        let w = ChartMath.window(from: 480, to: 1260, spans: [DaySpan(id: "early", start: 375, end: 400), DaySpan(id: "late", start: 1300, end: 1439)])
+        XCTAssertEqual(w.from, 360); XCTAssertEqual(w.to, 1440)
+    }
+
+    func testOverlappingThingsSitSideBySide() {
+        let l = ChartMath.lanes([DaySpan(id: "a", start: 540, end: 660), DaySpan(id: "b", start: 600, end: 630), DaySpan(id: "c", start: 630, end: 700), DaySpan(id: "d", start: 700, end: 720)])
+        XCTAssertEqual(l["a"], ChartMath.Lane(lane: 0, of: 2)); XCTAssertEqual(l["b"], ChartMath.Lane(lane: 1, of: 2))
+        XCTAssertEqual(l["c"], ChartMath.Lane(lane: 1, of: 2)); XCTAssertEqual(l["d"], ChartMath.Lane(lane: 0, of: 1))
+    }
+
+    func testWhereADropLands() {
+        XCTAssertEqual(ChartMath.minute(atY: 101, height: 780, from: 480, to: 1260), 585)
+        XCTAssertEqual(ChartMath.minute(atY: 9_999, height: 780, from: 480, to: 1260), 1245)
+        XCTAssertEqual(ChartMath.minute(onRingX: 200, y: 5, size: 400, width: 40), 720)       // the top is noon
+        XCTAssertEqual(ChartMath.minute(onRingX: 5, y: 200, size: 400, width: 40), 360)       // the left is 6 in the morning
+        XCTAssertNil(ChartMath.minute(onRingX: 200, y: 200, size: 400, width: 40))
+    }
+
+    func testFillingFreeTime() {
+        let day = [DaySpan(id: "g", start: 600, end: 690), DaySpan(id: "h", start: 800, end: 830)]
+        XCTAssertEqual(ChartMath.fill([45, 30, 60, 30], into: [day], perDay: 9),
+                       [.init(task: 0, day: 0, start: 600), .init(task: 1, day: 0, start: 655), .init(task: 3, day: 0, start: 800)])
+        // Over several days: one each before a second.
+        XCTAssertEqual(ChartMath.fill([30, 30, 30], into: [day, day], perDay: 1).map(\.day), [0, 1])
+    }
+
+    func testEachLayoutRemembersItsView() {
+        let raw = ChartMath.setting(ChartMath.setting("", layout: "clearday", to: "week"), layout: "timeleft", to: "day")
+        XCTAssertEqual(ChartMath.span(raw, layout: "clearday"), "week")
+        XCTAssertEqual(ChartMath.span(ChartMath.setting(raw, layout: "clearday", to: "month"), layout: "clearday"), "month")
+        XCTAssertNil(ChartMath.span(raw, layout: "dayring"))
+    }
+
+    func testTheCalendarInWords() {
+        let clock: (Int) -> String = { "\($0 / 60):" + String(format: "%02d", $0 % 60) }
+        let sync = ChartWords.Thing(title: "Team sync", start: 660, end: 690), dentist = ChartWords.Thing(title: "Dentist", start: 840, end: 900)
+        XCTAssertEqual(ChartWords.plain(ChartWords.today([sync, dentist], now: 620, clock: clock)), "Team sync in 40 minutes, then nothing until Dentist at 14:00.")
+        XCTAssertEqual(ChartWords.plain(ChartWords.today([sync, dentist], now: 670, clock: clock)), "Team sync until 11:30, then nothing until Dentist at 14:00.")
+        XCTAssertEqual(ChartWords.plain(ChartWords.today([sync, dentist], now: 700, clock: clock)), "Nothing until Dentist at 14:00, then nothing else today.")
+        XCTAssertEqual(ChartWords.plain(ChartWords.today([sync], now: 1000, clock: clock)), "That’s everything for today.")
+        XCTAssertEqual(ChartWords.plain(ChartWords.day([sync, dentist], gaps: [DaySpan(id: "g", start: 900, end: 1260)], clock: clock)),
+                       "Team sync at 11:00 and Dentist at 14:00. 6 h free from 15:00.")
+        XCTAssertEqual(ChartWords.plain(ChartWords.day([], gaps: [], clock: clock)), "Nothing planned.")
+        XCTAssertEqual(ChartWords.today([sync], now: 620, clock: clock).first?.item, 0)
+        XCTAssertEqual(ChartMath.icon("Lunch with Sam"), "fork.knife"); XCTAssertNil(ChartMath.icon("Recall notice"))
+    }
+
+    @MainActor func testTheCalendarHasSixDesignsAndKeepsItsOriginal() {
+        XCTAssertEqual(CalendarLayout.designed.count, 6)
+        XCTAssertEqual(CalendarLayout.allCases.count, 7)
+        XCTAssertEqual(CalendarLayout.standard, .clearDay)
+        for d in KeelDesign.allCases { XCTAssertNotNil(CalendarLayout(rawValue: d.rawValue)) }
+        XCTAssertTrue(KeelDesign.pageKeys.contains(ScreenDesign.calendar.layoutKey))
+        var p = ChartPrefs()
+        XCTAssertEqual(p.start, 480); XCTAssertEqual(p.end, 1260)
+        p.color = "teal"; p.hideFree = true
+        XCTAssertEqual(ChartPrefs.decode(p.encoded), p)
+        XCTAssertEqual(ChartPrefs.decode("not saved right"), ChartPrefs())
+    }
+
+    @MainActor func testADayKnowsItsFreeTimeAndItsTasks() {
+        let cal = Calendar.current
+        let day = cal.date(byAdding: .day, value: 3, to: cal.startOfDay(for: Date()))!
+        let timed = TaskItem(title: "Write the talk"), loose = TaskItem(title: "Call the bank")
+        timed.dueDate = ChartDay.date(day, 600); timed.estimatedMinutes = 60
+        loose.dueDate = day
+        let d = ChartDay.build([day], events: [], tasks: [timed, loose], prefs: ChartPrefs(), now: Date())[0]
+        XCTAssertEqual(d.items.map(\.start), [600])
+        XCTAssertEqual(d.anytime.map(\.title), ["Call the bank"])
+        XCTAssertEqual(d.gaps.first, DaySpan(id: "gap:480", start: 480, end: 600))
+        XCTAssertFalse(d.past)
+    }
 }

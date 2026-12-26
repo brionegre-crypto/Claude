@@ -189,6 +189,7 @@ enum Guide {
                      tips: ["Shows Apple Calendar, Google, Outlook and every other calendar on this iPhone; edits sync both ways.",
                             "Tap an empty time to add an event. Long-press and drag to move one.",
                             "Tasks with a time appear as pills; tap the circle to complete them.",
+                            "The layout button at the top left has seven: Clear week, Time left, Plain words, Month map, Drop it in, Day ring and Original.",
                             "Use the filter button to choose calendars or hide tasks."]),
         GuideSection(icon: "checklist", color: .green, title: "Tasks",
                      summary: "Smart tasks that sync both ways with Apple Reminders.",
