@@ -1053,9 +1053,10 @@ enum MealVision {
     static func corrected(_ d: DetectedFood, to name: String, images: [UIImage]) async -> DetectedFood? {
         let grams = d.food.grams ?? 0
         var fixed: DetectedFood?
-        if canSharpen, !images.isEmpty {
+        if useCloud || appleCanSee, let first = images.first {
             let note = "The item that looked like “\(d.food.name)” is really “\(name)”. List only that one item, named “\(name)”, with its portion and numbers."
-            fixed = (try? await withAI(images, details: note))?.first
+            if useCloud { fixed = (try? await withAI(images, details: note))?.first }
+            if fixed == nil, appleCanSee { fixed = await withApple(first, details: note).first }
             fixed?.food.name = name
         }
         if fixed == nil, grams > 0, let f = catalog(name, grams: grams) {
@@ -1090,6 +1091,12 @@ enum MealVision {
         guard !UserDefaults.standard.bool(forKey: "ai.privateMode") else { return false }
         return DirectAI.visionProvider != nil || KeelServer.serverClaude
     }
+    /// Who reads meal photos: the best one available, or only Apple Intelligence, so the photo never leaves this device.
+    static let readerKey = "food.photo.reader"
+    static var appleOnly: Bool { UserDefaults.standard.string(forKey: readerKey) == "apple" }
+    /// Send meal photos to the cloud reader without being asked each time.
+    static var useCloud: Bool { canSharpen && !appleOnly }
+
     static var sharpenName: String {
         if KeelServer.serverClaude { return "Claude" }
         if let p = DirectAI.visionProvider { return p == .openrouter ? "OpenRouter" : p.name }
@@ -1233,6 +1240,25 @@ enum MealVision {
     }
 }
 
+/// Who reads meal photos. On Snap a meal and in Food settings.
+struct PhotoReaderPicker: View {
+    @AppStorage(MealVision.readerKey) private var reader = "auto"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Photos read by", selection: $reader) {
+                Text("Best available").tag("auto")
+                Text("Apple Intelligence").tag("apple")
+            }
+            Text(note).font(.caption).foregroundStyle(DS.Palette.inkSoft)
+        }
+    }
+    private var note: String {
+        if reader != "apple" { return "\(MealVision.canSharpen ? MealVision.sharpenName : "Your AI") first, then Apple Intelligence if it doesn't answer." }
+        if MealVision.appleCanSee { return "Free, and the photo stays on this device. Portions can be less exact on mixed dishes." }
+        return "Needs iOS 27 with Apple Intelligence turned on. Until then this device can only guess broad foods."
+    }
+}
+
 struct MealScanView: View {
     var onAdd: ([PlateItem]) -> Void
     /// When set, gets the foods as found (with how sure Keel is and whether USDA checked them) instead of `onAdd`.
@@ -1260,6 +1286,7 @@ struct MealScanView: View {
     @State private var renaming: DetectedFood?
     @State private var newName = ""
     @State private var lessons = PhotoLessons.saved.count
+    @AppStorage(MealVision.readerKey) private var reader = "auto"
 
     var body: some View {
         List {
@@ -1303,7 +1330,7 @@ struct MealScanView: View {
                     }
                     .buttonStyle(.bordered).controlSize(.small)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                    if MealVision.canSharpen { morePhotos }
+                    if MealVision.useCloud { morePhotos }
                 }
                 if image == nil, let error {
                     Text(error).font(.caption).foregroundStyle(.red).listRowBackground(Color.clear)
@@ -1390,6 +1417,7 @@ struct MealScanView: View {
                     } footer: { Text(KeelServer.serverClaude ? "Sends this photo to Claude on your Keel server, for every item and its portion." : "Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
                 }
                 if sharpened, let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
+                Section { PhotoReaderPicker() }
                 if lessons > 0 { learned }
             }
         }
@@ -1422,6 +1450,7 @@ struct MealScanView: View {
             }
             .ignoresSafeArea()
         }
+        .onChange(of: reader) { if image != nil { Task { await read() } } }
         .onChange(of: extraPickerItem) {
             guard let item = extraPickerItem else { return }
             Task {
@@ -1500,7 +1529,7 @@ struct MealScanView: View {
         sharpened = false
         error = nil
         found = []
-        if MealVision.canSharpen {
+        if MealVision.useCloud {
             await sharpen()
             if sharpened && !found.isEmpty { await checkFoods(); return }
         }
@@ -1516,6 +1545,10 @@ struct MealScanView: View {
         }
         found = await MealVision.onDevice(image)
         readBy = ""
+        if MealVision.appleOnly {
+            error = MealVision.appleCanSee ? "Apple Intelligence couldn't name the food in this photo."
+                                           : "Apple Intelligence can't look at photos on this device yet. It needs iOS 27 and Apple Intelligence turned on."
+        }
         busy = false
     }
 

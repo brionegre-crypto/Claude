@@ -461,6 +461,7 @@ struct NutritionSettingsView: View {
                     Label("Your diets", systemImage: "list.bullet.clipboard")
                 }
             } footer: { Text("Upload or paste the plan you follow (from your dietitian, doctor or faith), or start from a template. Every scan and meal is checked against it.") }
+            Section("Meal photos") { PhotoReaderPicker() }
             Section {
                 Toggle("Share with Apple Health", isOn: Binding(get: { sync }, set: { on in
                     if on { Task { sync = await NutritionHealth.connect() } } else { sync = false }
