@@ -166,6 +166,7 @@ struct LookSettingsSection: View {
 
     @AppStorage(Binnacle.key) private var binnacleOn = true
     @AppStorage(MacDesk.key) private var macDeskOn = true
+    @AppStorage(MacLayout.key) private var macLayout = MacLayout.board.rawValue
 
     private var layoutSection: some View {
         Group {
@@ -180,7 +181,12 @@ struct LookSettingsSection: View {
                 Label("Floating tab bar with Log button", systemImage: "capsule.bottomhalf.filled")
             }
             if ProcessInfo.processInfo.isMacCatalystApp {
-                Toggle(isOn: $macDeskOn) { Label("Mac Logbook layout (sidebar with pages, tabs, Captain column, Today page)", systemImage: "sidebar.left") }
+                Toggle(isOn: $macDeskOn) { Label("Mac layout (tabs, Captain column, Log field)", systemImage: "macwindow") }
+                if macDeskOn {
+                    Picker(selection: $macLayout) {
+                        ForEach(MacLayout.allCases) { l in Text(l.title).tag(l.rawValue) }
+                    } label: { Label("Mac home", systemImage: "square.grid.2x2") }
+                }
             }
         } header: { Text("Layout") } footer: {
             Text("iPhone, nautical themes: a floating bar with your tabs and a red Log button in the middle. Tap Log to add a task, event, note, reminder or meal in one line; hold it to speak.")
