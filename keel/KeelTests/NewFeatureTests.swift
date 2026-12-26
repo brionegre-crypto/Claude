@@ -872,4 +872,21 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(WatchBody.flag(45, among: [58, 60, 62, 60, 60])?.flag, -1)
         XCTAssertEqual(WatchBody.flag(60, among: [58, 60, 62, 60, 60])?.flag, 0)
     }
+
+    // MARK: Body pages and the Water screen
+
+    @MainActor func testLookCloserIsAddedOnceUnderTheScores() {
+        XCTAssertEqual(BodyItem.offering("quickLog,dials,week"), "quickLog,dials,pages,week")
+        XCTAssertEqual(BodyItem.offering("week"), "pages,week")
+        XCTAssertNil(BodyItem.offering("dials,pages"))
+        XCTAssertNil(BodyItem.offering("-")); XCTAssertNil(BodyItem.offering(""))
+    }
+
+    func testRowsSwitchOffAndOn() {
+        let off = BodyRows.setting("Sleep", on: false, BodyRows.setting("Water", on: false, ""))
+        XCTAssertEqual(off, "Water,Sleep")
+        XCTAssertFalse(BodyRows.shows("Sleep", off)); XCTAssertTrue(BodyRows.shows("Stress", off))
+        XCTAssertEqual(BodyRows.setting("Water", on: true, off), "Sleep")
+        XCTAssertEqual(BodyBar.week([1, 2, 3], ending: Date(timeIntervalSince1970: 1_790_000_000)).last?.id, Date(timeIntervalSince1970: 1_790_000_000))
+    }
 }

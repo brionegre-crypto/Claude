@@ -517,7 +517,7 @@ enum HubCatalog {
             t("describeMeal", "Log a meal", "fork.knife", "ate lunch dinner breakfast describe meal food search calories photo snap") { LogFoodView() },
             t("foodIdeas", "Food ideas", "carrot.fill", "what to eat suggest suggestion in season seasonal fruit vegetable produce high protein fiber low carb snack ideas") { FoodIdeasView() },
             t("mealplan", "Meal plan & groceries", "cart.fill", "meal plan grocery list shopping diet week dinner") { MealPlanView() },
-            t("drinks", "Caffeine & water", "cup.and.saucer.fill", "coffee tea water hydration caffeine cutoff drink") { ScrollView { DrinksCard().padding() }.navigationTitle("Caffeine & water") },
+            t("drinks", "Water & caffeine", "drop.fill", "coffee tea water hydration caffeine cutoff drink") { WaterView() },
             t("prn", "As-needed medicines", "cross.case.fill", "ibuprofen painkiller as needed prn inhaler") { PRNView() },
             t("symptoms", "Symptoms", "thermometer.medium", "symptom headache migraine pain sick nausea") { SymptomsView() },
             t("bp", "Blood pressure", "heart.text.square.fill", "blood pressure bp hypertension cuff") { BloodPressureView() },

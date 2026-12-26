@@ -170,6 +170,10 @@ struct BodyView: View {
             if !Custom.bodyStartApplied, let start = UserDefaults.standard.string(forKey: Custom.bodyStartKey), !start.isEmpty, BodyPage(rawValue: start) != nil {
                 Custom.bodyStartApplied = true; pageRaw = start             // once per launch, so switching tabs keeps your place
             }
+            if !UserDefaults.standard.bool(forKey: BodyItem.offeredKey) {
+                UserDefaults.standard.set(true, forKey: BodyItem.offeredKey)
+                if let with = BodyItem.offering(itemsRaw) { itemsRaw = with }
+            }
             await engine.refresh()
             if engine.connected {
                 let x = await HealthExtras.cached()
@@ -354,6 +358,7 @@ struct BodyView: View {
         case .dials: BodyDials(day: t, days: engine.days)          // Tide · Swell · Anchor, one big dial at a time
         case .energyCheck: EnergyCheckCard()
         case .tools: HealthTilesSection(extras: extras)          // every Body tool, one tap away
+        case .pages: BodyPagesCard()                             // recovery, effort, sleep, vital signs, water… each on its own page
         default: moreCard(c)
         }
     }
@@ -857,6 +862,7 @@ struct BodySettingsRows: View {
     @AppStorage(BodyPrefs.needKey) private var need = 8.0
     @AppStorage(BodyPrefs.maxHRKey) private var maxHR = 0
     @AppStorage(BodyPrefs.morningKey) private var morning = true
+    @AppStorage(BodyNow.shareKey) private var share = false
     @AppStorage(BodyPrefs.windDownKey) private var windDown = true
     @AppStorage(SmartWake.key) private var wakeAlarm = false
     @AppStorage(Drinks.goalKey) private var waterGoal = 2_000
@@ -875,6 +881,8 @@ struct BodySettingsRows: View {
             .onChange(of: need) { Task { await engine.refresh(force: true) } }
         Stepper(maxHR == 0 ? "Max heart rate: automatic" : "Max heart rate: \(maxHR)", value: $maxHR, in: 0...220, step: 1)
             .onChange(of: maxHR) { if maxHR > 0 && maxHR < 120 { maxHR = 120 } }
+        Toggle("Show my Body pages on my Mac and iPad", isOn: $share)
+            .onChange(of: share) { BodyNow.share() }
         Toggle("Morning readiness alert", isOn: $morning)
         Toggle("Wind-down reminder before bed", isOn: $windDown)
             .onChange(of: windDown) { engine.scheduleWindDown() }

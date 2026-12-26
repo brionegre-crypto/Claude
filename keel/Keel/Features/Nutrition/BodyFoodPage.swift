@@ -269,7 +269,7 @@ struct BodyFoodPage: View {
             tile("Diet guide", "book.closed.fill", .brown) { DietGuideView() }
             tile("Your diets", "list.bullet.clipboard.fill", .green) { MyDietsView() }
             tile("Caffeine & water", "cup.and.saucer.fill", .brown) {
-                ScrollView { VStack(spacing: 16) { DrinksCard(); CaffeineCurveCard() }.padding() }.navigationTitle("Caffeine & water").premiumBackground(.brown)
+                WaterView()
             }
             tile("Fasting", "timer", .orange) { FastingView() }
             tile("Goals & Apple Health", "heart.text.square.fill", .red) { NutritionSettingsView() }

@@ -94,6 +94,7 @@ struct HealthTilesSection: View {
     private var tiles: [Tile] {
         [
             Tile(id: "food", title: "Food today", icon: "fork.knife.circle.fill", color: .green, dest: { AnyView(NutritionView()) }),
+            Tile(id: "water", title: "Water & caffeine", icon: "drop.fill", color: .cyan, dest: { AnyView(WaterView()) }),
             Tile(id: "log", title: "Log a meal", icon: "fork.knife", color: .green, dest: { AnyView(LogFoodView()) }),
             Tile(id: "scan", title: "Scan food", icon: "barcode.viewfinder", color: .green, dest: { AnyView(FoodScanView()) }),
             Tile(id: "diets", title: "Your diets", icon: "list.bullet.clipboard.fill", color: .green, dest: { AnyView(MyDietsView()) }),
@@ -173,7 +174,7 @@ enum BodyHubs {
             (tool("b.ideas", "Food ideas", "carrot.fill") { FoodIdeasView() }, "Food ideas"),
             (tool("b.library", "Library", "books.vertical.fill") { FoodLibraryView() }, "Library"),
             (tool("b.diet", "Diet guide", "book.closed.fill") { DietGuideView() }, "Diet guide"),
-            (tool("b.drinks", "Drinks", "cup.and.saucer.fill") { ScrollView { VStack(spacing: 16) { DrinksCard(); CaffeineCurveCard() }.padding() }.navigationTitle("Caffeine & water") }, "Drinks"),
+            (tool("b.drinks", "Drinks", "cup.and.saucer.fill") { WaterView() }, "Drinks"),
             (tool("b.fast", "Fasting", "timer") { FastingView() }, "Fasting"),
         ]))
     }

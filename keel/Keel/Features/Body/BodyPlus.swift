@@ -293,7 +293,11 @@ struct DrinksCard: View {
         let cutoff = Drinks.cutoff(bedtime: tn.bedtime)
         let caffeine = Drinks.caffeineToday, water = Drinks.waterToday
         VStack(alignment: .leading, spacing: 10) {
-            Label("Caffeine & water", systemImage: "cup.and.saucer.fill").font(DS.Font.headline).foregroundStyle(.brown)
+            HStack {
+                Label("Caffeine & water", systemImage: "cup.and.saucer.fill").font(DS.Font.headline).foregroundStyle(.brown)
+                Spacer()
+                NavigationLink { LazyView(WaterView()) } label: { Text("Open").font(DS.Font.caption.weight(.semibold)) }.accessibilityLabel("Open Water and caffeine")
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Drinks.presets, id: \.kind) { p in

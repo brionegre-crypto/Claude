@@ -5,7 +5,7 @@ import SwiftData
 enum BodyPageCard: String, CaseIterable, Identifiable {
     case move, food, illness, advice, stressNow, recoveryPlan, lifeEvents, energyBank, metrics, timeline, ask, stress, nap,
          workout, week, monthly, drivers, goals, drinks, experiments, weekPlan, recoveryTime
-    case quickLog, dayStrip, dials, energyCheck, tools
+    case quickLog, dayStrip, dials, energyCheck, tools, pages
     case tideDetail, vitals, sleepNight, sleepPlanner, sleepMetrics, sleepConsistency, sleepSchedule, sleepDebt
     case buildWorkout, swellDetail, activity, zones, cardioLoad, muscularLoad, muscleRadar, energyLeft
     case meds, bioAge, paceOfAging, cycle, cycleCoach, moodBody, journal, explainer
@@ -20,7 +20,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .stress: "Stress through the day"; case .nap: "Nap advisor"; case .workout: "Today's workout"; case .week: "This week"
         case .monthly: "Monthly report"; case .drivers: "What drives your recovery"; case .goals: "Body goals"; case .drinks: "Water & caffeine"; case .experiments: "Experiments"
         case .weekPlan: "This week's plan"; case .recoveryTime: "Recovery time"
-        case .quickLog: "Quick log"; case .dayStrip: "Last 14 days"; case .dials: "Tide, Swell and Anchor"; case .energyCheck: "Energy check-in"; case .tools: "Every Body tool"
+        case .quickLog: "Quick log"; case .dayStrip: "Last 14 days"; case .dials: "Tide, Swell and Anchor"; case .energyCheck: "Energy check-in"; case .tools: "Every Body tool"; case .pages: "Look closer"
         case .tideDetail: "Recovery in detail"; case .vitals: "Vital signs"; case .sleepNight: "Last night's sleep"; case .sleepPlanner: "Tonight's sleep plan"
         case .sleepMetrics: "Sleep metrics"; case .sleepConsistency: "Sleep consistency"; case .sleepSchedule: "Sleep schedule"; case .sleepDebt: "Sleep debt"
         case .buildWorkout: "Build a workout"; case .swellDetail: "Effort in detail"; case .activity: "Steps and activity"; case .zones: "Heart-rate zones"
@@ -38,7 +38,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         case .timeline: "clock"; case .ask: "questionmark.bubble"; case .stress: "chart.xyaxis.line"; case .nap: "bed.double"; case .workout: "figure.run"
         case .week: "calendar"; case .monthly: "calendar.badge.clock"; case .drivers: "arrow.triangle.branch"; case .goals: "target"; case .drinks: "drop.fill"; case .experiments: "flask.fill"
         case .weekPlan: "calendar.badge.checkmark"; case .recoveryTime: "clock.arrow.circlepath"
-        case .quickLog: "plus.circle"; case .dayStrip: "calendar.day.timeline.left"; case .dials: "gauge.with.needle"; case .energyCheck: "bolt"; case .tools: "square.grid.3x3"
+        case .quickLog: "plus.circle"; case .dayStrip: "calendar.day.timeline.left"; case .dials: "gauge.with.needle"; case .energyCheck: "bolt"; case .tools: "square.grid.3x3"; case .pages: "rectangle.stack"
         case .tideDetail: "water.waves"; case .vitals: "heart.text.square"; case .sleepNight, .sleepMetrics: "moon.zzz"; case .sleepPlanner: "bed.double"
         case .sleepConsistency, .sleepSchedule: "calendar"; case .sleepDebt: "hourglass"
         case .buildWorkout: "dumbbell"; case .swellDetail: "wind"; case .activity: "figure.walk"; case .zones: "heart.circle"; case .cardioLoad: "chart.line.uptrend.xyaxis"
@@ -53,7 +53,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
     /// Only makes sense once Apple Health is connected on this device.
     var needsHealth: Bool {
         switch self {
-        case .food, .ask, .experiments, .lifeEvents, .quickLog, .energyCheck, .tools, .drinks, .buildWorkout, .muscularLoad, .meds, .moodBody, .explainer,
+        case .food, .ask, .experiments, .lifeEvents, .quickLog, .energyCheck, .tools, .pages, .drinks, .buildWorkout, .muscularLoad, .meds, .moodBody, .explainer,
              .caffeine, .nutritionScore, .adaptiveCalories, .calorieRing, .meals, .fuel, .micronutrients: false
         default: true
         }
@@ -64,7 +64,7 @@ enum BodyPageCard: String, CaseIterable, Identifiable {
         var id: String { rawValue }
         var cards: [BodyPageCard] {
             switch self {
-            case .main: [.quickLog, .dials, .dayStrip, .energyCheck, .metrics, .timeline, .week, .advice, .move, .ask, .tools]
+            case .main: [.quickLog, .dials, .pages, .dayStrip, .energyCheck, .metrics, .timeline, .week, .advice, .move, .ask, .tools]
             case .recovery: [.tideDetail, .recoveryPlan, .recoveryTime, .energyBank, .energyLeft, .drivers, .stressNow, .stress, .illness, .vitals]
             case .sleep: [.sleepNight, .sleepPlanner, .sleepMetrics, .sleepConsistency, .sleepSchedule, .sleepDebt, .nap]
             case .training: [.buildWorkout, .workout, .weekPlan, .swellDetail, .activity, .zones, .cardioLoad, .muscularLoad, .muscleRadar]
@@ -113,6 +113,16 @@ struct BodyItem: Identifiable, Hashable {
         // A card from a newer Keel on another device is skipped here, not shown as a blank.
         return raw.split(separator: ",").map { BodyItem(id: String($0)) }.filter { ($0.card != nil || $0.isTile) && seen.insert($0.id).inserted }
     }
+    /// Look closer is new: a page you'd already arranged gets it once, under the scores. Take it off and it stays off.
+    static let offeredKey = "body.pages.offered"
+    static func offering(_ raw: String) -> String? {
+        guard !raw.isEmpty, raw != "-" else { return nil }
+        var list = current(raw)
+        guard !list.contains(BodyItem(.pages)) else { return nil }
+        let at = list.firstIndex(of: BodyItem(.dials)).map { $0 + 1 } ?? 0
+        list.insert(BodyItem(.pages), at: at)
+        return encode(list)
+    }
     /// "-" is a page you emptied, which isn't the same as one you never changed.
     static func encode(_ list: [BodyItem]) -> String { list.isEmpty ? "-" : list.map(\.id).joined(separator: ",") }
 
@@ -124,7 +134,7 @@ struct BodyItem: Identifiable, Hashable {
         let order = (d.string(forKey: BodyPageCard.orderKey) ?? "").split(separator: ",").compactMap { BodyPageCard(rawValue: String($0)) }.filter { first.contains($0) }
         let hidden = d.string(forKey: BodyPageCard.hiddenKey).map { Set($0.split(separator: ",").map(String.init)) } ?? ["drinks"]     // the quick log covers water
         let middle = (order + first.filter { !order.contains($0) }).filter { !hidden.contains($0.rawValue) }
-        return ([.quickLog, .dayStrip, .dials] + middle + [.energyCheck, .tools]).map { BodyItem($0) }
+        return ([.quickLog, .dayStrip, .dials, .pages] + middle + [.energyCheck, .tools]).map { BodyItem($0) }
     }
 }
 

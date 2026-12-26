@@ -484,6 +484,7 @@ final class BodyEngine {
                    asleepMinutes: t.map { Int($0.asleep) }, bedtime: tn.bedtime, calibrating: t?.calibrating ?? true,
                    swellLow: target.lowerBound, swellHigh: target.upperBound, calmHours: BodyMath.calmHours(days)).save()
         WidgetCenter.shared.reloadTimelines(ofKind: "KeelBody")
+        BodyNow.share()                                               // your Mac and iPad, if you've turned it on
         WatchPushQueue.schedule(KeelStore.container.mainContext)      // Body on the Watch follows
     }
 
