@@ -26,7 +26,11 @@ final class CloudAI {
         ] as [String: Any])
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else { throw CloudError.http(code) }
+        guard code == 200 else {
+            AIProblem.note(code, String(decoding: data, as: UTF8.self))
+            throw CloudError.http(code)
+        }
+        AIProblem.answered()
         // Backend returns {"stop_reason": "...", "json": {...}}
         let env = try JSONDecoder().decode(Envelope<T>.self, from: data)
         if env.stop_reason == "refusal" { throw CloudError.refused }

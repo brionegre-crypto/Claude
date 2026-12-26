@@ -61,6 +61,7 @@ struct AccountsView: View {
     @Query private var accounts: [MailAccount]
     @AppStorage(Prefs.appearance) private var appearance = "system"
     @AppStorage("ai.privateMode") private var privateMode = false
+    @AppStorage(AIProblem.key) private var aiProblem = ""
     @State private var showPaywall = false
     @State private var showTour = false
     @State private var query = ""
@@ -80,6 +81,17 @@ struct AccountsView: View {
                 } else {
                 Section {
                     NavigationLink { LazyView(AccountView()) } label: { AccountRow() }
+                    if !aiProblem.isEmpty {
+                        NavigationLink { LazyView(PrivacySettings()) } label: {
+                            HStack(spacing: 12) {
+                                SettingsIcon(symbol: "exclamationmark.triangle.fill", color: .orange)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("The AI isn't answering").foregroundStyle(.primary)
+                                    Text(aiProblem).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
                 }
                 Section {
                     SettingsRow(title: "Mail Accounts", symbol: "envelope.fill", color: .blue, value: accounts.isEmpty ? "None" : "\(accounts.count)") { MailAccountsSettings() }

@@ -345,6 +345,8 @@ struct MealConfirmSheet: View {
         .task { await start() }
     }
 
+    private var fromPhoto: Bool { if case .photo = source { return true } else { return false } }
+
     private var header: String {
         let how: String
         switch source { case .text: how = "FROM WHAT YOU SAID"; case .photo: how = "FROM YOUR PHOTO"; case .food: how = "FROM THE FOOD DATABASE" }
@@ -399,7 +401,7 @@ struct MealConfirmSheet: View {
 
     private var oilCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Cooked with oil or butter? Photos can't see it.", systemImage: "drop.fill").font(.subheadline.weight(.medium))
+            Label(fromPhoto ? "More oil or butter than usual? A normal amount is already counted." : "Cooked with oil or butter? Photos can't see it.", systemImage: "drop.fill").font(.subheadline.weight(.medium))
             HStack(spacing: 6) {
                 ForEach(0..<Self.oils.count, id: \.self) { i in
                     Button { oil = i; Haptics.tap() } label: {

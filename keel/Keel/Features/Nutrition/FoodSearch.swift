@@ -91,7 +91,7 @@ enum FoodCatalog {
         let l = label.lowercased()
         return all.first { $0.words.contains(l) }
             ?? all.first { $0.name.lowercased() == l }
-            ?? all.first { f in f.words.contains { w in w.count > 3 && (l.contains(w) || w.contains(l)) } }
+            ?? all.first { f in f.words.contains { w in w.count > 3 && PhotoFood.label(l, means: w) } }     // whole words: "pineapple" isn't "apple"
     }
 
     /// A picture for any food name, borrowed from the closest catalog food.
@@ -885,6 +885,8 @@ struct DetectedFood: Identifiable, Hashable {
     var include = true
     /// Where the numbers were checked, e.g. "USDA", once the food's weight was matched to lab-measured data.
     var checked: String?
+    /// What else it could be, when the photo leaves room for doubt. One tap swaps it in.
+    var alternatives: [String] = []
 }
 
 @MainActor
@@ -916,7 +918,8 @@ enum MealVision {
         var out: [DetectedFood] = []
         for (label, conf) in labels where !generic.contains(label) {
             guard let f = FoodCatalog.match(label: label), !out.contains(where: { $0.food.id == f.id }) else { continue }
-            out.append(DetectedFood(food: f, confidence: conf))
+            // A broad label isn't a reading of the plate: only clear ones start ticked.
+            out.append(DetectedFood(food: f, confidence: min(conf, 0.7), include: conf >= 0.6))
             if out.count == 5 { break }
         }
         if out.isEmpty, MealEstimator.isAvailable {
@@ -946,6 +949,7 @@ enum MealVision {
             @Guide(description: "Fat grams for this portion") var fat: Double
             @Guide(description: "Fiber grams for this portion") var fiber: Double
             @Guide(description: "How sure you are this item and portion are right, from 0 to 1") var confidence: Double
+            @Guide(description: "Up to three other foods it could be if you're not sure; empty when it's clear", .maximumCount(3)) var alternatives: [String]
         }
         @Guide(description: "Each distinct food or drink you can actually see; empty if there's no food", .maximumCount(10)) var items: [Item]
     }
@@ -959,9 +963,14 @@ enum MealVision {
         curry or salad are one item named by the dish, unless parts are clearly separate on the plate. Judge portions \
         from reference objects: a dinner plate is about 27 cm across, a fork about 19 cm, a can 12 oz, a hand about the \
         size of a palm-sized portion of meat. Include visible sauces, dressings, cheese, butter and drinks as their own \
-        items, and the cooking oil a dish is normally made with. Give realistic restaurant or home numbers for that \
-        portion, never optimistic ones. Never invent foods you can't see. Use a lower confidence when the food is hidden, \
-        blurry or ambiguous.
+        items. Count the cooking oil or butter a dish is normally made with inside that dish's own numbers, never as a \
+        separate item. For each item work the weight out before the calories: count the pieces, or judge the volume from \
+        its width and height against the plate, then turn that into cooked grams, and make the calories and macros match \
+        those grams. Give realistic restaurant or home numbers for that portion, never optimistic ones. Look at texture, \
+        colour, cut and how it's served before naming a protein or grain: chicken, pork, turkey, tofu and white fish \
+        look alike, and so do rice, cauliflower rice, couscous and quinoa. When two foods are both plausible, name the \
+        likelier one, lower the confidence, and list the others as alternatives. Never invent foods you can't see. Use a \
+        lower confidence when the food is hidden, blurry or ambiguous.
         """
 
     /// True when this iPhone's Apple Intelligence can look at photos (iOS 27 and later).
@@ -975,11 +984,14 @@ enum MealVision {
     static func withApple(_ image: UIImage, details: String = "") async -> [DetectedFood] {
         guard #available(iOS 27.0, *), let cg = resized(image, maxSide: 1024).cgImage else { return [] }
         let note = details.trimmingCharacters(in: .whitespacesAndNewlines)
-        let question = note.isEmpty ? "What's on this plate? Each item with its portion and nutrition."
-                                    : "What's on this plate? Each item with its portion and nutrition. What I know about it: \(note)"
+        var question = "What's on this plate? Each item with its portion and nutrition."
+        if !note.isEmpty { question += " What I know about it: \(note)" }
+        let learned = PhotoLessons.hint(PhotoLessons.saved)
+        if !learned.isEmpty { question += "\n" + learned }
+        let asked = question
         func ask(_ session: LanguageModelSession) async -> PlateRead? {
             try? await session.respond(generating: PlateRead.self) {
-                question
+                asked
                 Attachment(cg)
             }.content
         }
@@ -989,7 +1001,9 @@ enum MealVision {
             guard !i.name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
             var f = NutritionFacts()
             f.calories = i.calories; f.protein = i.protein; f.carbs = i.carbs; f.fat = i.fat; f.fiber = i.fiber
-            return detected(name: i.name, portion: i.portion, grams: i.grams, facts: f, confidence: i.confidence)
+            var d = detected(name: i.name, portion: i.portion, grams: i.grams, facts: f, confidence: i.confidence)
+            d.alternatives = others(i.alternatives, than: i.name)
+            return d
         }
     }
 
@@ -1000,21 +1014,75 @@ enum MealVision {
         var f = facts
         let label = portion.isEmpty ? "1 serving" : portion
         let clean = name.trimmingCharacters(in: .whitespaces)
-        let lower = clean.lowercased()
-        if grams > 0, let m = FoodCatalog.search(clean, in: FoodCatalog.all, limit: 1).first, let mg = m.grams, mg > 0 {
-            let mn = m.name.lowercased()
-            if mn == lower || mn.hasPrefix(lower) || lower.hasPrefix(mn) {
-                f = m.facts.scaled(grams / mg)
-            }
+        // Only the very same food ("pumpkin" once got pumpkin seeds' numbers), and only when it roughly agrees with what
+        // was seen on the plate: a creamy version of the same dish keeps its own numbers.
+        if grams > 0, let known = catalog(clean, grams: grams) {
+            let seen = facts.calories ?? 0, k = known.calories ?? 0
+            if seen <= 0 || abs(k - seen) / max(seen, 1) <= 0.35 { f = known }
         }
-        // Calories should roughly equal 4·protein + 4·carbs + 9·fat; a model's total that's far off gets corrected.
-        let fromMacros = 4 * (f.protein ?? 0) + 4 * (f.carbs ?? 0) + 9 * (f.fat ?? 0)
-        if fromMacros > 20, let c = f.calories, abs(c - fromMacros) / fromMacros > 0.25 { f.calories = fromMacros.rounded() }
+        if let c = f.calories {
+            f.calories = PhotoFood.calories(c, name: clean, protein: f.protein ?? 0, carbs: f.carbs ?? 0, fat: f.fat ?? 0, fiber: f.fiber ?? 0)
+        }
         f.servingLabel = label
         let food = CatalogFood(id: "p:" + UUID().uuidString, emoji: emoji ?? FoodCatalog.emoji(for: clean),
                                name: clean.prefix(1).uppercased() + clean.dropFirst(), serving: label,
                                grams: grams > 0 ? grams : nil, facts: f, ingredients: ingredients, source: .photo)
         return DetectedFood(food: food, confidence: min(1, max(0, confidence)))
+    }
+
+    /// Keel's own numbers for exactly this food, for this many grams.
+    private static func catalog(_ name: String, grams: Double) -> NutritionFacts? {
+        let hit = FoodCatalog.all.first(where: { PhotoFood.same($0.name, name) })
+            ?? FoodCatalog.all.first(where: { f in f.aliases.contains(where: { PhotoFood.same($0, name) }) })
+        guard let hit, let g = hit.grams, g > 0 else { return nil }
+        return hit.facts.scaled(grams / g)
+    }
+
+    private static func others(_ names: [String], than name: String) -> [String] {
+        var out: [String] = []
+        for n in names {
+            let t = n.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty, t.count < 50, !PhotoFood.same(t, name), !out.contains(t) else { continue }
+            out.append(t)
+        }
+        return Array(out.prefix(3))
+    }
+
+    /// You said what a food really is: its numbers for the same amount on the plate. The photo is read again for that
+    /// one food when an AI can see it; otherwise Keel's list, USDA, then an estimate on this device.
+    static func corrected(_ d: DetectedFood, to name: String, images: [UIImage]) async -> DetectedFood? {
+        let grams = d.food.grams ?? 0
+        var fixed: DetectedFood?
+        if canSharpen, !images.isEmpty {
+            let note = "The item that looked like “\(d.food.name)” is really “\(name)”. List only that one item, named “\(name)”, with its portion and numbers."
+            fixed = (try? await withAI(images, details: note))?.first
+            fixed?.food.name = name
+        }
+        if fixed == nil, grams > 0, let f = catalog(name, grams: grams) {
+            fixed = detected(name: name, portion: d.food.serving, grams: grams, facts: f, confidence: 0.9)
+        }
+        if fixed == nil, grams > 0, let hit = await FoodUSDA.search(name).first(where: { sameFood(name, $0.name) && !$0.name.lowercased().contains("raw") }) {
+            fixed = detected(name: name, portion: d.food.serving, grams: grams, facts: hit.facts.scaled(grams / 100), confidence: 0.9)
+            fixed?.checked = "USDA"
+        }
+        if fixed == nil, let e = await MealEstimator.estimate("\(d.food.serving) of \(name)" + (grams > 0 ? ", about \(Int(grams)) g" : "")) {
+            fixed = detected(name: name, portion: d.food.serving, grams: grams, facts: e.facts, confidence: 0.75, ingredients: e.ingredients)
+        }
+        guard var out = fixed else { return nil }
+        out.id = d.id
+        out.servings = d.servings
+        out.include = true
+        out.confidence = max(out.confidence, 0.8)            // you named it
+        out.alternatives = []
+        return out
+    }
+
+    /// Foods you log often, so a familiar meal is recognised as yours. Names only.
+    private static func usuals() -> [String] {
+        let start = Calendar.current.date(byAdding: .day, value: -45, to: Date()) ?? Date()
+        let all = (try? KeelStore.container.mainContext.fetch(FetchDescriptor<FoodEntry>(predicate: #Predicate { $0.date >= start }))) ?? []
+        let counts = Dictionary(grouping: all, by: { $0.name }).mapValues { $0.count }.filter { $0.value >= 3 && $0.key.count < 50 }
+        return counts.sorted { $0.value > $1.value }.prefix(12).map { $0.key }
     }
 
     /// True when a cloud reader can look at the photo: your own AI key, or Claude on your Keel server. Off in Private mode.
@@ -1033,18 +1101,19 @@ enum MealVision {
     /// Your AI key or Keel server: every food and drink in the photos, each with its portion, ingredients and numbers.
     /// More than one photo (the plate, then the label or the other side) and your own details make it sharper.
     static func withAI(_ images: [UIImage], details: String = "") async throws -> [DetectedFood] {
-        // About 1.5 megapixels is the sweet spot for vision models: enough detail to tell rice from quinoa, still quick to send.
-        let jpegs = images.prefix(3).compactMap { resized($0, maxSide: images.count > 1 ? 1280 : 1536).jpegData(compressionQuality: 0.8) }
+        // Enough detail to tell rice from quinoa and read a label, still quick to send.
+        let jpegs = images.prefix(3).compactMap { resized($0, maxSide: images.count > 1 ? 1568 : 2048).jpegData(compressionQuality: 0.82) }
         guard !jpegs.isEmpty else { return [] }
         let item: [String: Any] = [
             "type": "object", "additionalProperties": false,
-            "required": ["name", "emoji", "portion", "grams", "ingredients", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium_mg", "confidence"],
+            "required": ["name", "emoji", "portion", "grams", "ingredients", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium_mg", "confidence", "alternatives"],
             "properties": [
                 "name": ["type": "string"], "emoji": ["type": "string"], "portion": ["type": "string"],
                 "ingredients": ["type": "string", "description": "Main ingredients, comma separated, including likely hidden oil, butter and sauce"],
                 "grams": ["type": "number"], "calories": ["type": "number"], "protein": ["type": "number"], "carbs": ["type": "number"],
                 "fat": ["type": "number"], "fiber": ["type": "number"], "sugar": ["type": "number"], "sodium_mg": ["type": "number"],
                 "confidence": ["type": "number"],
+                "alternatives": ["type": "array", "items": ["type": "string"], "description": "Up to three other foods it could be; empty when it's clear"] as [String: Any],
             ] as [String: Any],
         ]
         let schema: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["items"],
@@ -1056,11 +1125,15 @@ enum MealVision {
         var user = "What's in this meal, with portions and nutrition for each item? (It's \(when) where I am.)"
         if jpegs.count > 1 { user += " These \(jpegs.count) photos show the same meal from different angles or its packaging: count each food once." }
         if !note.isEmpty { user += "\nWhat I know about it (trust this over the photo): \(note)" }
+        let learned = PhotoLessons.hint(PhotoLessons.saved)
+        if !learned.isEmpty { user += "\n" + learned }
+        let often = usuals()
+        if !often.isEmpty { user += "\nFoods I log often, only if one really matches what's on the plate: " + often.joined(separator: ", ") }
         // Your Keel server comes first; a saved AI key is the backup if the server can't answer.
         let data: Data
         if KeelServer.serverClaude {
             do {
-                data = try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs)
+                data = try await serverRead(system: system, user: user, schema: schema, images: jpegs)
             } catch {
                 guard let p = DirectAI.visionProvider else { throw error }
                 data = try await DirectAI.json(task: "meal_photo", system: system, user: user, schema: schema, images: jpegs, provider: p)
@@ -1079,8 +1152,20 @@ enum MealVision {
             f.fiber = n(d, "fiber"); f.sugar = n(d, "sugar"); f.sodiumMg = n(d, "sodium_mg")
             let portion = (d["portion"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving"
             let emoji = (d["emoji"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(2)) }
-            return detected(name: name, portion: portion, grams: n(d, "grams"), facts: f, confidence: n(d, "confidence"), emoji: emoji,
-                            ingredients: (d["ingredients"] as? String) ?? "")
+            var food = detected(name: name, portion: portion, grams: n(d, "grams"), facts: f, confidence: n(d, "confidence"), emoji: emoji,
+                                ingredients: (d["ingredients"] as? String) ?? "")
+            food.alternatives = others((d["alternatives"] as? [String]) ?? [], than: name)
+            return food
+        }
+    }
+
+    /// Your Keel server, with one more try when it only stumbled.
+    private static func serverRead(system: String, user: String, schema: [String: Any], images: [Data]) async throws -> Data {
+        do {
+            return try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: images)
+        } catch DirectAI.Failure.http(let code, let body) where AIProblem.passes(code, body) {
+            try await Task.sleep(for: .seconds(1.5))
+            return try await KeelServer.vision(task: "meal_photo", system: system, user: user, schema: schema, images: images)
         }
     }
 
@@ -1100,13 +1185,11 @@ enum MealVision {
             guard d.checked == nil, d.food.source == .photo, let grams = d.food.grams, grams > 0 else { continue }
             looked += 1
             let name = d.food.name
-            guard let hit = await FoodUSDA.search(name).first(where: { sameFood(name, $0.name) }),
-                  let per100 = hit.facts.calories, per100 > 0 else { continue }
-            let k = grams / 100
-            var f = hit.facts.scaled(k)
-            // Lab numbers only when they roughly agree with the estimate: a wildly different match is the wrong food.
-            let ai = d.food.facts.calories ?? 0
-            guard ai <= 0 || abs((f.calories ?? 0) - ai) / max(ai, 1) <= 0.4 else { continue }
+            // The entry whose calories sit closest to what was seen, cooked before raw; a wildly different one is the wrong food.
+            let same = await FoodUSDA.search(name).filter { sameFood(name, $0.name) }
+            let seen = (d.food.facts.calories ?? 0) / grams * 100
+            guard let i2 = PhotoFood.closest(same.map { (name: $0.name, per100: $0.facts.calories ?? 0) }, to: seen) else { continue }
+            var f = same[i2].facts.scaled(grams / 100)
             f.servingLabel = d.food.facts.servingLabel
             if f.addedSugar == nil { f.addedSugar = d.food.facts.addedSugar }
             out[i].food.facts = f
@@ -1172,6 +1255,11 @@ struct MealScanView: View {
     /// What you know that a photo can't show: "cooked in olive oil", "large bowl", "oat milk".
     @State private var details = ""
     @State private var checking = false
+    /// Foods being looked up again because you said what they really are.
+    @State private var fixing: Set<UUID> = []
+    @State private var renaming: DetectedFood?
+    @State private var newName = ""
+    @State private var lessons = PhotoLessons.saved.count
 
     var body: some View {
         List {
@@ -1222,6 +1310,8 @@ struct MealScanView: View {
                 }
             }
 
+            if image != nil, !busy, !sharpened, let error { problem(error) }
+
             if image != nil && !busy {
                 Section {
                     if found.isEmpty {
@@ -1236,7 +1326,10 @@ struct MealScanView: View {
                             .buttonStyle(.plain)
                             FoodThumb(food: d.food, size: 40)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(d.food.name).lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(d.food.name).lineLimit(2)
+                                    if fixing.contains(d.id) { ProgressView().controlSize(.mini) }
+                                }
                                 if !d.food.ingredients.isEmpty {
                                     Text(d.food.ingredients).font(.caption2).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
                                 }
@@ -1259,6 +1352,7 @@ struct MealScanView: View {
                                     }
                                 }
                                 MacroLine(facts: d.food.facts.scaled(d.servings))
+                                notRight(d)
                             }
                             Spacer()
                             Stepper("", value: $d.servings, in: 0.25...10, step: 0.25).labelsHidden()
@@ -1295,10 +1389,16 @@ struct MealScanView: View {
                         Button { Task { await sharpen() } } label: { Label("Sharper read with \(MealVision.sharpenName)", systemImage: "camera.viewfinder") }
                     } footer: { Text(KeelServer.serverClaude ? "Sends this photo to Claude on your Keel server, for every item and its portion." : "Sends this photo to \(MealVision.sharpenName) with your own key, for every item and its portion.") }
                 }
-                if let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
+                if sharpened, let error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
+                if lessons > 0 { learned }
             }
         }
         .premiumBackground(.orange)
+        .alert("What is it really?", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("e.g. grilled tofu", text: $newName)
+            Button("Fix it") { if let d = renaming { fix(d, to: newName) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Keel works out the numbers again for the same amount, and remembers it for next time.") }
         .navigationTitle("Snap a meal")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1380,7 +1480,7 @@ struct MealScanView: View {
     }
 
     private func analyze(_ img: UIImage) async {
-        let upright = MealVision.resized(img, maxSide: 1600)
+        let upright = MealVision.resized(img, maxSide: 2048)
         withAnimation { image = upright }
         extras = []
         await read()
@@ -1448,6 +1548,75 @@ struct MealScanView: View {
             }
         }
         checking = false
+    }
+
+    /// The AI that reads photos didn't answer: say so first, not under a list of guesses.
+    private func problem(_ why: String) -> some View {
+        Section {
+            Label(why, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(DS.Palette.ink)
+            Button("Try again", systemImage: "arrow.clockwise") { Task { await read() } }
+        } footer: {
+            Text(found.isEmpty ? "Add the foods below for now." : "The list below is only this device's guess. Tick what's right.")
+        }
+    }
+
+    private var learned: some View {
+        let count = lessons == 1 ? "1 food" : "\(lessons) foods"
+        return Section {
+            Button("Forget my corrections", systemImage: "arrow.counterclockwise") { PhotoLessons.saved = []; lessons = 0 }
+        } footer: {
+            Text("Keel remembers \(count) you corrected and tells the photo reader, so it doesn't repeat them. It also gets the names of foods you log often.")
+        }
+    }
+
+    /// Wrong food? One tap on what it could be, or type what it is.
+    private func notRight(_ d: DetectedFood) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(d.alternatives, id: \.self) { other in
+                    Button { fix(d, to: other) } label: { chip(other + "?") }.buttonStyle(.plain)
+                }
+                Button { newName = ""; renaming = d } label: { chip(d.alternatives.isEmpty ? "Not right?" : "Something else") }.buttonStyle(.plain)
+            }
+        }
+        .disabled(fixing.contains(d.id))
+    }
+
+    private func chip(_ t: String) -> some View {
+        Text(t).font(.caption2.weight(.medium)).lineLimit(1).foregroundStyle(DS.Palette.ink)
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(Color.orange.opacity(0.12), in: Capsule())
+    }
+
+    private func fix(_ d: DetectedFood, to raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines).capitalizedFirst
+        guard name.count > 1, let i = found.firstIndex(where: { $0.id == d.id }) else { return }
+        PhotoLessons.saved = PhotoLessons.adding(d.food.name, was: name, to: PhotoLessons.saved)
+        lessons = PhotoLessons.saved.count
+        withAnimation(DS.spring) {
+            found[i].food.name = name
+            found[i].food.emoji = FoodCatalog.emoji(for: name)
+            found[i].food.ingredients = ""
+            found[i].alternatives = []
+        }
+        Haptics.tap()
+        fixing.insert(d.id)
+        let photos = [image].compactMap { $0 } + extras
+        Task {
+            let better = await MealVision.corrected(d, to: name, images: photos)
+            fixing.remove(d.id)
+            guard let j = found.firstIndex(where: { $0.id == d.id }) else { return }
+            if let better {
+                withAnimation(DS.spring) {
+                    let n = found[j].servings
+                    found[j] = better
+                    found[j].servings = n
+                }
+            } else {
+                found[j].confidence = 0.3            // the name is right, the numbers are still the old food's
+                error = "Couldn't work out new numbers for \(name). Check its calories before you add it."
+            }
+        }
     }
 
     private func addMissed() {

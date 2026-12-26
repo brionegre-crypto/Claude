@@ -125,7 +125,7 @@ export default {
     if (url.pathname === "/actions" && req.method === "GET") {
       if (!device) return unauthorized();
       const actions = (await env.KEEL.get(ns(uid, "actions"))) ?? "[]";
-      await env.KEEL.put(ns(uid, "actions"), "[]");
+      if (actions !== "[]") await env.KEEL.put(ns(uid, "actions"), "[]");      // nothing waiting: nothing to write
       return new Response(actions, { headers: { "content-type": "application/json" } });
     }
     // The Keel app asks for a one-time code to connect this person's own Keel in their Claude app.

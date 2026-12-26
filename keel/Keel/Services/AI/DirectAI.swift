@@ -36,7 +36,7 @@ enum DirectAI {
         case http(Int, String), refused, empty
         var errorDescription: String? {
             switch self {
-            case .http(let code, let msg): "The AI service answered \(code): \(msg.prefix(160))"
+            case .http(let code, let msg): AIProblem.text(code, msg)
             case .refused: "The model declined this request."
             case .empty: "The model returned nothing usable."
             }
@@ -71,7 +71,7 @@ enum DirectAI {
         case "meeting_notes": (8_192, "medium")
         case "reorganize_notes": (16_000, "medium")
         case "draft_reply", "break_down": (4_096, "medium")
-        case "meal_photo": (6_000, "high")
+        case "meal_photo": (16_000, "high")          // thinking counts toward this
         case "meal_ideas", "meal_recipe": (4_096, "low")
         default: (1_024, "low")
         }
@@ -82,6 +82,18 @@ enum DirectAI {
     static func json(task: String, system: String, user: String, schema: [String: Any], images: [Data] = [],
                      provider p: AIProvider = DirectAI.provider, key: String? = nil, model: String? = nil) async throws -> Data {
         guard let apiKey = key ?? self.key(for: p) else { throw Failure.empty }
+        do {
+            let out = try await ask(p, task: task, system: system, user: user, schema: schema, images: images, apiKey: apiKey, model: model)
+            if key == nil { AIProblem.answered() }
+            return out
+        } catch Failure.http(let code, let body) {
+            if key == nil { AIProblem.note(code, body) }           // not while a key is only being tested
+            throw Failure.http(code, body)
+        }
+    }
+
+    private static func ask(_ p: AIProvider, task: String, system: String, user: String, schema: [String: Any], images: [Data],
+                            apiKey: String, model: String?) async throws -> Data {
         let m = model ?? self.model(for: p)
         switch p {
         case .apple: throw Failure.empty

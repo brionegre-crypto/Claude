@@ -20,7 +20,9 @@ const ROUTES: Record<string, { model: string; effort: "low" | "medium" | "high";
   meeting_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 8192 },
   answer: { model: "claude-opus-5-5", effort: "low", maxTokens: 1024 },
   reorganize_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 16000 },
-  meal_photo: { model: "claude-opus-5-5", effort: "high", maxTokens: 6000 },
+  // Thinking counts toward maxTokens: at 6,000 a busy plate could be cut off mid-answer.
+  meal_photo: { model: "claude-opus-5-5", effort: "high", maxTokens: 16000 },
+  gym_photo: { model: "claude-opus-5-5", effort: "medium", maxTokens: 8000 },
 };
 // Any newer app task the server doesn't know yet still works, on the cheap setting.
 const DEFAULT_ROUTE = { model: "claude-opus-5-5", effort: "medium" as const, maxTokens: 4096 };
@@ -46,7 +48,8 @@ export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<R
   if (uid !== "owner" && !(await memberAI(env, uid))) return json({ error: "use your own Claude key", ownKey: true }, 403);
   const used = Number((await env.KEEL.get(key)) ?? 0);
   if (used >= limit) return json({ error: "daily AI limit reached" }, 429);
-  await env.KEEL.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+  // KV takes one write a second per key. A burst of requests gets a 429 here, which must never stop the answer itself.
+  try { await env.KEEL.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 }); } catch { /* one uncounted request */ }
 
   const images = photos(body.images);
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
@@ -75,12 +78,20 @@ export async function handleAI(req: Request, env: Env, uid = "owner"): Promise<R
     if (stop === "refusal") return json({ stop_reason: stop, json: null, saw_images: images.length });
     const text = response.content.find((b: { type: string }) => b.type === "text") as { text: string } | undefined;
     // saw_images tells the app the photo really reached the model (an older server would answer without it).
-    return json({ stop_reason: stop, json: text ? JSON.parse(text.text) : null, saw_images: images.length });
+    return json({ stop_reason: stop, json: parsed(text?.text), saw_images: images.length });
   } catch (err) {
     if (err instanceof Anthropic.RateLimitError) return json({ error: "rate limited" }, 429);
+    // Out of prepaid credit comes back as a plain 400; say so, so the app can tell its owner what to do.
+    if (err instanceof Anthropic.APIError && /credit balance/i.test(err.message)) return json({ error: "Claude's credit balance is too low", reason: "credit" }, 402);
     if (err instanceof Anthropic.APIError) return json({ error: err.message }, 502);
     throw err;
   }
+}
+
+/** An answer cut off at the token limit isn't whole JSON: null (the app says so) instead of a crash. */
+function parsed(text?: string): unknown {
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return null; }
 }
 
 export const json = (data: unknown, status = 200) =>
