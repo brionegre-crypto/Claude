@@ -28,6 +28,7 @@ final class WatchStore: NSObject, WCSessionDelegate {
     var water: WatchWater { (payload.water ?? .blank()).with(taps) }
 
     func drink(_ kind: String, ml: Int, caffeine: Int = 0) {
+        taps = WatchTaps.load()                                 // a card may have added one
         let before = water
         let row = WatchWater.Row(kind: kind, at: Date(), ml: ml, caffeine: caffeine)
         taps.added.append(row)
@@ -38,11 +39,22 @@ final class WatchStore: NSObject, WCSessionDelegate {
     }
 
     func undoDrink(_ id: UUID) {
+        taps = WatchTaps.load()
         taps.added.removeAll { $0.id == id }
         taps.removed.append(id)
         saveTaps()
         WKInterfaceDevice.current().play(.click)
         send(.undoDrink(id))
+    }
+
+    /// Taps made on Smart Stack cards, sent now that the app is running.
+    func flush() {
+        taps = WatchTaps.load()
+        guard WCSession.default.activationState == .activated else { return }
+        for item in WatchOutbox.waiting() {
+            deliver(["action": item.action, "id": item.id, "at": item.at])
+            WatchOutbox.sent(item)
+        }
     }
 
     private func saveTaps() {
@@ -61,10 +73,13 @@ final class WatchStore: NSObject, WCSessionDelegate {
 
     func send(_ action: WatchAction) {
         guard let data = WatchCoding.encode(action) else { return }
-        let session = WCSession.default
         // An id, because a message can arrive and still report a failure, and is then sent again; and when you tapped,
         // because it may only reach the iPhone hours later.
-        let packet: [String: Any] = ["action": data, "id": UUID().uuidString, "at": Date().timeIntervalSince1970]
+        deliver(["action": data, "id": UUID().uuidString, "at": Date().timeIntervalSince1970])
+    }
+
+    private func deliver(_ packet: [String: Any]) {
+        let session = WCSession.default
         if session.isReachable {
             session.sendMessage(packet, replyHandler: nil) { _ in session.transferUserInfo(packet) }
         } else {
@@ -169,7 +184,13 @@ final class WatchStore: NSObject, WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let context = session.receivedApplicationContext
-        Task { @MainActor in self.apply(context) }
+        Task { @MainActor in self.apply(context); self.flush(); WatchLifting.shared.settle() }
+    }
+
+    /// A strength set ticked on the iPhone.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let lift = message["lift"] as? Data else { return }
+        Task { @MainActor in WatchLifting.shared.receive(lift) }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -177,13 +198,18 @@ final class WatchStore: NSObject, WCSessionDelegate {
     }
 
     private func apply(_ context: [String: Any]) {
-        guard let data = context["payload"] as? Data, let p = WatchCoding.decode(WatchPayload.self, data) else { return }
+        if let lift = context["lift"] as? Data { WatchLifting.shared.receive(lift) }
+        flush()
+        // The same day again (only the workout changed): nothing to redraw.
+        guard let data = context["payload"] as? Data, data != UserDefaults.standard.data(forKey: "payload"),
+              let p = WatchCoding.decode(WatchPayload.self, data) else { return }
         payload = p
         if let w = p.water { taps.settle(with: w); taps.save() }
         UserDefaults.standard.set(data, forKey: "payload")
         // Share with the watch-face complications and refresh them.
         UserDefaults(suiteName: "group.com.briangreenejr.keel")?.set(data, forKey: "watch.payload")
         WidgetCenter.shared.reloadAllTimelines()
+        for c in WatchCards.all { WidgetCenter.shared.invalidateRelevance(ofKind: c.kind) }
     }
 }
 
@@ -192,7 +218,9 @@ final class WatchStore: NSObject, WCSessionDelegate {
 struct WatchRoot: View {
     @Environment(WatchStore.self) private var store
 
-    @State private var showWater = false          // from the Water complication
+    @State private var opened: Place?              // from a complication or a Smart Stack card
+    @Environment(\.scenePhase) private var phase
+    private enum Place: String, Hashable { case water, strength, meds, routines, calendar, body }
 
     var body: some View {
         NavigationStack {
@@ -215,6 +243,7 @@ struct WatchRoot: View {
                 link("Body", "water.waves", BodyInk.tide, todayScores?.tide.map { "Tide \($0)%" }) { WatchBodyPage() }
                 link("Water", "drop.fill", BodyInk.water, store.water.text(store.water.total)) { WaterPage() }
                 link("Workout", "figure.run", .green, WatchWorkout.shared.state == .running ? "Live" : nil) { WorkoutPage(scores: todayScores) }
+                link("Strength", "dumbbell.fill", BodyInk.swell, strengthBadge) { StrengthPage() }
                 Section {
                     link("Today", "checklist", accent, "\(store.payload.tasks.count)") { TasksPage() }
                     link("Calendar", "calendar", .red, store.payload.events.first(where: { $0.end > Date() }).map { $0.start.formatted(date: .omitted, time: .shortened) }) { AgendaPage() }
@@ -259,13 +288,30 @@ struct WatchRoot: View {
                 NavigationLink { WatchShowPage() } label: { Label("Choose what shows", systemImage: "slider.horizontal.3").font(.caption) }
             }
             .navigationTitle("Keel")
-            .navigationDestination(isPresented: $showWater) { WaterPage() }
+            .navigationDestination(item: $opened) { place in destination(place) }
         }
-        .onOpenURL { url in if url.host() == "water" { showWater = true } }
+        .onOpenURL { url in if let p = url.host().flatMap(Place.init(rawValue:)) { opened = p } }
+        .onChange(of: phase) { _, now in if now == .active { store.flush() } }
+    }
+
+    @ViewBuilder private func destination(_ p: Place) -> some View {
+        switch p {
+        case .water: WaterPage()
+        case .strength: StrengthPage()
+        case .meds: MedsPage()
+        case .routines: RoutinesPage(routines: store.payload.routines ?? [])
+        case .calendar: AgendaPage()
+        case .body: WatchBodyPage()
+        }
     }
 
     /// Yesterday's scores would throw off today's Swell.
     private var todayScores: BodyScores? { store.payload.body.flatMap { Calendar.current.isDateInToday($0.day) ? $0 : nil } }
+
+    private var strengthBadge: String? {
+        if let l = WatchLifting.shared.current { return "\(l.done)/\(l.total)" }
+        return WatchLifting.shared.onPhone != nil ? "On iPhone" : nil
+    }
 
     @AppStorage(WatchShow.homeKey) private var hidden = ""
 

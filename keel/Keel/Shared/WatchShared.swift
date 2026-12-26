@@ -360,6 +360,9 @@ enum WatchAction: Codable {
     case loggedRoutine(String, Int, Int, Date)   // name, steps, minutes, when it finished
     case logDrink(WatchWater.Row)
     case undoDrink(UUID)
+    case liftEdit(WatchLift.Edit)                // a set ticked or changed in the workout open on the iPhone
+    case liftJoined(UUID)                        // the Watch is recording this workout to Apple Health
+    case finishLift(WatchLift, Bool)             // the workout, and whether the Watch saved it to Apple Health
 }
 
 enum WatchCoding {
@@ -371,4 +374,212 @@ enum WatchCoding {
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
         return try? d.decode(type, from: data)
     }
+}
+
+// MARK: - Strength sets on Apple Watch
+
+/// A strength workout as the Watch shows it: one you started there, or the one open on your iPhone.
+struct WatchLift: Codable, Hashable, Identifiable {
+    struct Row: Codable, Hashable, Identifiable {
+        var id = UUID()
+        var reps: Int
+        var weight: Double
+        var done = false
+        var warmup = false
+        var rpe: Int?
+    }
+    struct Move: Codable, Hashable, Identifiable {
+        var id = UUID()
+        var exercise: String            // the exercise's id on the iPhone
+        var name: String
+        var measure = "reps"            // or "sec", "min"
+        var weighted = true
+        var last: [String] = []         // what you did for each set last time, "135 × 8"
+        var sets: [Row]
+    }
+    /// One change made on the Watch. It has its own id, so it's never applied twice.
+    struct Edit: Codable, Hashable, Identifiable {
+        var id = UUID()
+        var lift: UUID
+        var move: UUID
+        var row: Row
+        var at = Date()
+    }
+    struct Spot: Hashable { var move: Int; var set: Int }
+
+    var id = UUID()
+    var name: String
+    var start = Date()
+    var end: Date?
+    var moves: [Move]
+    var unit = "lb"
+    var step = 5.0
+    var rest = 90                       // seconds
+
+    /// The next set: the rest of this exercise first, then the ones after it, then any you skipped (as on iPhone).
+    func next(from move: Int = 0) -> Spot? {
+        guard !moves.isEmpty else { return nil }
+        let first = min(max(0, move), moves.count - 1)
+        for k in 0..<moves.count {
+            let m = (first + k) % moves.count
+            if let s = moves[m].sets.firstIndex(where: { !$0.done }) { return Spot(move: m, set: s) }
+        }
+        return nil
+    }
+    var total: Int { moves.reduce(0) { $0 + $1.sets.count } }
+    var done: Int { moves.reduce(0) { $0 + $1.sets.filter(\.done).count } }
+    var volume: Double {
+        moves.reduce(0.0) { sum, m in sum + m.sets.filter { $0.done && !$0.warmup }.reduce(0.0) { $0 + $1.weight * Double($1.reps) } }
+    }
+
+    /// Ticking a set carries its weight and reps to the sets still to come, so you only change them once.
+    mutating func apply(_ e: Edit) {
+        guard e.lift == id, let m = moves.firstIndex(where: { $0.id == e.move }) else { return }
+        guard let s = moves[m].sets.firstIndex(where: { $0.id == e.row.id }) else { moves[m].sets.append(e.row); return }
+        let before = moves[m].sets[s].done
+        moves[m].sets[s] = e.row
+        guard e.row.done, !before, !e.row.warmup else { return }
+        for i in moves[m].sets.indices where i > s && !moves[m].sets[i].done && !moves[m].sets[i].warmup {
+            moves[m].sets[i].weight = e.row.weight
+            moves[m].sets[i].reps = e.row.reps
+        }
+    }
+
+    /// The iPhone's copy with the taps it hasn't had yet.
+    func with(_ edits: [Edit], applied: [UUID]) -> WatchLift {
+        var out = self
+        for e in edits where !applied.contains(e.id) { out.apply(e) }
+        return out
+    }
+
+    /// A ready workout, started now. New ids, so doing it twice makes two workouts.
+    func fresh(now: Date = Date()) -> WatchLift {
+        var out = self
+        out.id = UUID(); out.start = now; out.end = nil
+        for m in out.moves.indices {
+            out.moves[m].id = UUID()
+            for s in out.moves[m].sets.indices { out.moves[m].sets[s].id = UUID(); out.moves[m].sets[s].done = false }
+        }
+        return out
+    }
+
+    static func number(_ w: Double) -> String { w.rounded() == w ? String(Int(w)) : String(format: "%.1f", w) }
+    func text(_ r: Row, in m: Move) -> String {
+        let reps = m.measure == "reps" ? "\(r.reps)" : "\(r.reps) \(m.measure)"
+        return m.weighted ? "\(Self.number(r.weight)) \(unit) × \(reps)" : m.measure == "reps" ? "\(reps) reps" : reps
+    }
+}
+
+/// What the iPhone tells the Watch about strength workouts. Sent apart from the day's snapshot, so a tick shows at once.
+struct WatchLiftBoard: Codable, Hashable {
+    var active: WatchLift?              // open on the iPhone
+    var ready: [WatchLift] = []         // today's workout, then your routines
+    var applied: [UUID] = []            // taps from the Watch it has
+    var restEnds: Date?
+    var stamp = 0.0                     // the newest one wins
+}
+
+/// The workout on the Watch right now, for its Smart Stack card.
+struct WatchLiftNow: Codable, Hashable {
+    var lift: WatchLift
+    var move = 0
+    var restEnds: Date?
+
+    static let key = "watch.lift.now"
+    static func load(now: Date = Date()) -> WatchLiftNow? {
+        guard let d = UserDefaults(suiteName: BodyScores.group)?.data(forKey: key), let n = WatchCoding.decode(WatchLiftNow.self, d),
+              now.timeIntervalSince(n.lift.start) < 12 * 3600 else { return nil }
+        return n
+    }
+    static func save(_ n: WatchLiftNow?) {
+        let store = UserDefaults(suiteName: BodyScores.group)
+        if let n { store?.set(WatchCoding.encode(n), forKey: key) } else { store?.removeObject(forKey: key) }
+    }
+}
+
+// MARK: - Smart Stack cards
+
+/// When each Keel card is worth showing near the top of the Watch's Smart Stack.
+enum WatchCards {
+    struct Window: Hashable { var from: Date; var to: Date; var important: Bool }
+    struct Card: Hashable { let kind: String; let name: String }
+
+    static let all = [Card(kind: "KeelWatchNextEvent", name: "Next event"), Card(kind: "KeelWatchMeds", name: "Meds due"), Card(kind: "KeelWatchStrength", name: "Strength sets"),
+                      Card(kind: "KeelWatchRoutine", name: "Routines"), Card(kind: "KeelWatchWater", name: "Water"), Card(kind: "KeelWatchBody", name: "Tide in the morning"),
+                      Card(kind: "KeelWatchBedtime", name: "Bedtime"), Card(kind: "KeelWatchOneThing", name: "Focus and one thing")]
+    static let offKey = "watch.cards.off"
+    static func isOn(_ kind: String) -> Bool {
+        let off = UserDefaults(suiteName: BodyScores.group)?.string(forKey: offKey) ?? ""
+        return !off.split(separator: ",").contains(where: { $0 == kind })
+    }
+
+    /// Windows that haven't ended yet, soonest first.
+    static func windows(_ kind: String, _ p: WatchPayload, lift: WatchLiftNow? = nil, water: WatchWater? = nil, now: Date = Date()) -> [Window] {
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: now)
+        func at(_ minutes: Int) -> Date { cal.date(bySettingHour: minutes / 60 % 24, minute: minutes % 60, second: 0, of: day) ?? day }
+        func around(_ d: Date, _ before: Int, _ after: Int, _ important: Bool) -> Window {
+            Window(from: d.addingTimeInterval(Double(-before * 60)), to: d.addingTimeInterval(Double(after * 60)), important: important)
+        }
+        let today = cal.isDate(p.updatedAt, inSameDayAs: now)
+        var out: [Window] = []
+        switch kind {
+        case "KeelWatchNextEvent":
+            out = p.events.map { around($0.start, 30, 10, true) }
+        case "KeelWatchMeds":
+            for m in p.meds ?? [] where !(m.takenAt.map { cal.isDate($0, inSameDayAs: now) } ?? false) { out.append(around(at(m.slot), 10, 90, true)) }
+        case "KeelWatchStrength":
+            if lift != nil { out = [Window(from: now, to: now.addingTimeInterval(2 * 3600), important: true)] }
+        case "KeelWatchRoutine":
+            for r in p.routines ?? [] where r.runs(on: now) { if let s = r.startMinute, s >= 0 { out.append(around(at(s), 5, 30, true)) } }
+        case "KeelWatchWater":
+            // Only when you're behind for the time of day, counting 8 AM to 10 PM.
+            guard let w = water ?? p.water else { break }
+            for h in [10, 13, 16, 19] where Double(w.total) < Double(w.goal) * Double(h - 8) / 14 * 0.8 { out.append(Window(from: at(h * 60), to: at(h * 60 + 60), important: false)) }
+        case "KeelWatchBody":
+            out = [Window(from: at(6 * 60), to: at(9 * 60 + 30), important: false)]
+        case "KeelWatchBedtime":
+            if today, let bed = p.body?.bedtime { out = [around(bed, 60, 15, false)] }
+        case "KeelWatchOneThing":
+            if let end = p.focusEndsAt, end > now { out = [Window(from: now, to: end, important: true)] }
+            if p.nextThing != nil { out.append(Window(from: at(9 * 60), to: at(11 * 60), important: false)) }
+        default: break
+        }
+        return Array(out.filter { $0.to > now && $0.to > $0.from }.sorted { $0.from < $1.from }.prefix(8))
+    }
+
+    /// The next dose you haven't taken: one that's due, or the next one today.
+    static func nextMed(_ p: WatchPayload, now: Date) -> WatchPayload.MedRow? {
+        let cal = Calendar.current
+        let minute = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        let left = (p.meds ?? []).filter { m in !(m.takenAt.map { cal.isDate($0, inSameDayAs: now) } ?? false) }.sorted { $0.slot < $1.slot }
+        return left.last(where: { $0.slot <= minute && minute - $0.slot <= 180 }) ?? left.first(where: { $0.slot > minute })
+    }
+
+    /// The routine that's on now (it started in the last half hour), or the next one today.
+    static func nextRoutine(_ p: WatchPayload, now: Date) -> Routine? {
+        let cal = Calendar.current
+        let minute = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        let timed = (p.routines ?? []).filter { $0.runs(on: now) && ($0.startMinute ?? -1) >= 0 }.sorted { ($0.startMinute ?? 0) < ($1.startMinute ?? 0) }
+        return timed.first(where: { ($0.startMinute ?? 0) > minute - 30 })
+    }
+}
+
+/// Taps on a Smart Stack card, waiting for the Watch app to send them. One key each, so the card and the app never
+/// overwrite one another.
+enum WatchOutbox {
+    struct Item: Codable, Hashable { var id: String; var at: Double; var action: Data }
+    private static let prefix = "watch.outbox."
+
+    static func add(_ action: WatchAction, now: Date = Date()) {
+        guard let d = WatchCoding.encode(action) else { return }
+        let item = Item(id: UUID().uuidString, at: now.timeIntervalSince1970, action: d)
+        UserDefaults(suiteName: BodyScores.group)?.set(try? JSONEncoder().encode(item), forKey: prefix + item.id)
+    }
+    static func waiting() -> [Item] {
+        guard let store = UserDefaults(suiteName: BodyScores.group) else { return [] }
+        return store.dictionaryRepresentation().filter { $0.key.hasPrefix(prefix) }
+            .compactMap { ($0.value as? Data).flatMap { try? JSONDecoder().decode(Item.self, from: $0) } }.sorted { $0.at < $1.at }
+    }
+    static func sent(_ item: Item) { UserDefaults(suiteName: BodyScores.group)?.removeObject(forKey: prefix + item.id) }
 }

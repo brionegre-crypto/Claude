@@ -87,6 +87,7 @@ enum WorkoutDraft {
         return s.start > Date().addingTimeInterval(-12 * 3600) ? s : nil
     }
     static func save(_ s: StrengthSession?) {
+        defer { Task { @MainActor in LiftLink.push() } }            // your Watch follows
         guard let s, !s.exercises.isEmpty, let d = try? JSONEncoder().encode(s) else { UserDefaults.standard.removeObject(forKey: key); return }
         UserDefaults.standard.set(d, forKey: key)
     }
@@ -113,9 +114,17 @@ extension StrengthStore {
     /// Saves a finished workout everywhere it counts. Nil, or nothing ticked, saves nothing.
     static func finish(_ s: StrengthSession?) {
         WorkoutDraft.save(nil)
-        guard let s, s.setCount > 0 else { return }
+        if let s { record(s) }
+    }
+
+    /// Adds a finished workout to your history. One that's already there (finished on your Watch, then rated on your
+    /// iPhone) is updated, not saved to Apple Health or shared a second time.
+    static func record(_ s: StrengthSession) {
+        guard s.setCount > 0 else { return }
+        let known = sessions.contains { $0.id == s.id }
         sessions = sessions.filter { $0.id != s.id } + [s]
-        StrengthHealth.save(s)
+        guard !known else { return }
+        if !LiftLink.isRecordedOnWatch(s.id) { StrengthHealth.save(s) }
         TeamTraining.post(s)                 // only to teams you chose to share workouts with
     }
 
@@ -363,7 +372,7 @@ struct StrengthHomeView: View {
                 NavigationLink { LazyView(EquipmentView()) } label: { Label("Equipment and gyms", systemImage: "mappin.and.ellipse") }
                 Picker("Units", selection: $unit) { Text("kg").tag("kg"); Text("lb").tag("lb") }.pickerStyle(.segmented)
                 Toggle("Save workouts to Apple Health", isOn: $saveHealth)
-            } footer: { Text("Turn this off if you also record strength workouts on your Apple Watch, so they aren't counted twice.") }
+            } footer: { Text("Turn this off if you also record strength workouts on your Apple Watch, so they aren't counted twice. Workouts logged with Strength sets in Keel on your Watch are only saved once either way.") }
         }
         .navigationTitle("Train")
         .toolbar {
@@ -509,6 +518,7 @@ struct ActiveWorkoutView: View {
     @State private var plates: PlateWeight?
     @State private var summary = false
     @State private var leaving = false
+    @Environment(\.scenePhase) private var phase
     private struct PlateWeight: Identifiable { let id: Double }
 
     // In two halves: one long chain is more than the compiler will work through.
@@ -557,6 +567,23 @@ struct ActiveWorkoutView: View {
     var body: some View {
         sheets.sheet(item: $swapping) { e in
             SwapExerciseView(exerciseId: e.exerciseId, used: Set(session.exercises.map(\.exerciseId))) { ex in swap(e, for: ex); swapping = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: LiftLink.changed)) { _ in followWatch() }
+        .onReceive(NotificationCenter.default.publisher(for: LiftLink.ended)) { note in
+            guard let id = note.object as? UUID, id == session.id, !summary else { return }
+            stopRest()
+            if let saved = StrengthStore.sessions.first(where: { $0.id == id }) { session = saved }
+            summary = true
+        }
+        .onChange(of: phase) { _, now in if now == .active { followWatch() } }
+    }
+
+    /// Sets ticked on your Watch, or while Keel was in the background.
+    private func followWatch() {
+        guard let saved = WorkoutDraft.current, saved.id == session.id, saved != session else { return }
+        withAnimation(DS.spring) {
+            session = saved
+            if currentIsDone { spot = WorkoutFlow.next(saved, from: spot.exercise) ?? spot }
         }
     }
 
@@ -902,8 +929,9 @@ struct ActiveWorkoutView: View {
     }
 
     private func startRest() { withAnimation(DS.spring) { restEnds = Date().addingTimeInterval(Double(restSeconds)) }; scheduleRest() }
-    private func stopRest() { withAnimation(DS.spring) { restEnds = nil }; Kit.cancel(["strength.rest"]) }
+    private func stopRest() { withAnimation(DS.spring) { restEnds = nil }; LiftLink.restEnds = nil; LiftLink.push(); Kit.cancel(["strength.rest"]) }
     private func scheduleRest() {
+        LiftLink.restEnds = restEnds; LiftLink.push()
         Kit.cancel(["strength.rest"])
         if let restEnds { Kit.notify("strength.rest", title: "Rest over", body: "Time for your next set.", at: restEnds) }
     }

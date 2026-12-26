@@ -1,6 +1,7 @@
 import SwiftUI
 import WatchKit
 import Charts
+import WidgetKit
 
 // Water on your wrist: how much you've had, one tap to add a glass, other drinks, and undo. Taps count straight away,
 // and reach the iPhone (and Apple Health) when it's next in range.
@@ -145,7 +146,7 @@ private struct WaterWeek: View {
 /// Rows you've switched off, kept on the Watch.
 enum WatchShow {
     static let homeKey = "watch.hidden.home", bodyKey = "watch.hidden.body"
-    static let home = ["How are you?", "Body", "Water", "Workout", "Today", "Calendar", "Inbox", "Habits", "Focus", "Ask Keel", "Capture", "Breathe", "Smart alarm", "Routines",
+    static let home = ["How are you?", "Body", "Water", "Workout", "Strength", "Today", "Calendar", "Inbox", "Habits", "Focus", "Ask Keel", "Capture", "Breathe", "Smart alarm", "Routines",
                        "Need a boost?", "Food", "Keep in touch", "Promises", "Awaiting reply", "Countdowns", "Projects", "Meds", "Momentum", "Deliveries", "Subscriptions", "Mood",
                        "World clock", "Day in review"]
     static let body = ["Right now", "Recovery", "Effort", "Sleep", "Vital signs", "Stress", "Last 7 days", "Energy left", "Today's workout", "Water", "Breathe", "Meds", "Smart alarm"]
@@ -160,10 +161,19 @@ enum WatchShow {
 struct WatchShowPage: View {
     @AppStorage(WatchShow.homeKey) private var home = ""
     @AppStorage(WatchShow.bodyKey) private var bodyRows = ""
+    @AppStorage(WatchCards.offKey, store: UserDefaults(suiteName: BodyScores.group)) private var cards = ""
     var body: some View {
         List {
             Section("First screen") { ForEach(WatchShow.home, id: \.self) { toggle($0, $home) } }
             Section("Body") { ForEach(WatchShow.body, id: \.self) { toggle($0, $bodyRows) } }
+            Section {
+                ForEach(WatchCards.all, id: \.kind) { c in
+                    Toggle(c.name, isOn: Binding(get: { WatchShow.shows(c.kind, cards) }, set: { on in
+                        cards = WatchShow.setting(c.kind, on: on, cards)
+                        WidgetCenter.shared.invalidateRelevance(ofKind: c.kind)
+                    }))
+                }
+            } header: { Text("Smart Stack") } footer: { Text("Cards that may move up your Smart Stack when they matter. Your Watch decides which to show.") }
         }
         .navigationTitle("What shows")
     }

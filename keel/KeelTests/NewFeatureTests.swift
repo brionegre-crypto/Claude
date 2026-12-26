@@ -866,6 +866,89 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertNotNil(WatchCoding.encode(drink).flatMap { WatchCoding.decode(WatchAction.self, $0) })
     }
 
+    // MARK: Strength sets and Smart Stack cards on Apple Watch
+
+    private func lift() -> WatchLift {
+        WatchLift(name: "Push", moves: [
+            .init(exercise: "bench-press", name: "Bench press", sets: [.init(reps: 5, weight: 95, warmup: true), .init(reps: 8, weight: 135), .init(reps: 8, weight: 135)]),
+            .init(exercise: "plank", name: "Plank", measure: "sec", weighted: false, sets: [.init(reps: 30, weight: 0)]),
+        ])
+    }
+
+    func testTickingASetCarriesItsWeightForward() {
+        var l = lift()
+        XCTAssertEqual(l.next(), .init(move: 0, set: 0))
+        var warm = l.moves[0].sets[0]; warm.done = true
+        l.apply(.init(lift: l.id, move: l.moves[0].id, row: warm))
+        XCTAssertEqual(l.moves[0].sets[1].weight, 135, "a warm-up doesn't change the working sets")
+        var row = l.moves[0].sets[1]; row.weight = 140; row.reps = 6; row.done = true
+        l.apply(.init(lift: l.id, move: l.moves[0].id, row: row))
+        XCTAssertEqual(l.moves[0].sets[2].weight, 140); XCTAssertEqual(l.moves[0].sets[2].reps, 6)
+        XCTAssertEqual(l.next(), .init(move: 0, set: 2))
+        XCTAssertEqual(l.next(from: 1), .init(move: 1, set: 0))
+        XCTAssertEqual(l.volume, 840); XCTAssertEqual(l.done, 2); XCTAssertEqual(l.total, 4)
+        XCTAssertEqual(l.text(l.moves[1].sets[0], in: l.moves[1]), "30 sec")
+        l.apply(.init(lift: UUID(), move: l.moves[0].id, row: .init(reps: 1, weight: 1)))
+        XCTAssertEqual(l.total, 4, "a tap for another workout changes nothing")
+    }
+
+    func testWatchTapsCountOnceTheIPhoneHasThem() {
+        let l = lift()
+        var row = l.moves[0].sets[1]; row.done = true
+        let e = WatchLift.Edit(lift: l.id, move: l.moves[0].id, row: row)
+        let extra = WatchLift.Edit(lift: l.id, move: l.moves[0].id, row: .init(reps: 8, weight: 135))
+        XCTAssertEqual(l.with([e, extra], applied: []).done, 1)
+        XCTAssertEqual(l.with([e, extra], applied: []).total, 5)
+        XCTAssertEqual(l.with([e, extra], applied: [extra.id]).total, 4)
+        let again = l.with([e], applied: []).fresh()
+        XCTAssertNotEqual(again.id, l.id); XCTAssertEqual(again.done, 0)
+        let sent = WatchCoding.encode(WatchAction.finishLift(l, true)).flatMap { WatchCoding.decode(WatchAction.self, $0) }
+        if case .finishLift(let back, let saved)? = sent { XCTAssertEqual(back.moves, l.moves); XCTAssertTrue(saved) } else { XCTFail("didn't come back") }
+    }
+
+    @MainActor func testAWorkoutFromTheWatchIsSavedOnce() {
+        let old = UserDefaults.standard.data(forKey: WorkoutDraft.key), history = StrengthStore.sessions
+        defer { UserDefaults.standard.set(old, forKey: WorkoutDraft.key); StrengthStore.sessions = history }
+        StrengthStore.sessions = []
+        let open = StrengthSession(name: "Legs", exercises: [LoggedExercise(exerciseId: "back-squat", sets: [LiftSet(reps: 5, weight: 100), LiftSet(reps: 5, weight: 100)])])
+        WorkoutDraft.save(open)
+        let l = LiftLink.lift(from: open)
+        var row = l.moves[0].sets[0]; row.done = true; row.weight = 110
+        let tap = WatchLift.Edit(lift: l.id, move: l.moves[0].id, row: row)
+        LiftLink.receive(tap); LiftLink.receive(tap)
+        XCTAssertEqual(WorkoutDraft.current?.exercises[0].sets.map(\.weight), [110, 110])
+        XCTAssertEqual(WorkoutDraft.current?.setCount, 1)
+        // Another workout done on the Watch alone leaves the open one open.
+        var alone = lift(); alone.moves[0].sets[1].done = true; alone.end = Date()
+        LiftLink.finish(alone, recorded: true); LiftLink.finish(alone, recorded: true)
+        XCTAssertEqual(StrengthStore.sessions.map(\.id), [alone.id])
+        XCTAssertNotNil(WorkoutDraft.current)
+        LiftLink.finish(l.with([tap], applied: []), recorded: true)
+        XCTAssertNil(WorkoutDraft.current)
+        XCTAssertEqual(StrengthStore.sessions.count, 2)
+    }
+
+    func testSmartStackCardsShowWhenTheyMatter() {
+        let cal = Calendar.current
+        let now = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        func at(_ h: Int, _ m: Int = 0) -> Date { cal.date(bySettingHour: h, minute: m, second: 0, of: now)! }
+        var p = WatchPayload()
+        p.updatedAt = now
+        p.events = [.init(title: "Old", start: at(9), end: at(10)), .init(title: "Lunch", start: at(13), end: at(14))]
+        XCTAssertEqual(WatchCards.windows("KeelWatchNextEvent", p, now: now), [.init(from: at(12, 30), to: at(13, 10), important: true)])
+        p.meds = [.init(id: UUID(), name: "A", slot: 11 * 60, takenAt: at(11)), .init(id: UUID(), name: "B", slot: 11 * 60 + 30, takenAt: nil), .init(id: UUID(), name: "C", slot: 20 * 60, takenAt: nil)]
+        XCTAssertEqual(WatchCards.windows("KeelWatchMeds", p, now: now).map(\.from), [at(11, 20), at(19, 50)])
+        XCTAssertEqual(WatchCards.nextMed(p, now: now)?.name, "B")
+        XCTAssertEqual(WatchCards.nextMed(p, now: at(16))?.name, "C", "a dose missed hours ago gives way to the next one")
+        var w = WatchWater.blank(now: now, ounces: false); w.goal = 2_000
+        w.drinks = [.init(kind: "water", at: at(9), ml: 1_100, caffeine: 0)]
+        XCTAssertEqual(WatchCards.windows("KeelWatchWater", p, water: w, now: now).map(\.from), [at(19)], "on track until the evening")
+        XCTAssertTrue(WatchCards.windows("KeelWatchStrength", p, now: now).isEmpty)
+        p.routines = [Routine(name: "Morning", icon: "sun.max", steps: [], startAt: 7 * 60), Routine(name: "Evening", icon: "moon", steps: [], startAt: 20 * 60)]
+        XCTAssertEqual(WatchCards.nextRoutine(p, now: now)?.name, "Evening")
+        XCTAssertEqual(WatchCards.nextRoutine(p, now: at(7, 20))?.name, "Morning")
+    }
+
     func testVitalsComparedWithYourUsual() {
         XCTAssertNil(WatchBody.flag(60, among: [60, 61]))
         XCTAssertEqual(WatchBody.flag(75, among: [58, 60, 62, 60, 60])?.flag, 1)

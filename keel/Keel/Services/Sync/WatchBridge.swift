@@ -140,8 +140,23 @@ final class WatchBridge: NSObject, WCSessionDelegate {
                                     high: w.high, low: w.low, rainFrom: w.rainStartsAt)
         }
         if let data = WatchCoding.encode(payload) {
-            try? WCSession.default.updateApplicationContext(["payload": data])
+            lastPayload = data
+            var context: [String: Any] = ["payload": data]
+            if let lift = WatchCoding.encode(LiftLink.board(rebuild: true)) { context["lift"] = lift }
+            try? WCSession.default.updateApplicationContext(context)
         }
+    }
+
+    @MainActor private var lastPayload: Data?
+
+    /// Just the strength workout, so ticking a set shows on your wrist straight away instead of with the next snapshot.
+    @MainActor
+    func pushLift() {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isPaired,
+              WCSession.default.isWatchAppInstalled, let data = WatchCoding.encode(LiftLink.board()) else { return }
+        if WCSession.default.isReachable { WCSession.default.sendMessage(["lift": data], replyHandler: nil, errorHandler: nil) }
+        if let lastPayload { try? WCSession.default.updateApplicationContext(["payload": lastPayload, "lift": data]) }
+        else { WatchPushQueue.schedule(KeelStore.container.mainContext) }
     }
 
     private static let seenKey = "kitlocal.watch.seen"
@@ -230,6 +245,15 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             Drinks.addFromWatch(row)
         case .undoDrink(let id):
             Drinks.undo(id)
+        case .liftEdit(let edit):
+            LiftLink.receive(edit)
+            pushLift()
+            return                                               // only the workout changed: no need to rebuild the day
+        case .liftJoined(let id):
+            LiftLink.recordedOnWatch(id)
+            return
+        case .finishLift(let lift, let recorded):
+            LiftLink.finish(lift, recorded: recorded)
         case .takeMed(let id, let slot):
             if let m = try? ctx.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == id })).first {
                 MedEngine.take(m, slot: slot, when: when, ctx: ctx)

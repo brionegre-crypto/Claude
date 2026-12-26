@@ -116,6 +116,17 @@ final class WatchWorkout: NSObject {
     }
 
     func close() { reset(); state = .idle }
+    func closeIfDone() { if state == .done { close() } }
+
+    /// Stops without saving anything to Health.
+    func discard() {
+        guard state == .running || state == .paused else { return }
+        state = .saving                                         // so the session ending isn't saved by `changed(to:)`
+        session?.end()
+        builder?.discardWorkout()
+        session = nil; builder = nil
+        close()
+    }
 
     private func reset() {
         heartRate = 0; averageHR = 0; kcal = 0; meters = 0; zone = 0; zoneSeconds = [0, 0, 0, 0, 0]
@@ -218,6 +229,7 @@ struct WorkoutPage: View {
         List {
             if let p = workout.problem { Text(p).font(.caption2).foregroundStyle(.orange) }
             if let s = scores { Text("Today's Swell \(s.swell). Aim for \(s.swellLow)–\(s.swellHigh).").font(.caption2).foregroundStyle(.secondary) }
+            NavigationLink { StrengthPage() } label: { Label("Strength, set by set", systemImage: "dumbbell.fill").foregroundStyle(BodyInk.swell) }
             ForEach(WatchSport.all) { s in
                 Button { Task { await workout.start(s) } } label: { Label(s.name, systemImage: s.icon) }
             }
