@@ -59,6 +59,7 @@ struct BodyFoodPage: View {
             .buttonStyle(.plain)
         }
         .bodyCard()
+        MealPlanSection()
         savedMealsRow
         ThemedSectionHeader(title: "Today")
         MealTimeline(today: today)
@@ -265,6 +266,7 @@ struct BodyFoodPage: View {
     private var tools: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             tile("Food ideas", "carrot.fill", .green) { FoodIdeasView() }
+            tile("Meal plan", "calendar", .green) { MealPlanPage() }
             tile("Food library", "books.vertical.fill", .green) { FoodLibraryView() }
             tile("Diet guide", "book.closed.fill", .brown) { DietGuideView() }
             tile("Your diets", "list.bullet.clipboard.fill", .green) { MyDietsView() }

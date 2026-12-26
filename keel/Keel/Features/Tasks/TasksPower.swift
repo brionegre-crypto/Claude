@@ -328,6 +328,15 @@ struct MealPlanView: View {
     var body: some View {
         List {
             Section {
+                NavigationLink { LazyView(MealPlanPage()) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Plan meals your way").font(.body.weight(.semibold))
+                        Text("Say what you'd like. Keel asks how many people, what sounds good and what to leave out, then writes recipes and the list.")
+                            .font(.caption).foregroundStyle(DS.Palette.inkSoft)
+                    }
+                }
+            }
+            Section {
                 Button {
                     Task { working = true; plan = await MealPlanner.makePlan(); working = false }
                 } label: {
@@ -378,7 +387,7 @@ struct MealPlanView: View {
                 } footer: { Text("In Apple Reminders, a shared Groceries list sorts itself by aisle for everyone. Scanning a product with the food scanner also checks it off here.") }
             }
         }
-        .navigationTitle("Meal plan")
+        .navigationTitle("Groceries & quick plan")
         .navigationDestination(item: $saved) { NoteEditor(note: $0) }
     }
 }

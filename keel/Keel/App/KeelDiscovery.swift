@@ -186,7 +186,7 @@ enum Discover {
         DiscoverItem(id: "vault", icon: "archivebox.fill", color: .brown, title: "Paperwork vault",
                      text: "Scan receipts, warranties and IDs. Keel files them and reminds you before returns and expiry dates."),
         DiscoverItem(id: "mealplan", icon: "cart.fill", color: .green, title: "Meal plan & groceries",
-                     text: "A week of meals from your diet guide, and a grocery list by aisle that checks itself off when you scan."),
+                     text: "Say what you feel like eating. Keel asks a few questions, then plans the meals, recipes and grocery list."),
         DiscoverItem(id: "sharedLists", icon: "person.2.fill", color: .blue, title: "Shared lists",
                      text: "Share a list by link. Anyone can tick things off, in Keel or a browser."),
         DiscoverItem(id: "errands", icon: "car.fill", color: .teal, title: "Errands by place",

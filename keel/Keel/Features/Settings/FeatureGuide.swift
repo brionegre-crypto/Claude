@@ -147,6 +147,7 @@ enum Guide {
         GuideSection(icon: "fork.knife", color: .green, title: "Food, like a premium health app",
                      summary: "Search with pictures as you type, snap your plate, and see calories, protein, carbs and fat at a glance.",
                      tips: ["Body → Food → Log food: your usual foods come first; type several at once (\"2 eggs, toast and a latte\").",
+                            "Meal planning, on the same page: say what you feel like eating, answer a few questions, pick your dishes. Recipes and the shopping list fit the number of people.",
                             "Snap meal names each food on your iPhone; with your own AI key, Sharper read estimates every portion.",
                             "Barcodes and labels are checked against your diet guide. Biological age shows instantly and refreshes in the background."]),
         GuideSection(icon: "tag.fill", color: .orange, title: "Sales & promos stay out of your way",

@@ -346,6 +346,7 @@ struct FocusCustomizeView: View {
 struct BodyCustomizeView: View {
     @AppStorage(Custom.bodyHiddenKey) private var hiddenRaw = ""
     @AppStorage(Custom.bodyStartKey) private var start = ""
+    @AppStorage(MealStudio.shownKey) private var mealPlanning = true
 
     var body: some View {
         Form {
@@ -366,6 +367,9 @@ struct BodyCustomizeView: View {
                     Text("Where I left off").tag("")
                     ForEach(BodyPage.allCases) { Text($0.rawValue).tag($0.rawValue) }
                 }
+            }
+            Section("Food page") {
+                Toggle(isOn: $mealPlanning) { Label("Meal planning", systemImage: "calendar") }
             }
             Section("Your setup") {
                 NavigationLink { LazyView(EquipmentView()) } label: { Label("Equipment and gyms", systemImage: "dumbbell") }

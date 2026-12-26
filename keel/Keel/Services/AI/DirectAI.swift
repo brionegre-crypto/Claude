@@ -72,6 +72,7 @@ enum DirectAI {
         case "reorganize_notes": (16_000, "medium")
         case "draft_reply", "break_down": (4_096, "medium")
         case "meal_photo": (6_000, "high")
+        case "meal_ideas", "meal_recipe": (4_096, "low")
         default: (1_024, "low")
         }
     }
