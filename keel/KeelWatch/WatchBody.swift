@@ -251,7 +251,9 @@ struct PickPage: View {
 final class WatchNow {
     private(set) var bpm: Int?
     private(set) var bpmAt: Date?
-    private(set) var steps = 0, kcal = 0, minutes = 0
+    private(set) var steps = 0          // one per line: @Observable can't watch several declared together
+    private(set) var kcal = 0
+    private(set) var minutes = 0
     private(set) var meters = 0.0
     private(set) var problem: String?
     private let store = HKHealthStore()
