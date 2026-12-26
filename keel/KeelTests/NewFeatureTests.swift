@@ -827,4 +827,49 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(d.gaps.first, DaySpan(id: "gap:480", start: 480, end: 600))
         XCTAssertFalse(d.past)
     }
+
+    // MARK: Water and Body on Apple Watch
+
+    func testWatchDrinksNeverCountTwice() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let tap = WatchWater.Row(kind: "water", at: now, ml: 300, caffeine: 0)
+        var phone = WatchWater.blank(now: now, ounces: false)
+        phone.drinks = [.init(kind: "coffee", at: now, ml: 200, caffeine: 95)]
+        phone.otherML = 100
+        phone.week = [0, 500, 200]
+        var taps = WatchTaps(added: [tap])
+        XCTAssertEqual(phone.with(taps, now: now).total, 600)
+        XCTAssertEqual(phone.with(taps, now: now).week, [0, 500, 500])
+        phone.drinks.append(tap)                                    // it reached the iPhone
+        XCTAssertEqual(phone.with(taps, now: now).total, 600)
+        taps.settle(with: phone, now: now)
+        XCTAssertTrue(taps.added.isEmpty)
+        taps.removed = [tap.id]                                     // undone on the Watch before the iPhone hears
+        XCTAssertEqual(phone.with(taps, now: now).total, 300)
+    }
+
+    func testWatchWaterStartsAgainAfterMidnight() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        var w = WatchWater.blank(now: now, ounces: true)
+        w.drinks = [.init(kind: "water", at: now, ml: 500, caffeine: 0)]
+        w.goal = 2_500; w.week = [100, 200, 500]
+        let next = w.with(WatchTaps(), now: now.addingTimeInterval(86_400))
+        XCTAssertEqual(next.total, 0); XCTAssertEqual(next.goal, 2_000); XCTAssertEqual(next.week, [200, 500, 0])
+        XCTAssertEqual(w.text(500), "17 oz")
+    }
+
+    func testWatchPayloadFromAnOlderPhoneStillOpens() {
+        let old = Data(#"{"tasks":[],"habits":[],"events":[],"updatedAt":"2026-01-01T00:00:00Z"}"#.utf8)
+        XCTAssertNotNil(WatchCoding.decode(WatchPayload.self, old))
+        XCTAssertNil(WatchCoding.decode(WatchPayload.self, old)?.water)
+        let drink = WatchAction.logDrink(.init(kind: "tea", at: Date(), ml: 240, caffeine: 45))
+        XCTAssertNotNil(WatchCoding.encode(drink).flatMap { WatchCoding.decode(WatchAction.self, $0) })
+    }
+
+    func testVitalsComparedWithYourUsual() {
+        XCTAssertNil(WatchBody.flag(60, among: [60, 61]))
+        XCTAssertEqual(WatchBody.flag(75, among: [58, 60, 62, 60, 60])?.flag, 1)
+        XCTAssertEqual(WatchBody.flag(45, among: [58, 60, 62, 60, 60])?.flag, -1)
+        XCTAssertEqual(WatchBody.flag(60, among: [58, 60, 62, 60, 60])?.flag, 0)
+    }
 }

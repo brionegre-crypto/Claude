@@ -22,6 +22,33 @@ private let calm = Color(red: 0.27, green: 0.70, blue: 0.62)
 final class WatchStore: NSObject, WCSessionDelegate {
     static let shared = WatchStore()
     var payload = WatchPayload()
+    private(set) var taps = WatchTaps.load()
+
+    /// Today's water: the iPhone's count and anything you've tapped since.
+    var water: WatchWater { (payload.water ?? .blank()).with(taps) }
+
+    func drink(_ kind: String, ml: Int, caffeine: Int = 0) {
+        let before = water
+        let row = WatchWater.Row(kind: kind, at: Date(), ml: ml, caffeine: caffeine)
+        taps.added.append(row)
+        saveTaps()
+        let reached = before.total < before.goal && before.total + ml >= before.goal
+        WKInterfaceDevice.current().play(reached ? .success : .click)
+        send(.logDrink(row))
+    }
+
+    func undoDrink(_ id: UUID) {
+        taps.added.removeAll { $0.id == id }
+        taps.removed.append(id)
+        saveTaps()
+        WKInterfaceDevice.current().play(.click)
+        send(.undoDrink(id))
+    }
+
+    private func saveTaps() {
+        taps.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: "KeelWatchWater")
+    }
 
     override init() {
         super.init()
@@ -152,6 +179,7 @@ final class WatchStore: NSObject, WCSessionDelegate {
     private func apply(_ context: [String: Any]) {
         guard let data = context["payload"] as? Data, let p = WatchCoding.decode(WatchPayload.self, data) else { return }
         payload = p
+        if let w = p.water { taps.settle(with: w); taps.save() }
         UserDefaults.standard.set(data, forKey: "payload")
         // Share with the watch-face complications and refresh them.
         UserDefaults(suiteName: "group.com.briangreenejr.keel")?.set(data, forKey: "watch.payload")
@@ -163,6 +191,8 @@ final class WatchStore: NSObject, WCSessionDelegate {
 
 struct WatchRoot: View {
     @Environment(WatchStore.self) private var store
+
+    @State private var showWater = false          // from the Water complication
 
     var body: some View {
         NavigationStack {
@@ -180,11 +210,10 @@ struct WatchRoot: View {
                     link("Keel prepared \(s.count)", "lightbulb", accent, nil) { SuggestionsPage() }
                 }
 
-                if store.payload.checkedInMood == nil { CheckInRow() }
+                if store.payload.checkedInMood == nil, WatchShow.shows("How are you?", hidden) { CheckInRow() }
 
-                if let b = store.payload.body {
-                    link("Body", "water.waves", Color(red: 0.16, green: 0.62, blue: 0.80), b.tide.map { "Tide \($0)%" }) { WatchBodyPage(scores: b) }
-                }
+                link("Body", "water.waves", BodyInk.tide, todayScores?.tide.map { "Tide \($0)%" }) { WatchBodyPage() }
+                link("Water", "drop.fill", BodyInk.water, store.water.text(store.water.total)) { WaterPage() }
                 link("Workout", "figure.run", .green, WatchWorkout.shared.state == .running ? "Live" : nil) { WorkoutPage(scores: todayScores) }
                 Section {
                     link("Today", "checklist", accent, "\(store.payload.tasks.count)") { TasksPage() }
@@ -214,7 +243,7 @@ struct WatchRoot: View {
                         }
                         if let s = store.payload.momentum { link("Momentum", "trophy.fill", .orange, "\(s)") { MomentumPage() } }
                         if let d = store.payload.deliveries, !d.isEmpty { link("Deliveries", "shippingbox.fill", .brown, "\(d.count)") { DeliveriesPage() } }
-                        if let m = store.payload.subscriptionsMonthly {
+                        if let m = store.payload.subscriptionsMonthly, WatchShow.shows("Subscriptions", hidden) {
                             HStack {
                                 Image(systemName: "creditcard.fill").foregroundStyle(.green).frame(width: 22)
                                 Text("Subscriptions")
@@ -227,21 +256,28 @@ struct WatchRoot: View {
                         link("Day in review", "moon.stars.fill", .indigo, nil) { DayReviewPage() }
                     }
                 }
+                NavigationLink { WatchShowPage() } label: { Label("Choose what shows", systemImage: "slider.horizontal.3").font(.caption) }
             }
             .navigationTitle("Keel")
+            .navigationDestination(isPresented: $showWater) { WaterPage() }
         }
+        .onOpenURL { url in if url.host() == "water" { showWater = true } }
     }
 
     /// Yesterday's scores would throw off today's Swell.
     private var todayScores: BodyScores? { store.payload.body.flatMap { Calendar.current.isDateInToday($0.day) ? $0 : nil } }
 
-    private func link<D: View>(_ title: String, _ icon: String, _ color: Color, _ badge: String?, @ViewBuilder _ dest: () -> D) -> some View {
-        NavigationLink { dest() } label: {
-            HStack {
-                Image(systemName: icon).foregroundStyle(color).frame(width: 22)
-                Text(title)
-                Spacer()
-                if let badge { Text(badge).font(.caption2).foregroundStyle(.secondary) }
+    @AppStorage(WatchShow.homeKey) private var hidden = ""
+
+    @ViewBuilder private func link<D: View>(_ title: String, _ icon: String, _ color: Color, _ badge: String?, @ViewBuilder _ dest: () -> D) -> some View {
+        if WatchShow.shows(title, hidden) {
+            NavigationLink { dest() } label: {
+                HStack {
+                    Image(systemName: icon).foregroundStyle(color).frame(width: 22)
+                    Text(title)
+                    Spacer()
+                    if let badge { Text(badge).font(.caption2).foregroundStyle(.secondary) }
+                }
             }
         }
     }
@@ -926,38 +962,5 @@ struct RoutineWatchPlayer: View {
         }
         .navigationTitle(routine.name)
         .onAppear { if steps.isEmpty { steps = routine.steps; started = Date() } }
-    }
-}
-
-
-/// Tide (recovery), Swell (effort) and Anchor (sleep), from your iPhone.
-struct WatchBodyPage: View {
-    let scores: BodyScores
-    private let tide = Color(red: 0.16, green: 0.62, blue: 0.80)
-    private let swell = Color(red: 0.98, green: 0.52, blue: 0.36)
-    private let anchor = Color(red: 0.42, green: 0.40, blue: 0.86)
-
-    var body: some View {
-        List {
-            row("Tide", "how recovered you are", scores.tide.map { "\($0)%" } ?? "–", tide)
-            row("Swell", "effort today · aim \(scores.swellLow)–\(scores.swellHigh)", "\(scores.swell)", swell)
-            row("Anchor", scores.asleepMinutes.map { "slept \($0 / 60)h \($0 % 60)m" } ?? "sleep score", scores.anchor.map { "\($0)" } ?? "–", anchor)
-            if let bed = scores.bedtime {
-                Label("Bed by \(bed.formatted(date: .omitted, time: .shortened))", systemImage: "bed.double.fill").font(.caption)
-            }
-            if scores.calibrating { Text("Learning your normal: wear your watch to bed.").font(.caption2).foregroundStyle(.secondary) }
-        }
-        .navigationTitle("Body")
-    }
-
-    private func row(_ name: String, _ detail: String, _ value: String, _ c: Color) -> some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(name).font(.headline).foregroundStyle(c)
-                Text(detail).font(.caption2).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Text(value).font(.title3.weight(.bold)).monospacedDigit()
-        }
     }
 }

@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Keel shows your heart rate, calories and distance during a workout, and uses your age to work out your heart-rate zones.</string>
+	<string>Keel shows your heart rate, steps, calories, exercise and distance today and during a workout, and uses your age to work out your heart-rate zones.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Keel saves the workouts you record on your Apple Watch to Health.</string>
 	<key>WKApplication</key>

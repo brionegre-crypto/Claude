@@ -120,6 +120,135 @@ struct WatchPayload: Codable {
     var focusWindow: String? = nil            // today's best focus window, e.g. "10:00 AM–12:30 PM"
     var food: [String]? = nil                 // today's food: goals, 🟢🟡🔴, brain foods, what you ate
     var body: BodyScores? = nil               // Tide, Swell, Anchor
+    var water: WatchWater? = nil              // today's drinks, the goal and what can be logged
+    var bodyMore: WatchBody? = nil            // everything behind the three scores
+}
+
+// MARK: - Water on Apple Watch
+
+/// Today's water as the iPhone knows it.
+struct WatchWater: Codable, Hashable {
+    struct Row: Codable, Hashable, Identifiable {
+        var id = UUID()
+        var kind: String
+        var at: Date
+        var ml: Int
+        var caffeine: Int
+    }
+    struct Size: Codable, Hashable { let label: String; let ml: Int }
+    struct Kind: Codable, Hashable { let kind: String; let label: String; let icon: String; let ml: Int; let caffeine: Int }
+
+    var day: Date
+    var drinks: [Row] = []
+    var otherML = 0                 // from a smart bottle or another app, through Apple Health
+    var sources: [String] = []
+    var goal = 2_000
+    var baseGoal = 2_000            // without today's heat or exercise
+    var reasons: [String] = []      // "+8 fl oz: Hot day (high 84°)"
+    var sizes: [Size] = []
+    var kinds: [Kind] = []
+    var cutoff: Date?               // last caffeine
+    var week: [Int] = []            // ml logged in Keel, oldest to today
+    var ounces = true
+
+    var total: Int { otherML + drinks.reduce(0) { $0 + $1.ml } }
+    var caffeine: Int { drinks.reduce(0) { $0 + $1.caffeine } }
+    var left: Int { max(0, goal - total) }
+    var share: Double { goal > 0 ? min(1, Double(total) / Double(goal)) : 0 }
+
+    func text(_ ml: Int) -> String {
+        if ounces { return "\(Int((Double(ml) / 29.5735).rounded())) oz" }
+        return ml >= 1_000 ? String(format: "%.1f L", Double(ml) / 1_000) : "\(ml) ml"
+    }
+
+    /// Before the iPhone has sent anything.
+    static func blank(now: Date = Date(), ounces: Bool = Locale.current.measurementSystem == .us) -> WatchWater {
+        var w = WatchWater(day: Calendar.current.startOfDay(for: now))
+        w.ounces = ounces
+        w.sizes = ounces ? [Size(label: "8 oz glass", ml: 237), Size(label: "12 oz", ml: 355), Size(label: "16.9 oz bottle", ml: 500)]
+                         : [Size(label: "Glass 250 ml", ml: 250), Size(label: "330 ml", ml: 330), Size(label: "Bottle 500 ml", ml: 500)]
+        return w
+    }
+
+    /// The iPhone's count with your taps on the Watch it doesn't have yet. Each drink has its own id, so one that has
+    /// reached the iPhone is never counted twice. After midnight the count starts again without waiting for the iPhone.
+    func with(_ taps: WatchTaps, now: Date = Date()) -> WatchWater {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        var w = self
+        let gap = cal.dateComponents([.day], from: cal.startOfDay(for: day), to: today).day ?? 0
+        if gap != 0 {
+            w.day = today; w.drinks = []; w.otherML = 0; w.sources = []; w.reasons = []; w.goal = baseGoal; w.cutoff = nil
+            if gap > 0, !week.isEmpty { w.week = Array((week + Array(repeating: 0, count: min(gap, week.count))).suffix(week.count)) }
+        }
+        let known = Set(w.drinks.map(\.id))
+        let extra = taps.added.filter { !known.contains($0.id) && !taps.removed.contains($0.id) && cal.isDate($0.at, inSameDayAs: now) }
+        let gone = w.drinks.filter { taps.removed.contains($0.id) }
+        w.drinks = (w.drinks.filter { !taps.removed.contains($0.id) } + extra).sorted { $0.at < $1.at }
+        if !w.week.isEmpty {
+            let change = extra.reduce(0) { $0 + $1.ml } - gone.reduce(0) { $0 + $1.ml }
+            w.week[w.week.count - 1] = max(0, w.week[w.week.count - 1] + change)
+        }
+        return w
+    }
+}
+
+/// Drinks logged or undone on the Watch, kept there until the iPhone's own count has them.
+struct WatchTaps: Codable, Hashable {
+    var added: [WatchWater.Row] = []
+    var removed: [UUID] = []
+
+    static let key = "watch.taps"
+    static func load() -> WatchTaps {
+        guard let d = UserDefaults(suiteName: BodyScores.group)?.data(forKey: key) else { return WatchTaps() }
+        return WatchCoding.decode(WatchTaps.self, d) ?? WatchTaps()
+    }
+    func save() { UserDefaults(suiteName: BodyScores.group)?.set(WatchCoding.encode(self), forKey: Self.key) }
+
+    /// Forgets what the iPhone has now, and anything older than two days.
+    mutating func settle(with w: WatchWater, now: Date = Date()) {
+        let known = Set(w.drinks.map(\.id))
+        added.removeAll { known.contains($0.id) || now.timeIntervalSince($0.at) > 2 * 86_400 }
+        removed = Array(removed.suffix(40))
+    }
+}
+
+// MARK: - Body on Apple Watch
+
+/// What's behind Tide, Swell and Anchor, worked out on the iPhone.
+struct WatchBody: Codable, Hashable {
+    struct Vital: Codable, Hashable { let name: String; let value: String; let usual: String?; let flag: Int }      // flag: -1 lower than usual, 1 higher
+    struct Workout: Codable, Hashable { let name: String; let start: Date; let minutes: Int; let kcal: Int? }
+    struct Day: Codable, Hashable { let day: Date; let tide: Int?; let swell: Int; let anchor: Int?; let asleep: Int }
+    struct Pick: Codable, Hashable { let title: String; let detail: String; let minutes: Int; let icon: String }
+
+    var day: Date
+    var advice = ""
+    var notes: [String] = []
+    var vitals: [Vital] = []
+    var asleep = 0, inBed = 0, deep = 0, rem = 0, core = 0, awake = 0        // minutes
+    var fell: Date?
+    var woke: Date?
+    var needTonight = 0             // minutes
+    var debt = 0                    // minutes short over the last 7 nights
+    var stress: [Int?] = []         // 8 AM on, one per hour: 0 calm, 1 some, 2 high
+    var workouts: [Workout] = []
+    var week: [Day] = []
+    var pick: Pick?
+    var energyLeft: Int?
+    var load = ""
+
+    static func time(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m" }
+
+    /// Today's value against your own last month: is it out of your normal range? Needs five days to say.
+    static func flag(_ value: Double, among past: [Double]) -> (usual: Double, flag: Int)? {
+        guard past.count >= 5 else { return nil }
+        let mean = past.reduce(0, +) / Double(past.count)
+        let sd = (past.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(past.count)).squareRoot()
+        guard sd > 0 else { return (mean, 0) }
+        let z = (value - mean) / sd
+        return (mean, z > 1.5 ? 1 : z < -1.5 ? -1 : 0)
+    }
 }
 
 /// Today's Tide (recovery), Swell (effort) and Anchor (sleep): shared by the app, its widgets, Apple Watch and its complications.
@@ -229,6 +358,8 @@ enum WatchAction: Codable {
     case dismissSuggestion(UUID)
     case loggedBreath(Int, Date)                 // seconds, when it started: goes into the daily log
     case loggedRoutine(String, Int, Int, Date)   // name, steps, minutes, when it finished
+    case logDrink(WatchWater.Row)
+    case undoDrink(UUID)
 }
 
 enum WatchCoding {

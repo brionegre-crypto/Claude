@@ -195,11 +195,29 @@ enum Drinks {
         }
         return d
     }
+    /// Logged on Apple Watch: keeps the time you tapped (it can arrive hours later) and its id, so it never counts twice.
+    static func addFromWatch(_ r: WatchWater.Row) {
+        guard !removed.contains(r.id.uuidString), !all.contains(where: { $0.id == r.id }) else { return }
+        let d = Drink(id: r.id, kind: r.kind, at: min(r.at, Date()), caffeine: r.caffeine, water: r.ml)
+        all = all + [d]
+        WaterHealth.announce()
+        if d.caffeine > 0, Calendar.current.component(.hour, from: d.at) >= 14 {
+            let k = BodyMath.dayKey(d.at)
+            if !(BodyEngine.shared.journal[k] ?? []).contains("Caffeine after 2 PM") { BodyEngine.shared.toggle("Caffeine after 2 PM", on: d.at) }
+        }
+        Task {
+            await finish(d)
+            if removed.contains(d.id.uuidString) { await WaterHealth.remove(d.id) }      // undone while it was being saved
+        }
+    }
     static func undoLast() {
         guard let last = today.last else { return }
-        removed = removed + [last.id.uuidString]
-        all = all.filter { $0.id != last.id }
-        Task { await WaterHealth.remove(last.id) }
+        undo(last.id)
+    }
+    static func undo(_ id: UUID) {
+        removed = removed + [id.uuidString]
+        all = all.filter { $0.id != id }
+        Task { await WaterHealth.remove(id) }
         WaterHealth.announce()
         scheduleWaterNudge()
     }
@@ -590,7 +608,10 @@ enum WaterHealth {
 
     /// Posted when today's water changes from anywhere, so every water card shows it at once.
     static let changed = Notification.Name("keel.water.changed")
-    static func announce() { NotificationCenter.default.post(name: changed, object: nil) }
+    static func announce() {
+        NotificationCenter.default.post(name: changed, object: nil)
+        WatchPushQueue.schedule(KeelStore.container.mainContext)          // the Watch's count follows
+    }
     static var lastChecked: Date?
     private static var observer: HKObserverQuery?
 

@@ -103,6 +103,8 @@ final class WatchBridge: NSObject, WCSessionDelegate {
         }
         payload.food = Self.foodLines(ctx: ctx)
         payload.body = BodyScores.today()
+        payload.water = Self.water()
+        payload.bodyMore = Self.bodyMore()
         payload.suggestions = Autopilot.pending(ctx: ctx).prefix(8).map {
             .init(id: $0.id, title: $0.title, detail: $0.kind == "reply" ? String($0.payload.prefix(240)) : $0.detail, accept: $0.acceptLabel, icon: $0.icon)
         }
@@ -224,6 +226,10 @@ final class WatchBridge: NSObject, WCSessionDelegate {
             DailyLog.logBreath(seconds: seconds, at: at, source: "Apple Watch")
         case .loggedRoutine(let name, let steps, let minutes, let at):
             DailyLog.logRoutine(name, steps: steps, minutes: minutes, at: at, source: "Apple Watch")
+        case .logDrink(let row):
+            Drinks.addFromWatch(row)
+        case .undoDrink(let id):
+            Drinks.undo(id)
         case .takeMed(let id, let slot):
             if let m = try? ctx.fetch(FetchDescriptor<Medication>(predicate: #Predicate { $0.id == id })).first {
                 MedEngine.take(m, slot: slot, when: when, ctx: ctx)

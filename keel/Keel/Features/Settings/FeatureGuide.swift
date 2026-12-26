@@ -137,6 +137,7 @@ enum Guide {
         GuideSection(icon: "figure.run", color: .orange, title: "Training",
                      summary: "Plan it, record it, and know when to go again.",
                      tips: ["Record workouts live on Apple Watch: open Keel → Workout. Heart rate, zone and today's Swell update as you go.",
+                            "On Apple Watch, Body has recovery, sleep, stress and vital signs, and Water logs a drink in one tap.",
                             "More than 1,300 exercises. Tap ⓘ on one for how to do it.",
                             "Personal records, a training calendar, interval workouts and rucking are in Body → Everything in Body.",
                             "Recovery time shows about when you'll be ready for another hard session. Muscular load compares this week's lifting with your usual.",

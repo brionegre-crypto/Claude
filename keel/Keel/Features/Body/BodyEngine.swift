@@ -484,6 +484,7 @@ final class BodyEngine {
                    asleepMinutes: t.map { Int($0.asleep) }, bedtime: tn.bedtime, calibrating: t?.calibrating ?? true,
                    swellLow: target.lowerBound, swellHigh: target.upperBound, calmHours: BodyMath.calmHours(days)).save()
         WidgetCenter.shared.reloadTimelines(ofKind: "KeelBody")
+        WatchPushQueue.schedule(KeelStore.container.mainContext)      // Body on the Watch follows
     }
 
     static func energy(forTide t: Int) -> EnergyLevel { t >= 67 ? .high : t >= 34 ? .medium : .low }

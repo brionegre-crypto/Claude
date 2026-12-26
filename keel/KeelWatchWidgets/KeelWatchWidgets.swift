@@ -10,6 +10,7 @@ struct KeelWatchWidgetBundle: WidgetBundle {
         TasksLeftComplication()
         CountdownComplication()
         BodyComplication()
+        WaterComplication()
     }
 }
 
@@ -211,6 +212,42 @@ struct BodyFace: View {
             }
             .gaugeStyle(.accessoryCircular)
             .tint(tideColor)
+        }
+    }
+}
+
+/// Today's water on your watch face. Tap it to log a drink.
+struct WaterComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "KeelWatchWater", provider: WatchProvider()) { entry in
+            WaterFace(entry: entry).containerBackground(for: .widget) { Color.clear }.widgetURL(URL(string: "keelwatch://water"))
+        }
+        .configurationDisplayName("Water")
+        .description("How much you've had today, and how much is left.")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
+    }
+}
+
+struct WaterFace: View {
+    let entry: WatchEntry
+    @Environment(\.widgetFamily) private var family
+    private let ink = Color(red: 0.25, green: 0.72, blue: 0.95)
+    var body: some View {
+        let w = (entry.payload.water ?? .blank(now: entry.date)).with(WatchTaps.load(), now: entry.date)
+        switch family {
+        case .accessoryInline:
+            Text("Water \(w.text(w.total)) of \(w.text(w.goal))")
+        case .accessoryCorner:
+            Image(systemName: "drop.fill").widgetLabel { Gauge(value: w.share) { Text("Water") }.tint(ink) }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Water", systemImage: "drop.fill").font(.caption2.weight(.semibold)).foregroundStyle(ink)
+                Text("\(w.text(w.total)) of \(w.text(w.goal))").font(.headline).monospacedDigit()
+                Gauge(value: w.share) { EmptyView() }.gaugeStyle(.accessoryLinearCapacity).tint(ink)
+            }
+        default:
+            Gauge(value: w.share) { Image(systemName: "drop.fill") } currentValueLabel: { Text("\(Int((w.share * 100).rounded()))") }
+                .gaugeStyle(.accessoryCircularCapacity).tint(ink)
         }
     }
 }

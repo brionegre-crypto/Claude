@@ -388,7 +388,7 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.briangreenejr.keel
         WKBackgroundModes: [alarm, workout-processing]   # smart alarm (runs in the half hour before your wake time) and live workouts
-        NSHealthShareUsageDescription: Keel shows your heart rate, calories and distance during a workout, and uses your age to work out your heart-rate zones.
+        NSHealthShareUsageDescription: Keel shows your heart rate, steps, calories, exercise and distance today and during a workout, and uses your age to work out your heart-rate zones.
         NSHealthUpdateUsageDescription: Keel saves the workouts you record on your Apple Watch to Health.
 
   KeelWatchWidgets:
