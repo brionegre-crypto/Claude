@@ -17,6 +17,23 @@ enum Binnacle {
     }
 }
 
+/// How much of the bottom of the screen the floating bar covers right now (0 while it's hidden or not used).
+/// Its space doesn't reach the screens inside a tab, so a bar of their own has to make room: `aboveBinnacle()`.
+@MainActor @Observable
+final class BinnacleSpace {
+    static let shared = BinnacleSpace()
+    fileprivate(set) var height: CGFloat = 0
+}
+
+private struct AboveBinnacle: ViewModifier {
+    func body(content: Content) -> some View { content.padding(.bottom, BinnacleSpace.shared.height) }
+}
+
+extension View {
+    /// For a tab's own bottom bar: keeps it above the floating tab bar instead of behind it.
+    func aboveBinnacle() -> some View { modifier(AboveBinnacle()) }
+}
+
 struct BinnacleShell: View {
     @Bindable var router: AppRouter
     let items: [String]
@@ -32,6 +49,10 @@ struct BinnacleShell: View {
     @State private var keyboardUp = false
     @AppStorage(FocusBarSetting.key) private var focusBarOn = true
     @State private var pushed = false                 // the visible tab has gone into a screen: bar steps aside
+    @State private var barHeight: CGFloat = 0
+    private var barShown: Bool { !keyboardUp && !router.chromeHidden && !router.selectionMode && !pushed }
+    /// Without the Focus bar on top, the wheel sticks out above the bar: leave room for that too.
+    private var covered: CGFloat { barShown && barHeight > 0 ? barHeight + (focusBarOn ? 0 : 12) : 0 }
 
     private var current: String {
         items.first { TabBarConfig.value($0) == router.tab } ?? items.first ?? "today"
@@ -54,7 +75,7 @@ struct BinnacleShell: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !keyboardUp && !router.chromeHidden && !router.selectionMode && !pushed {
+            if barShown {
                 VStack(spacing: 8) {
                     if focusBarOn {
                         FocusAccessory { router.showFocus = true }
@@ -65,9 +86,12 @@ struct BinnacleShell: View {
                     bar(selected: sel)
                 }
                 .padding(.bottom, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .onChange(of: covered, initial: true) { _, h in BinnacleSpace.shared.height = h }
+        .onDisappear { BinnacleSpace.shared.height = 0 }
         .animation(.easeOut(duration: 0.18), value: keyboardUp)
         .animation(.easeOut(duration: 0.2), value: pushed)
         .animation(.easeOut(duration: 0.2), value: router.selectionMode)

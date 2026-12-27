@@ -741,7 +741,7 @@ struct TasksView: View {
         .premiumBackground(DS.Palette.warmth)
         .environment(\.editMode, .constant(selecting ? .active : .inactive))
         .safeAreaInset(edge: .bottom) {
-            if selecting { taskBulkBar } else if usesBottomAdd { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: add) }
+            if selecting { taskBulkBar } else if usesBottomAdd { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: add).aboveBinnacle() }
         }
         // Like Apple Mail: while selecting, the tab bar steps aside so these actions are where your thumb is.
         .toolbar(selecting ? .hidden : .automatic, for: .tabBar)
@@ -1945,7 +1945,7 @@ extension TasksView {
         }
         .themedListStyle()
         .premiumBackground(DS.Palette.warmth)
-        .safeAreaInset(edge: .bottom) { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: addFromHome) }
+        .safeAreaInset(edge: .bottom) { TasksAddBar(text: $newTitle, focus: $addFocused, onSubmit: addFromHome).aboveBinnacle() }
     }
 
     fileprivate func homeRow(_ title: String, icon: String, count: Int?, action: @escaping () -> Void) -> some View {
