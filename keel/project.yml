@@ -137,6 +137,28 @@ targets:
         SUPPORTS_MACCATALYST: NO
         TARGETED_DEVICE_FAMILY: "1,2"
 
+  KeelKeyboardTests:              # the keyboard alone (no app to start): real keys and autocorrect, typed on by touch, and timed
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - KeelKeyboardTests
+      - KeelKeyboard/KeysView.swift
+      - KeelKeyboard/TextAssist.swift
+      - KeelKeyboard/TapDecoder.swift
+      - KeelKeyboard/SwipeDecoder.swift
+      - KeelKeyboard/StarterWords.swift
+      - KeelKeyboard/EmojiView.swift
+      - KeelKeyboard/words-en.txt
+      - KeelKeyboard/words-es.txt
+      - KeelKeyboard/emoji-en.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.briangreenejr.keel.keyboardtests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+
   KeelUITests:                    # screen tour for screenshots and profiling (KeelTour scheme; not part of the Keel test action)
     type: bundle.ui-testing
     platform: iOS
@@ -438,3 +460,11 @@ schemes:
       config: Debug
       targets:
         - KeelUITests
+  KeelKeyboard:  # just the keyboard's tests: quick, no app build
+    build:
+      targets:
+        KeelKeyboardTests: [test]
+    test:
+      config: Debug
+      targets:
+        - KeelKeyboardTests

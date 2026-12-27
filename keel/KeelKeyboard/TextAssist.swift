@@ -46,6 +46,8 @@ final class TextAssist {
     /// The last thing typed was a slid word (the next word, slid or tapped, gets a space first).
     private(set) var afterSwipe = false
     private var lastSpaceAt = Date.distantPast
+    /// The space before the cursor came with a suggestion you tapped, so punctuation goes in front of it.
+    private var autoSpace = false
 
     // What the field allows (set from the app's text settings each time it changes).
     var autocorrects = true          // off in fields that ask for no autocorrection (codes, usernames)
@@ -64,6 +66,14 @@ final class TextAssist {
     ]
 
     private var before: String { proxy?.documentContextBeforeInput ?? "" }
+
+    /// Smart quotes put ’ in the text; the word lists and spell checker know '.
+    private static func plain(_ s: String) -> String { s.replacingOccurrences(of: "’", with: "'") }
+    private static func inWord(_ c: Character) -> Bool { c.isLetter || c == "'" || c == "’" }
+    /// The last `n` words before the cursor, in lowercase.
+    private func lastWords(_ n: Int) -> [String] {
+        before.suffix(160).split(whereSeparator: { !Self.inWord($0) }).suffix(n).map { Self.plain($0.lowercased()) }
+    }
 
     // MARK: Touch-aware typing
 
@@ -86,7 +96,8 @@ final class TextAssist {
     /// A tap on the border between two letters: the one that makes the likelier word.
     func preferredLetter(_ a: Character, _ b: Character) -> Character? {
         guard suggests, autocorrects else { return nil }
-        return TapDecoder.preferred(a, b, after: currentWord.lowercased(), ranks: ranks)
+        guard ranks.ready else { return nil }
+        return TapDecoder.preferred(a, b, after: Self.plain(currentWord.lowercased()), ranks: ranks)
     }
 
     // MARK: Next words from Apple Intelligence (when neither your history nor the starter table knows)
@@ -97,21 +108,21 @@ final class TextAssist {
     /// True when the bar after this space would fall back to generic words: worth asking the model.
     var wantsAINext: Bool {
         guard suggests, isEnglish, before.hasSuffix(" "), !atSentenceStart else { return false }
-        let prev = before.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+        let prev = lastWords(1).last ?? ""
         return NextWords.shared.predict(after: prev).count + StarterWords.after(prev).count < 3 && aiNext?.context != aiContext
     }
     func setAINext(_ words: [String], for context: String) { aiNext = (context, words) }
 
     private var previousWord: String {
-        let words = before.split(whereSeparator: { !$0.isLetter && $0 != "'" })
-        return words.count >= 2 ? words[words.count - 2].lowercased() : ""
+        let words = lastWords(2)
+        return words.count == 2 ? words[0] : ""
     }
 
     /// The letters just before the cursor (the word being typed).
     var currentWord: String {
         var w = ""
-        for ch in before.reversed() { if ch.isLetter || ch == "'" { w.insert(ch, at: w.startIndex) } else { break } }
-        return w
+        for ch in before.reversed() { if Self.inWord(ch) { w.append(ch) } else { break } }
+        return String(w.reversed())
     }
 
     var atSentenceStart: Bool {
@@ -125,6 +136,7 @@ final class TextAssist {
     // MARK: Typing
 
     func type(_ s: String) {
+        autoSpace = false
         if afterSwipe, s.first?.isLetter == true, let last = before.last, !last.isWhitespace { proxy?.insertText(" ") }
         afterSwipe = false
         lastCorrection = nil
@@ -145,7 +157,7 @@ final class TextAssist {
 
     /// Space: finish the word (autocorrect), or a period after a double space.
     func space() {
-        afterSwipe = false
+        afterSwipe = false; autoSpace = false
         let b = before
         if Date().timeIntervalSince(lastSpaceAt) < 0.45, b.hasSuffix(" "), let prev = b.dropLast().last, prev.isLetter || prev.isNumber {
             proxy?.deleteBackward(); proxy?.insertText(". ")
@@ -164,7 +176,7 @@ final class TextAssist {
     /// suggest your next word the moment you press space.
     private func learnLastPair() {
         guard suggests else { return }
-        let words = before.split(whereSeparator: { !$0.isLetter && $0 != "'" }).suffix(2).map { $0.lowercased() }
+        let words = lastWords(2)
         guard words.count == 2 else { return }
         NextWords.shared.learn(words[0], words[1])
     }
@@ -176,17 +188,18 @@ final class TextAssist {
         afterSwipe = false
         autocorrect()
         taps.removeAll()
-        if (s == "." || s == "," || s == "?" || s == "!") && before.hasSuffix(" ") && lastSpaceWasOurs { proxy?.deleteBackward() }
+        if (s == "." || s == "," || s == "?" || s == "!") && before.hasSuffix(" ") && (autoSpace || lastSpaceWasOurs) { proxy?.deleteBackward() }
+        autoSpace = false
         proxy?.insertText(s)
     }
     private var lastSpaceWasOurs: Bool { Date().timeIntervalSince(lastSpaceAt) < 3 }
 
     func delete() {
-        afterSwipe = false
+        afterSwipe = false; autoSpace = false
         if let c = lastCorrection, before.hasSuffix(c.corrected + " ") {
             for _ in 0..<(c.corrected.count + 1) { proxy?.deleteBackward() }
             proxy?.insertText(c.typed)                         // Delete straight after a correction undoes it
-            if c.typed.count > 1 { UITextChecker.learnWord(c.typed) }   // and Keel stops correcting that word
+            if c.typed.count > 1 { UITextChecker.learnWord(c.typed); checked.removeAll() }   // and Keel stops correcting that word
             lastCorrection = nil
             return
         }
@@ -230,7 +243,8 @@ final class TextAssist {
         let w = currentWord
         for _ in 0..<w.count { proxy?.deleteBackward() }
         proxy?.insertText(suggestion + " ")
-        afterSwipe = false; lastCorrection = nil
+        afterSwipe = false; lastCorrection = nil; autoSpace = true
+        taps.removeAll()
     }
 
     // MARK: Suggestions and corrections
@@ -244,14 +258,14 @@ final class TextAssist {
             let b = before
             if !isEnglish {
                 // Other languages: your own next words only (no English starters).
-                let prev = b.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+                let prev = lastWords(1).last ?? ""
                 return b.hasSuffix(" ") ? NextWords.shared.predict(after: prev) : []
             }
             if b.isEmpty || b.hasSuffix("\n") { return ["I", "The", "I'm"] }
             if atSentenceStart { return ["I", "The", "Thanks"] }
             if b.hasSuffix(" ") {
                 // Your own next words after the last word, topped up with common ones.
-                let prev = b.split(whereSeparator: { !$0.isLetter && $0 != "'" }).last.map { $0.lowercased() } ?? ""
+                let prev = lastWords(1).last ?? ""
                 var out = NextWords.shared.predict(after: prev)
                 for w in StarterWords.after(prev) where out.count < 3 && !out.contains(w) { out.append(w) }   // day one
                 if let ai = aiNext, ai.context == aiContext { for w in ai.words where out.count < 3 && !out.contains(w) { out.append(w) } }
@@ -267,48 +281,74 @@ final class TextAssist {
         return list
     }
 
-    private func baseSuggestions(_ w: String) -> [String] {
-        let ns = w as NSString
+    /// The word list for the language you're typing, when it has one and it's in memory. Never waits for it.
+    private var list: WordRanks? {
+        guard WordRanks.hasList(for: language) else { return nil }
+        let r = ranks
+        if r.ready { return r }
+        r.loadSoon()
+        return nil
+    }
+
+    private func baseSuggestions(_ typed: String) -> [String] {
+        let w = Self.plain(typed)
         var out: [String] = []
-        if isMisspelled(w), let fix = correction(for: w) {
-            out = ["“\(w)”", fix]
+        let wrong = isMisspelled(w)
+        if wrong, let fix = correction(for: w, askChecker: false) { out = ["“\(typed)”", fix] }
+        // The word list answers at once; the spell checker (tens of milliseconds) only for languages without one.
+        var completions = list?.completions(w, limit: 3) ?? []
+        if completions.isEmpty, !WordRanks.hasList(for: language) {
+            completions = checker.completions(forPartialWordRange: NSRange(location: 0, length: (w as NSString).length), in: w, language: language) ?? []
         }
-        let completions = checker.completions(forPartialWordRange: NSRange(location: 0, length: ns.length), in: w, language: language) ?? []
-        for c in completions where !out.contains(c) && c.lowercased() != w.lowercased() {
-            out.append(matchCase(c, like: w))
+        for c in completions where c.lowercased() != w.lowercased() {
+            let m = matchCase(c, like: w)
+            if !out.contains(m) { out.append(m) }
             if out.count >= 3 { break }
         }
-        if out.isEmpty || (!out.contains(w) && !isMisspelled(w)) { out.insert(w, at: 0) }
+        if out.isEmpty || (!out.contains(typed) && !wrong) { out.insert(typed, at: 0) }
         return Array(out.prefix(3))
     }
 
+    /// The spell checker reads its dictionary the first time it's asked (tens of milliseconds): done as the keyboard
+    /// settles, not in the middle of your first unusual word.
+    func warmUp() { _ = isMisspelled("wrold") }
+
+    /// Words already checked, so the bar and the space after it don't ask the spell checker twice.
+    private var checked: [String: Bool] = [:]
     private func isMisspelled(_ w: String) -> Bool {
-        guard w.count > 1, w.first?.isUppercase != true || w.count > 1 else { return false }
+        guard w.count > 1 else { return false }
+        if list?.rankOfLowercase(w.lowercased()) != nil { return false }
+        let key = language + w
+        if let known = checked[key] { return known }
         let r = checker.rangeOfMisspelledWord(in: w, range: NSRange(location: 0, length: (w as NSString).length), startingAt: 0, wrap: false, language: language)
+        if checked.count > 300 { checked.removeAll() }
+        checked[key] = r.location != NSNotFound
         return r.location != NSNotFound
     }
 
-    /// The fix that best fits where you tapped, how common the word is and what you usually type next
-    /// (the spell checker's guesses included, for missing, extra or swapped letters).
-    private func correction(for w: String) -> String? {
-        let guesses = checker.guesses(forWordRange: NSRange(location: 0, length: (w as NSString).length), in: w, language: language) ?? []
+    /// The fix that best fits where you tapped, how common the word is and what you usually type next. The word list
+    /// is tried first; the spell checker is asked only when you finish a word the list can't fix.
+    private func correction(for w: String, askChecker: Bool) -> String? {
         let prev = previousWord
-        let fix = TapDecoder.correct(w, taps: tapsFor(w), geo: geometry, guesses: guesses, ranks: ranks,
-                                     next: { NextWords.shared.count(after: prev, $0) })
-        return fix.map { matchCase($0, like: w) }
+        let next: (String) -> Int = { NextWords.shared.count(after: prev, $0) }
+        if let list, let fix = TapDecoder.correct(w, taps: tapsFor(w), geo: geometry, guesses: [], ranks: list, next: next) { return matchCase(fix, like: w) }
+        guard askChecker || !WordRanks.hasList(for: language), ranks.ready else { return nil }
+        let guesses = (checker.guesses(forWordRange: NSRange(location: 0, length: (w as NSString).length), in: w, language: language) ?? [])
+            .filter { w.first?.isUppercase != true || !$0.contains { $0 == " " || $0 == "-" } }   // "alot" → "a lot", but a name is never split
+        return TapDecoder.correct(w, taps: tapsFor(w), geo: geometry, guesses: guesses, ranks: ranks, next: next).map { matchCase($0, like: w) }
     }
 
     private func autocorrect() {
-        let w = currentWord
-        guard !w.isEmpty else { return }
+        let typed = currentWord, w = Self.plain(typed)
+        guard !w.isEmpty, !w.hasSuffix("'") else { return }          // a closing quote, not a word to fix
         // Text Replacements first ("omw" → "On my way!"), then contractions, then spelling.
-        if let r = replacements[w.lowercased()] { swap(w, r); return }
+        if let r = replacements[w.lowercased()] { swap(typed, r); return }
         guard autocorrects else { return }
         if isEnglish, let c = Self.contractions[w.lowercased()], w != c, !(w == "i" && before.dropLast(1).last == "-") {
-            swap(w, w.first?.isUppercase == true ? c.prefix(1).uppercased() + c.dropFirst() : c); return
+            swap(typed, w.first?.isUppercase == true ? c.prefix(1).uppercased() + c.dropFirst() : c); return
         }
-        guard w.count >= 3, isMisspelled(w), let fix = correction(for: w), fix != w else { return }
-        swap(w, fix)
+        guard w.count >= 3, isMisspelled(w), let fix = correction(for: w, askChecker: true), fix != w else { return }
+        swap(typed, fix)
     }
 
     private func swap(_ w: String, _ fix: String) {
@@ -360,7 +400,7 @@ final class NextWords {
             rare.forEach { pairs[$0] = nil }
         }
         dirty += 1
-        if dirty >= 10 { save() }
+        if dirty >= 10 { saveSoon() }
     }
 
     func count(after a: String, _ b: String) -> Int { pairs[a]?[b] ?? 0 }
@@ -370,8 +410,18 @@ final class NextWords {
         return next.filter { $0.value >= 2 }.sorted { $0.value > $1.value }.prefix(3).map(\.key)
     }
 
+    /// While you type: written out in the background, so the space bar never waits for it.
+    private let saving = DispatchQueue(label: "keel.nextwords", qos: .utility)
+    private func saveSoon() {
+        dirty = 0
+        let snapshot = pairs, key = key
+        saving.async { if let d = try? JSONEncoder().encode(snapshot) { UserDefaults.standard.set(d, forKey: key) } }
+    }
+
+    /// When the keyboard goes away: written before iOS can pause it.
     func save() {
         dirty = 0
+        saving.sync {}
         if let d = try? JSONEncoder().encode(pairs) { UserDefaults.standard.set(d, forKey: key) }
     }
 }

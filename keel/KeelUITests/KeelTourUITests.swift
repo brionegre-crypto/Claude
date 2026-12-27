@@ -231,24 +231,34 @@ final class KeelTourUITests: XCTestCase {
 
         app.activate()
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20))
-        tap(tab("tasks"))
-        tap(app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Add a task'")).firstMatch)
+        tap(app.buttons["The Captain"].firstMatch)
+        let box = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Ask or tell Keel'")).firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5)); box.tap()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch    // the placeholder goes once there's text
         // Switch keyboards until the Keel keyboard is up.
         let mic = app.descendants(matching: .any)["Dictate with Keel Voice"]
         var n = 0
         while !mic.exists && n < 6 {
             let globe = app.buttons.matching(NSPredicate(format: "label == 'Next keyboard' OR label == 'Next Keyboard' OR label == 'Emoji'")).firstMatch
-            if globe.exists { globe.tap() } else { break }
+            // No on-screen keyboard at all: turn off I/O → Keyboard → Connect Hardware Keyboard in the simulator.
+            if globe.waitForExistence(timeout: 3) { globe.tap() } else { break }
+            _ = mic.waitForExistence(timeout: 3)                 // the first time, the keyboard takes a moment to start
             n += 1
         }
         XCTAssertTrue(mic.waitForExistence(timeout: 5), "the Keel keyboard didn't come up")
         // A full keyboard: type "Hi" with its keys (the capital comes by itself at the start).
-        let field = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Add a task'")).firstMatch
         app.keys["H"].tap(); app.keys["i"].tap()                 // shift comes on by itself at the start
         XCTAssertEqual(field.value as? String, "Hi", "typing with the Keel keyboard")
         // Slide to type: t → o is "to", with the space put in for you.
         app.keys["t"].press(forDuration: 0.05, thenDragTo: app.keys["o"])
         XCTAssertEqual(field.value as? String, "Hi to", "slide to type")
+        // Autocorrect as you finish a word, and Delete straight after puts back what you typed.
+        app.keys["space"].tap()
+        for k in ["t", "e", "h", "space"] { app.keys[k].tap() }
+        XCTAssertEqual(field.value as? String, "Hi to the ", "autocorrect")
+        for k in ["d", "o", "n"] { app.keys[k].tap() }
+        app.keys["numbers"].tap(); app.keys["'"].tap(); app.keys["t"].tap(); app.keys["space"].tap()
+        XCTAssertEqual(field.value as? String, "Hi to the don’t ", "an apostrophe keeps the word whole")
         checkpoint("kb1-keyboard")
         // Emoji: the emoji key opens the grid; tap one; ABC goes back to the letters.
         tap(app.keys["Emoji"])

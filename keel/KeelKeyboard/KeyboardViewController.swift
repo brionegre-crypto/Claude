@@ -67,7 +67,8 @@ final class KeyboardViewController: UIInputViewController {
         wireKeys()
         wireEmoji()
         // Load the slide-to-type words and the emoji now, off the main thread, so the first slide isn't slow.
-        DispatchQueue.global(qos: .userInitiated).async { SwipeDecoder.shared.preload(); WordRanks.forLanguage(TextAssist.myLanguages.first ?? "en").preload() }
+        let mine = TextAssist.myLanguages.first ?? "en"
+        DispatchQueue.global(qos: .userInitiated).async { WordRanks.forLanguage(mine).preload(); SwipeDecoder.forLanguage(mine).preload() }
         EmojiData.shared.preload()
         // Your Text Replacements (iPhone Settings → General → Keyboard → Text Replacement).
         requestSupplementaryLexicon { [weak self] lex in
@@ -81,6 +82,7 @@ final class KeyboardViewController: UIInputViewController {
     /// so taps on it arrived late. Apple's keyboard isn't held back, and neither is Keel's now.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        DispatchQueue.main.async { [assist] in assist.warmUp() }
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         var v: UIView? = view
         while let x = v { x.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }; v = x.superview }
@@ -142,7 +144,7 @@ final class KeyboardViewController: UIInputViewController {
             // Slide to type in the language you're writing (Spanish, French, German, Portuguese, Italian or English).
             let words = SwipeDecoder.forLanguage(a.currentLanguage).decode(path: path, centre: { keys.centre(of: $0) }, nearest: { keys.nearestLetters($0, $1) }, keyWidth: keys.keyWidth)
             guard let first = words.first else { return }
-            let cap = keys.shift != .off || a.atSentenceStart
+            let cap = keys.shift != .off              // follows the field: no capitals in email addresses and links
             a.insertSwiped(first, capitalise: cap)
             m.swiped(first, alternatives: Array(words.dropFirst()), capitalised: cap)
         }
@@ -154,7 +156,7 @@ final class KeyboardViewController: UIInputViewController {
         refreshReturnKey()
         applyFieldSettings()
         keysView.showsGlobe = needsInputModeSwitchKey
-        keysView.autoShift()
+        keysView.autoShift(fresh: true)
     }
 
     /// iOS tells the keyboard when the text or cursor changes (also right after it appears).
@@ -346,13 +348,14 @@ final class KeyboardModel {
 
     // Suggestions
     /// Suggestions wait until the key's letter is on screen and typing pauses for a moment, then run once (they
-    /// used to run twice per key, before the letter even appeared, which made fast typing lag).
+    /// used to run twice per key, before the letter even appeared, which made fast typing lag). They come from the
+    /// word list in a millisecond or two, so the wait is only long enough for the letter to be drawn.
     private var pendingSuggest: DispatchWorkItem?
     func textEdited() {
         pendingSuggest?.cancel()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.updateSuggestions() } }
         pendingSuggest = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: work)
     }
 
     private func updateSuggestions() {

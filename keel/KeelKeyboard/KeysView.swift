@@ -91,9 +91,14 @@ final class KeysView: UIView {
 
     // MARK: Layout
 
-    func setPage(_ p: Page) { page = p; rebuild() }
-    func autoShift() {
-        guard page == .letters, shift != .locked else { return }
+    func setPage(_ p: Page) { page = p; shiftIsYours = false; rebuild() }
+    /// You tapped shift: it stays as you set it until the next key, even though iOS reports the last key's text
+    /// change a moment later (that report used to take the capital back if you were quick).
+    private var shiftIsYours = false
+    /// `fresh`: the keyboard just appeared.
+    func autoShift(fresh: Bool = false) {
+        if fresh { shiftIsYours = false }
+        guard page == .letters, shift != .locked, !shiftIsYours else { return }
         let s: Shift
         switch capsMode {
         case .none: s = .off
@@ -101,7 +106,7 @@ final class KeysView: UIView {
         case .words: s = atWordStart() ? .once : .off
         default: s = atSentenceStart() ? .once : .off
         }
-        if s != shift { shift = s; refreshLabels(); relabelAccessibility() }
+        if s != shift { shift = s; refreshShift(); relabelAccessibility() }
     }
 
     private func rebuild() {
@@ -237,11 +242,11 @@ final class KeysView: UIView {
             let s = page == .letters && shift != .off ? c.uppercased() : c
             if [".", ",", "?", "!"].contains(s) { onPunctuation?(s) } else { onType?(s) }
             if page == .letters { afterLetter() }
-        case .shift: shift = shift == .off ? .once : .off; refreshLabels(); buildAccessibility()
-        case .delete: onDelete?()
+        case .shift: shift = shift == .off ? .once : .off; shiftIsYours = true; refreshShift(); relabelAccessibility()
+        case .delete: shiftIsYours = false; onDelete?()
         case .mode(let p): setPage(p)
-        case .space: onSpace?(); autoShift()
-        case .ret: onReturn?()
+        case .space: shiftIsYours = false; onSpace?(); autoShift()
+        case .ret: shiftIsYours = false; onReturn?()
         case .globe: break
         case .emoji: onEmoji?()
         case .mic: onMic?()
@@ -263,6 +268,20 @@ final class KeysView: UIView {
         addSubview(v)
         keys.append(Key(kind: kind, frame: frame, view: v, label: l, icon: i))
     }
+
+    /// Shift changed: only the letters and the shift key look different, so only they're touched (this happens at
+    /// every capital, and redoing every key's colours, fonts and icons took longer than a screen refresh).
+    private func refreshShift() {
+        guard page == .letters, !isPad else { return }
+        for k in keys {
+            switch k.kind {
+            case .char(let c) where c.count == 1: k.label.text = shift != .off ? c.uppercased() : c
+            case .shift: k.icon.image = Self.shiftIcons[shift == .locked ? 2 : shift == .once ? 1 : 0]
+            default: break
+            }
+        }
+    }
+    private static let shiftIcons = ["shift", "shift.fill", "capslock.fill"].map { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular)) }
 
     /// Colours and labels, per light/dark mode, shift and page.
     private func refreshLabels() {
@@ -366,7 +385,6 @@ final class KeysView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches {
             let p = t.location(in: self)
-            guard let k = tapKey(at: p) else { continue }
             // A new tap finishes any other finger's key first, in the order you pressed them (fast two-thumb typing
             // rolls over). This includes space and the vowels, which wait in case you hold them: before, a space
             // still held when the next letter came landed after it, so words ran together.
@@ -375,6 +393,8 @@ final class KeysView: UIView {
                 if case .delete = other.key.kind { other.timer?.invalidate(); tracks[id] = nil; continue }   // already deleted on press
                 release(other); tracks[id] = nil
             }
+            // Only now find the key: the letter just finished decides border taps, and space may have changed the page.
+            guard let k = tapKey(at: p) else { continue }
             pressCount += 1
             let tr = Track(key: k, start: p, order: pressCount)
             tracks[ObjectIdentifier(t)] = tr
@@ -395,7 +415,8 @@ final class KeysView: UIView {
                 else if shift == .once && Date().timeIntervalSince(lastShiftTap) < 0.35 { shift = .locked }
                 else { shift = .off }
                 lastShiftTap = Date()
-                refreshLabels(); buildAccessibility()
+                shiftIsYours = true
+                refreshShift(); relabelAccessibility()
             case .delete:
                 onDelete?()
                 tr.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self, weak tr] _ in
@@ -491,7 +512,8 @@ final class KeysView: UIView {
         if tr.swiping {
             fadeTrail()
             onSwipe?(tr.path, self)
-            if shift == .once { shift = .off; refreshLabels() }
+            shiftIsYours = false
+            if shift == .once { shift = .off; refreshShift(); relabelAccessibility() }
             return
         }
         if let acc = tr.accents {
@@ -502,6 +524,10 @@ final class KeysView: UIView {
             return
         }
         if case .char(let c) = tr.key.kind, isPad || c.count > 1 { highlightChar(tr.key, false) }
+        if tr.key.kind != .shift { defer { shiftIsYours = false }; type(tr); return }
+    }
+
+    private func type(_ tr: Track) {
         switch tr.key.kind {
         case .char(let c):
             let s = page == .letters && shift != .off && c.count == 1 ? c.uppercased() : c
@@ -510,12 +536,13 @@ final class KeysView: UIView {
             if page == .letters { afterLetter() }
             else if s == "'" { setPage(.letters) }                  // like Apple: apostrophe goes back to letters
         case .space:
+            shiftIsYours = false
             onSpace?()
             if page != .letters { setPage(.letters) }
             autoShift()
-        case .ret: onReturn?(); autoShift()
+        case .ret: shiftIsYours = false; onReturn?(); autoShift()
         case .mode(let p): setPage(p); if p == .letters { autoShift() }
-        case .delete: autoShift()
+        case .delete: shiftIsYours = false; autoShift()
         case .emoji: onEmoji?()
         case .mic: onMic?()
         default: break
@@ -523,7 +550,7 @@ final class KeysView: UIView {
     }
 
     private func afterLetter() {
-        if shift == .once && capsMode != .allCharacters { shift = .off; refreshLabels(); relabelAccessibility() }
+        if shift == .once && capsMode != .allCharacters { shift = .off; refreshShift(); relabelAccessibility() }
     }
 
     private func startRepeat(_ tr: Track) {

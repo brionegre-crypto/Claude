@@ -29,7 +29,11 @@ final class SwipeDecoder {
         w.lowercased().folding(options: .diacriticInsensitive, locale: nil).replacingOccurrences(of: "ß", with: "ss")
     }
 
-    private var byFirst: [Character: [(word: String, rank: Int)]] = [:]
+    /// A word and the keys its slide passes over (a = 0 … z = 25, a repeated letter once: "hello" → h e l o),
+    /// worked out once when the list loads and filed under its first and last key.
+    private struct Entry { let word: String; let rank: Int32; let start: Int32; let count: Int32 }
+    private var byEnds: [[Entry]] = Array(repeating: [], count: 26 * 26)
+    private var keyList: [UInt8] = []
     private var loaded = false
     private let lock = NSLock()
 
@@ -46,11 +50,23 @@ final class SwipeDecoder {
     /// The word list (one per line, most common first). The bundled list is used unless a test supplies one.
     func use(_ text: String) {
         loaded = true
-        byFirst = [:]
+        byEnds = Array(repeating: [], count: 26 * 26)
+        keyList = []
         for (rank, line) in text.split(separator: "\n").enumerated() {
             let w = String(line)
-            guard let f = Self.folded(w).first, w.count >= 1 else { continue }
-            byFirst[f, default: []].append((w, rank))
+            let start = keyList.count
+            var letters = 0, usable = true, previous: UInt8 = 255
+            func add(_ c: UInt8) {
+                letters += 1
+                let k = (c | 0x20) &- 97
+                if k > 25 { usable = false } else if k != previous { keyList.append(k); previous = k }
+            }
+            func isLetter(_ c: UInt8) -> Bool { (c | 0x20) >= 97 && (c | 0x20) <= 122 }
+            if w.utf8.allSatisfy({ $0 < 128 }) { for c in w.utf8 where isLetter(c) { add(c) } }
+            else { for c in Self.folded(w) where c.isLetter { if let a = c.asciiValue { add(a) } else { usable = false } } }
+            let n = keyList.count - start
+            guard usable, letters >= 2, n >= 2 else { keyList.removeLast(n); continue }
+            byEnds[Int(keyList[start]) * 26 + Int(previous)].append(Entry(word: w, rank: Int32(rank), start: Int32(start), count: Int32(n)))
         }
     }
 
@@ -59,32 +75,25 @@ final class SwipeDecoder {
     func decode(path: [CGPoint], centre: (Character) -> CGPoint?, nearest: (CGPoint, Int) -> [Character], keyWidth: CGFloat, limit: Int = 3) -> [String] {
         lock.lock(); load(); lock.unlock()
         guard path.count >= 3, let start = path.first, let end = path.last else { return [] }
-        let starts = Set(nearest(start, 2)), ends = Set(nearest(end, 3))
+        func index(_ c: Character) -> Int? { c.lowercased().utf8.first.map { Int($0) - 97 }.flatMap { (0..<26).contains($0) ? $0 : nil } }
+        let starts = Set(nearest(start, 2).compactMap(index)), ends = Set(nearest(end, 3).compactMap(index))
+        let centres: [CGPoint?] = (0..<26).map { centre(Character(UnicodeScalar(UInt8($0 + 97)))) }
         let sample = Self.resample(path, 32)
         let pathLength = Self.length(path)
         var scored: [(String, Double)] = []
-        for s in starts {
-            for (word, rank) in byFirst[s] ?? [] {
-                let lw = Self.folded(word).filter(\.isLetter)
-                guard lw.count >= 2, let last = lw.last, ends.contains(last) else { continue }
-                // Consecutive repeated letters are one key ("hello" → h e l o).
-                var keys: [CGPoint] = []
-                var prev: Character?
-                var ok = true
-                for ch in lw where ch != prev {
-                    guard let c = centre(ch) else { ok = false; break }
-                    keys.append(c); prev = ch
-                }
-                guard ok, keys.count >= 2, passesNear(path, keys, keyWidth) else { continue }
-                let ideal = Self.resample(keys, 32)
-                var d: CGFloat = 0
-                for i in 0..<32 { d += hypot(ideal[i].x - sample[i].x, ideal[i].y - sample[i].y) }
-                let shape = Double(d / 32 / keyWidth)
-                let lengthGap = Double(abs(Self.length(keys) - pathLength) / keyWidth) * 0.12     // a long slide isn't a short word
-                let prior = 0.08 * log(Double(rank) + 2)            // common words win close calls
-                scored.append((word, shape + lengthGap + prior))
-            }
-        }
+        var keys: [CGPoint] = []
+        for s in starts { for e in ends { for entry in byEnds[s * 26 + e] {
+            keys.removeAll(keepingCapacity: true)
+            for i in Int(entry.start)..<Int(entry.start + entry.count) { if let c = centres[Int(keyList[i])] { keys.append(c) } }
+            guard keys.count == Int(entry.count), passesNear(path, keys, keyWidth) else { continue }
+            let ideal = Self.resample(keys, 32)
+            var d: CGFloat = 0
+            for i in 0..<32 { d += hypot(ideal[i].x - sample[i].x, ideal[i].y - sample[i].y) }
+            let shape = Double(d / 32 / keyWidth)
+            let lengthGap = Double(abs(Self.length(keys) - pathLength) / keyWidth) * 0.12     // a long slide isn't a short word
+            let prior = 0.08 * log(Double(entry.rank) + 2)            // common words win close calls
+            scored.append((entry.word, shape + lengthGap + prior))
+        } } }
         var seen = Set<String>()
         return scored.sorted { $0.1 < $1.1 }.map(\.0).filter { seen.insert($0.lowercased()).inserted }.prefix(limit).map { $0 }
     }
