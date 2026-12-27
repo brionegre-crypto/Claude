@@ -91,9 +91,12 @@ struct MacHomeBoard: View {
                     if list.isEmpty {
                         ContentUnavailableView("Nothing on your board", systemImage: "square.grid.2x2", description: Text("Press Edit board, then Add."))
                             .frame(minHeight: 400)
-                    } else { grid(list) }
+                    } else if size.width > 0 { grid(list) }
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // Take the window's space first, then measure that. A scroll view is only as wide as what's in it, and the
+                // blocks are sized from this measurement: measuring the scroll view alone kept the board one column wide.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             }
             .background(DS.Palette.canvas)
