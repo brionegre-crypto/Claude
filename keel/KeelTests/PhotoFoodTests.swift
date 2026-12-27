@@ -1,7 +1,7 @@
 import XCTest
 @testable import Keel
 
-final class MealPhotoTests: XCTestCase {
+final class PhotoFoodTests: XCTestCase {
     func testSameFoodOnlyWhenItIs() {
         XCTAssertTrue(PhotoFood.same("Pizza, pepperoni", "pepperoni pizza"))
         XCTAssertTrue(PhotoFood.same("Strawberries", "strawberry"))
