@@ -57,6 +57,7 @@ enum KeelServer {
 
     /// Claude on your Keel server with photos attached (meal photos). Returns the model's JSON object as Data.
     static func vision(task: String, system: String, user: String, schema: [String: Any], images: [Data]) async throws -> Data {
+        try PrivateMode.allowSending()
         guard serverClaude, let url = endpoint("v1/messages"), let code = accessCode, !code.isEmpty else { throw DirectAI.Failure.empty }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

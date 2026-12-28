@@ -862,7 +862,7 @@ struct PrivacySettings: View {
                     Task { if await AppLock.authenticate(on ? "Turn on the Keel lock" : "Turn off the Keel lock") { appLock = on } }
                 }))
             } header: { Text("Privacy") } footer: {
-                Text("Private Mode keeps all AI on this device, even with keys added. The lock hides Keel when you leave it; lock single notes from a note's ⋯ menu.")
+                Text("Private Mode keeps all AI on this device, even with keys added: meeting recordings and photos too. The lock hides Keel when you leave it; lock single notes from a note's ⋯ menu.")
             }
 
             // 6. Advanced.

@@ -31,6 +31,17 @@ enum AIProvider: String, CaseIterable, Identifiable {
     var canSignIn: Bool { self == .openrouter }
 }
 
+/// The one lock on the way out. Everything that would send your content to an AI company or an AI server asks here
+/// right before it sends, so a screen that forgets to check Private mode still can't leak.
+enum PrivateMode {
+    static let key = "ai.privateMode"
+    static var isOn: Bool { UserDefaults.standard.bool(forKey: key) }
+    struct Blocked: LocalizedError {
+        var errorDescription: String? { "Private mode is on, so nothing was sent. Turn it off in Settings → AI & Privacy to use this." }
+    }
+    static func allowSending() throws { if isOn { throw Blocked() } }
+}
+
 enum DirectAI {
     enum Failure: LocalizedError {
         case http(Int, String), refused, empty
@@ -59,7 +70,9 @@ enum DirectAI {
 
     /// The provider to use for photos: the one you chose, or else any provider you saved a key for
     /// (a saved Claude key still reads meal photos even while Apple Intelligence is picked for everything else).
+    /// None in Private mode: photos stay here.
     static var visionProvider: AIProvider? {
+        if PrivateMode.isOn { return nil }
         if isConfigured { return provider }
         return [AIProvider.claude, .openai, .gemini, .openrouter].first { key(for: $0) != nil }
     }
@@ -82,6 +95,7 @@ enum DirectAI {
     /// `images` are JPEG photos sent along with the text (meal photos); every provider here can see them.
     static func json(task: String, system: String, user: String, schema: [String: Any], images: [Data] = [],
                      provider p: AIProvider = DirectAI.provider, key: String? = nil, model: String? = nil) async throws -> Data {
+        if key == nil { try PrivateMode.allowSending() }            // testing a new key sends nothing of yours
         guard let apiKey = key ?? self.key(for: p) else { throw Failure.empty }
         do {
             let out = try await ask(p, task: task, system: system, user: user, schema: schema, images: images, apiKey: apiKey, model: model)
@@ -134,7 +148,7 @@ enum DirectAI {
         return data
     }
 
-    private static func openRouterResearch(system: String, question: String, key: String, model: String) async throws -> String {
+    private static func openRouterResearch(system: String, question: String, key: String, model: String) async throws -> WebReply {
         var req = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!)
         req.httpMethod = "POST"
         req.timeoutInterval = 120
@@ -147,9 +161,10 @@ enum DirectAI {
             "messages": [["role": "system", "content": system], ["role": "user", "content": question]],
         ] as [String: Any])
         let obj = try await send(req)
-        let text = (((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String) ?? ""
+        let message = ((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]) ?? [:]
+        let text = (message["content"] as? String) ?? ""
         guard !text.isEmpty else { throw Failure.empty }
-        return text
+        return WebReply(text: text, links: links(((message["annotations"] as? [[String: Any]]) ?? []).compactMap { $0["url_citation"] as? [String: Any] }))
     }
 
     // MARK: Claude (Messages API, structured outputs)
@@ -229,6 +244,12 @@ enum DirectAI {
     /// Asks the chosen provider to search the web and answer briefly. Claude uses its web search tool,
     /// ChatGPT the Responses API web search, Gemini grounding with Google Search.
     static func research(system: String, question: String) async throws -> String {
+        try await webSearch(system: system, question: question).text
+    }
+
+    /// The same, with the pages it used.
+    static func webSearch(system: String, question: String) async throws -> WebReply {
+        try PrivateMode.allowSending()
         let p = provider
         guard p != .apple, let apiKey = key(for: p) else { throw Failure.empty }
         let m = model(for: p)
@@ -241,9 +262,23 @@ enum DirectAI {
         }
     }
 
-    private static func claudeResearch(system: String, question: String, key: String, model: String) async throws -> String {
+    struct WebLink: Sendable, Hashable { let title: String; let url: URL }
+    struct WebReply: Sendable { var text: String; var links: [WebLink] }
+
+    /// Pages named in a provider's citations, once each. Only real web addresses: nothing else may open from an answer.
+    static func links(_ raw: [[String: Any]]) -> [WebLink] {
+        var seen = Set<String>()
+        return raw.compactMap { r in
+            guard let s = (r["url"] ?? r["uri"]) as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
+                  let host = u.host(), seen.insert(s).inserted else { return nil }
+            let t = (r["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return WebLink(title: t.isEmpty ? host : t, url: u)
+        }
+    }
+
+    private static func claudeResearch(system: String, question: String, key: String, model: String) async throws -> WebReply {
         var messages: [[String: Any]] = [["role": "user", "content": question]]
-        var collected = ""
+        var collected = "", cited: [[String: Any]] = []
         // The server runs the searches; a long search can pause the turn. Resend to let it finish (bounded).
         for _ in 0..<3 {
             var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
@@ -267,16 +302,20 @@ enum DirectAI {
             if stop == "refusal" { throw Failure.refused }
             let content = obj["content"] as? [[String: Any]] ?? []
             // Answers with citations arrive as several text blocks; join them in order.
-            collected += content.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+            // Anything before the last search is Claude saying it will look, not the answer.
+            let after = content.lastIndex { $0["type"] as? String != "text" }.map { Array(content[($0 + 1)...]) } ?? content
+            let said = after.isEmpty ? content.filter { $0["type"] as? String == "text" } : after
+            collected += said.compactMap { $0["text"] as? String }.joined()
+            cited += said.flatMap { ($0["citations"] as? [[String: Any]]) ?? [] }
             guard stop == "pause_turn" else { break }
             messages = [["role": "user", "content": question], ["role": "assistant", "content": content]]
         }
         let text = collected.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw Failure.empty }
-        return text
+        return WebReply(text: text, links: links(cited))
     }
 
-    private static func openAIResearch(system: String, question: String, key: String, model: String) async throws -> String {
+    private static func openAIResearch(system: String, question: String, key: String, model: String) async throws -> WebReply {
         var req = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         req.httpMethod = "POST"
         req.timeoutInterval = 120
@@ -287,16 +326,16 @@ enum DirectAI {
             "tools": [["type": "web_search"]],
         ] as [String: Any])
         let obj = try await send(req)
-        let text = (obj["output"] as? [[String: Any]] ?? [])
+        let said = (obj["output"] as? [[String: Any]] ?? [])
             .filter { $0["type"] as? String == "message" }
             .flatMap { ($0["content"] as? [[String: Any]]) ?? [] }
             .filter { $0["type"] as? String == "output_text" }
-            .compactMap { $0["text"] as? String }.joined(separator: "\n")
+        let text = said.compactMap { $0["text"] as? String }.joined(separator: "\n")
         guard !text.isEmpty else { throw Failure.empty }
-        return text
+        return WebReply(text: text, links: links(said.flatMap { ($0["annotations"] as? [[String: Any]]) ?? [] }))
     }
 
-    private static func geminiResearch(system: String, question: String, key: String, model: String) async throws -> String {
+    private static func geminiResearch(system: String, question: String, key: String, model: String) async throws -> WebReply {
         let path = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
         var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(path):generateContent")!)
         req.httpMethod = "POST"
@@ -309,10 +348,12 @@ enum DirectAI {
             "tools": [["google_search": [String: Any]()]],
         ] as [String: Any])
         let obj = try await send(req)
-        let parts = (((obj["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
+        let best = (obj["candidates"] as? [[String: Any]])?.first ?? [:]
+        let parts = ((best["content"] as? [String: Any])?["parts"] as? [[String: Any]]) ?? []
         let text = parts.compactMap { $0["text"] as? String }.joined()
         guard !text.isEmpty else { throw Failure.empty }
-        return text
+        let chunks = ((best["groundingMetadata"] as? [String: Any])?["groundingChunks"] as? [[String: Any]]) ?? []
+        return WebReply(text: text, links: links(chunks.compactMap { $0["web"] as? [String: Any] }))
     }
 
     private static func send(_ req: URLRequest) async throws -> [String: Any] {

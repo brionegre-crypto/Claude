@@ -120,6 +120,22 @@ enum WebContext {
         return String(extract.prefix(300))
     }
 
+    /// Wikipedia's own search: the start of the best few articles for these words.
+    nonisolated static func wikipediaSearch(_ words: String) async throws -> [(title: String, url: URL, text: String)] {
+        try PrivateMode.allowSending()
+        var c = URLComponents(string: "https://en.wikipedia.org/w/api.php")!
+        c.queryItems = ["action": "query", "format": "json", "formatversion": "2", "generator": "search", "gsrsearch": words, "gsrlimit": "4",
+                        "prop": "extracts|info", "exintro": "1", "explaintext": "1", "exchars": "1200", "exlimit": "4", "inprop": "url"]
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        let (data, resp) = try await session.data(from: c.url!)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let pages = (((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["query"] as? [String: Any])?["pages"] as? [[String: Any]]) ?? []
+        return pages.sorted { ($0["index"] as? Int ?? 99) < ($1["index"] as? Int ?? 99) }.compactMap { p in
+            guard let t = p["title"] as? String, let u = (p["fullurl"] as? String).flatMap(URL.init(string:)), let x = p["extract"] as? String, !x.isEmpty else { return nil }
+            return (t, u, x)
+        }
+    }
+
     nonisolated private static func decode(_ s: String) -> String {
         s.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
             .replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&nbsp;", with: " ")

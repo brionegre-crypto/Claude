@@ -338,7 +338,7 @@ struct InboxView: View {
                             NavigationLink { LazyView(ScreenerView()) } label: { Label("Screen new senders", systemImage: "person.crop.circle.badge.questionmark") }
                         }
                         Section("Find") {
-                            NavigationLink { LazyView(AskInboxView()) } label: { Label("Ask your inbox", systemImage: "questionmark.bubble") }
+                            NavigationLink { LazyView(AskKeelView(scope: .mail)) } label: { Label("Ask your inbox", systemImage: "questionmark.bubble") }
                             NavigationLink { LazyView(AttachmentsView()) } label: { Label("Attachments", systemImage: "paperclip") }
                             NavigationLink { LazyView(ScheduledMailView()) } label: { Label("Scheduled to send", systemImage: "clock.arrow.circlepath") }
                             NavigationLink { LazyView(ReadStatusView()) } label: { Label("Read statuses (who opened)", systemImage: "envelope.open") }

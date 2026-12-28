@@ -12,8 +12,8 @@ final class AIRouter {
 
     /// User setting: never send content off the phone.
     var privateMode: Bool {
-        get { UserDefaults.standard.bool(forKey: "ai.privateMode") }
-        set { UserDefaults.standard.set(newValue, forKey: "ai.privateMode") }
+        get { PrivateMode.isOn }
+        set { UserDefaults.standard.set(newValue, forKey: PrivateMode.key) }
     }
 
     /// Claude is used only when a server is connected and Private mode is off.

@@ -166,6 +166,7 @@ enum WriterStreams {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    try PrivateMode.allowSending()
                     let req = try request(p, model: model, key: key, system: system, user: user)
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0

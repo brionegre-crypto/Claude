@@ -59,7 +59,7 @@ struct SearchView: View {
         List {
             if live.count >= 3 {
                 Section {
-                    NavigationLink { LazyView(AskEverythingView(initial: live)) } label: { Label("Ask Keel: “\(live)”", systemImage: "text.magnifyingglass") }
+                    NavigationLink { LazyView(AskKeelView(initial: live)) } label: { Label("Ask Keel: “\(live)”", systemImage: "text.magnifyingglass") }
                     ForEach(SearchActions.matching(live)) { a in
                         Button { a.run(live) } label: { Label(a.title(live), systemImage: a.icon) }
                     }

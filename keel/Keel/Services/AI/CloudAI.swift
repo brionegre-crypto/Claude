@@ -10,6 +10,7 @@ final class CloudAI {
 
     /// `task` tells the backend which model/effort to use (see backend/src/ai.ts ROUTES).
     func call<T: Decodable>(task: String, system: String, user: String, schema: [String: Any], as: T.Type) async throws -> T {
+        try PrivateMode.allowSending()
         // Bring-your-own-key provider (Claude, ChatGPT, Gemini) chosen in Settings → AI & Privacy.
         if DirectAI.isConfigured {
             let data = try await DirectAI.json(task: task, system: system, user: user, schema: schema)

@@ -205,8 +205,8 @@ private struct AskNowRow: View {
         QuickCard(title: "Ask", icon: "text.bubble.fill", color: color) {
             NavigationLink { LazyView(AssistantView()) } label: { ChipLabel(title: "Ask the Captain", detail: "Answers, plans and things done for you", on: true, color: color) }
             LazyVGrid(columns: chipColumns, spacing: 8) {
-                NavigationLink { LazyView(AskNotesView()) } label: { ChipLabel(title: "Your notes", color: color) }
-                NavigationLink { LazyView(AskInboxView()) } label: { ChipLabel(title: "Your inbox", color: color) }
+                NavigationLink { LazyView(AskKeelView(scope: .notes)) } label: { ChipLabel(title: "Your notes", color: color) }
+                NavigationLink { LazyView(AskKeelView(scope: .mail)) } label: { ChipLabel(title: "Your inbox", color: color) }
                 NavigationLink { LazyView(TalkView()) } label: { ChipLabel(title: "Talk instead", color: color) }
             }
         }

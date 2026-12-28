@@ -26,9 +26,10 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
 
     static var chosen: MeetingEngine { MeetingEngine(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .auto }
 
-    /// What actually runs: the cloud engines need your own OpenAI key (Settings → AI); without one, Apple's.
+    /// What actually runs: the cloud engines need your own OpenAI key (Settings → AI); without one, or in Private
+    /// mode, this device's own.
     @MainActor static var effective: MeetingEngine {
-        let hasKey = DirectAI.key(for: .openai) != nil
+        let hasKey = !PrivateMode.isOn && DirectAI.key(for: .openai) != nil
         let whisper = WhisperLocal.shared
         switch chosen {
         case .auto: return hasKey ? .speakers : (whisper.isReady && whisper.hears(MeetingLanguage.whisperLanguage) ? .whisperLocal : .apple)
@@ -381,6 +382,7 @@ enum MeetingTranscribe {
     }
 
     private static func uploadDiarized(_ audio: Data, name: String, key: String) async throws -> [Piece] {
+        try PrivateMode.allowSending()
         let boundary = "keel-\(UUID().uuidString)"
         var req = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/transcriptions")!)
         req.httpMethod = "POST"
@@ -432,6 +434,7 @@ enum MeetingTranscribe {
     }
 
     private static func upload(_ audio: Data, name: String, key: String, model: String, prompt: String, length: Double) async throws -> [Piece] {
+        try PrivateMode.allowSending()
         let boundary = "keel-\(UUID().uuidString)"
         var req = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/transcriptions")!)
         req.httpMethod = "POST"
@@ -509,10 +512,12 @@ struct MeetingTranscriptionSettings: View {
     }
 
     private var footer: String {
-        let hasKey = DirectAI.key(for: .openai) != nil
+        let hasKey = !PrivateMode.isOn && DirectAI.key(for: .openai) != nil
         var s = "Live words come from this iPhone as people talk. When you stop, Keel reads the whole recording again for the final transcript, using the names of the people in the meeting."
         if hasKey {
             s += " With speaker labels, the transcript shows who said what (Speaker 1, Speaker 2…); tap a speaker above the transcript to name them. OpenAI engines send the audio straight from this iPhone to OpenAI with your own key."
+        } else if PrivateMode.isOn {
+            s += " Private mode is on, so recordings are only read on this device, whichever engine is picked."
         } else {
             s += " Add an OpenAI key in Settings → AI to use OpenAI's Whisper in the cloud; until then Keel uses this iPhone's own engines."
         }

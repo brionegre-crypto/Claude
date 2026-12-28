@@ -709,88 +709,6 @@ enum PDFImport {
     }
 }
 
-// MARK: - Ask everything (notes, mail, tasks, calendar, meetings)
-
-struct AskEverythingView: View {
-    var initial: String? = nil
-    @Environment(\.modelContext) private var ctx
-    @Query(sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
-    @Query(InboxView.recentMail) private var mail: [EmailMessage]
-    @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var tasks: [TaskItem]
-    @State private var question = ""
-    @State private var answer: String?
-    @State private var srcNotes: [Note] = []
-    @State private var srcMail: [EmailMessage] = []
-    @State private var working = false
-    @State private var saved: Note?
-
-    var body: some View {
-        List {
-            Section {
-                HStack {
-                    TextField("Ask anything about your life, work or notes…", text: $question, axis: .vertical).onSubmit { Task { await ask() } }
-                    Button { Task { await ask() } } label: { if working { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.title2) } }
-                        .disabled(question.count < 3 || working)
-                }
-            } footer: { Text("Keel looks through your pages, email, tasks, calendar and meeting notes, and answers with sources.") }
-            if let answer {
-                Section("Answer") {
-                    Text(answer).textSelection(.enabled)
-                    HStack {
-                        Button("Save as a page", systemImage: "doc.badge.plus") {
-                            let n = Note(title: question, blocks: [NoteBlock(kind: .text, text: answer)]); ctx.insert(n); saved = n
-                        }
-                        Spacer()
-                        Button("Make a task", systemImage: "checklist") { _ = QuickAdd.create(question, in: ctx); UndoCenter.shared.notify("Added to Tasks") }
-                    }
-                    .buttonStyle(.borderless).font(DS.Font.caption)
-                }
-            }
-            if !srcNotes.isEmpty {
-                Section("Pages") {
-                    ForEach(srcNotes) { n in NavigationLink { LazyView(NoteOrCanvas(note: n)) } label: { Label(n.title.isEmpty ? "Untitled" : n.title, systemImage: "doc.text") } }
-                }
-            }
-            if !srcMail.isEmpty {
-                Section("Emails") {
-                    ForEach(srcMail) { e in NavigationLink { LazyView(EmailDetailView(email: e)) } label: { Label(e.subject, systemImage: "envelope").lineLimit(1) } }
-                }
-            }
-        }
-        .navigationTitle("Ask everything")
-        .navigationDestination(item: $saved) { NoteEditor(note: $0) }
-        .task { if let initial, question.isEmpty { question = initial; await ask() } }
-    }
-
-    private func ask() async {
-        working = true; defer { working = false }
-        let q = question
-        BrainIndex.shared.refresh(ctx: ctx)
-        let meaning = BrainIndex.shared.search(q, limit: 12, minScore: 0.4)
-        let byMeaningNotes = meaning.filter { $0.kind == "note" }.compactMap { h in notes.first { $0.id.uuidString == h.id } }
-        srcNotes = Array((byMeaningNotes + NotesAsk.search(q, in: Array(notes), limit: 5)).reduce(into: [Note]()) { if !$0.contains($1) { $0.append($1) } }.prefix(6))
-        let byMeaningMail = meaning.filter { $0.kind == "mail" }.compactMap { h in mail.first { $0.id == h.id } }
-        srcMail = Array((byMeaningMail + MailAsk.search(q, in: Array(mail), limit: 5)).reduce(into: [EmailMessage]()) { if !$0.contains($1) { $0.append($1) } }.prefix(6))
-        let cal = CalendarService.shared.events(from: Date().addingTimeInterval(-14 * 86_400), to: Date().addingTimeInterval(30 * 86_400))
-            .filter { e in q.lowercased().split(separator: " ").contains { w in w.count > 3 && (e.title ?? "").lowercased().contains(w) } }.prefix(6)
-        let taskHits = tasks.filter { t in q.lowercased().split(separator: " ").contains { w in w.count > 3 && t.title.lowercased().contains(w) } }.prefix(6)
-        let askWords = NotesAsk.keywords(q)       // each page sends the passages that mention the question, not only its top
-        var ctxText = srcNotes.enumerated().map { "[P\($0.offset + 1)] \($0.element.title): \(NoteSearchIndex.passages($0.element, terms: askWords, budget: 900))" }.joined(separator: "\n\n")
-        ctxText += "\n\n" + srcMail.enumerated().map { "[E\($0.offset + 1)] \($0.element.fromName) – \($0.element.subject): \($0.element.bodyPlain.prefix(500))" }.joined(separator: "\n\n")
-        if !cal.isEmpty { ctxText += "\n\nCALENDAR: " + cal.map { "\($0.title ?? "") on \($0.startDate.formatted(date: .abbreviated, time: .shortened))" }.joined(separator: "; ") }
-        if !taskHits.isEmpty { ctxText += "\n\nOPEN TASKS: " + taskHits.map { $0.title + ($0.dueDate.map { " (due \($0.formatted(date: .abbreviated, time: .omitted)))" } ?? "") }.joined(separator: "; ") }
-        let prompt = """
-        Answer my question using only what's below from my own pages [P#], emails [E#], calendar and tasks. Be specific and brief, \
-        cite sources like [P1] or [E2], and say so if the answer isn't there. Today is \(Date().formatted(date: .complete, time: .omitted)).
-
-        QUESTION: \(q)
-
-        \(ctxText.prefix(11_000))
-        """
-        answer = await AIRouter.shared.write(prompt) ?? "Keel's AI isn't available right now; the closest sources are below."
-    }
-}
-
 // MARK: - Resurfacing
 
 @MainActor
@@ -1022,7 +940,7 @@ struct BrainHomeView: View {
             Section {
                 NavigationLink { LazyView(CaptureInboxView()) } label: { LabeledContent { Text("\(inbox)") } label: { Label("Capture inbox", systemImage: "tray.and.arrow.down.fill") } }
                 NavigationLink { LazyView(FlashcardReviewView()) } label: { LabeledContent { Text("\(due)") } label: { Label("Flashcards due", systemImage: "rectangle.on.rectangle.angled") } }
-                NavigationLink { LazyView(AskEverythingView()) } label: { Label("Ask everything", systemImage: "text.magnifyingglass") }
+                NavigationLink { LazyView(AskKeelView()) } label: { Label("Ask everything", systemImage: "text.magnifyingglass") }
             }
             if !surf.old.isEmpty || !surf.onThisDay.isEmpty {
                 Section("Worth another look") {
@@ -1117,10 +1035,10 @@ struct AskBrainIntent: AppIntent {
     static let description: IntentDescription = "Ask what you wrote about something; Keel answers from your pages."
     @Parameter(title: "Question", requestValueDialog: "What do you want to find?") var question: String
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let notes = (try? KeelStore.container.mainContext.fetch(FetchDescriptor<Note>())) ?? []
-        let src = NotesAsk.search(question, in: notes, limit: 5)
-        let a = await NotesAsk.answer(question, sources: src)
-        return .result(dialog: "\(a.replacingOccurrences(of: #"\[\d+\]"#, with: "", options: .regularExpression))")
+        let a = await AskKeel.answer(question, scope: .notes)
+        var said = a.text.replacingOccurrences(of: #"\s*\[\d+\]"#, with: "", options: .regularExpression)
+        if case .doubts = a.status { said += " I couldn't match all of that to your notes, so check it in Keel." }
+        return .result(dialog: "\(said)")
     }
 }
 

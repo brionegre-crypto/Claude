@@ -399,7 +399,7 @@ struct NotesView: View {
                 try? await Task.sleep(for: .seconds(1.5))
                 await NoteSearchIndex.warm(allNotes)
             }
-            .navigationDestination(isPresented: $showAskNotes) { AskNotesView() }
+            .navigationDestination(isPresented: $showAskNotes) { AskKeelView(scope: .notes) }
             .navigationDestination(isPresented: $showSetup) { StarterSetupView() }
             .navigationDestination(isPresented: $showHealth) { BrainHealthView() }
             .navigationDestination(isPresented: $showTrash) { TrashView() }

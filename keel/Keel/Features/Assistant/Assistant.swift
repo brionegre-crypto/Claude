@@ -258,18 +258,9 @@ struct SearchNotesTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
-        await MainActor.run {
-            let words = arguments.query.lowercased().split(separator: " ").map(String.init).filter { $0.count > 2 }
-            let notes = ((try? Store.ctx.fetch(FetchDescriptor<Note>())) ?? []).filter { !$0.isLocked && !$0.isTemplate }
-            let hits = notes.map { n -> (Note, Int) in
-                let hay = (n.title + " " + n.plainText).lowercased()
-                return (n, words.filter { hay.contains($0) }.count)
-            }
-            .filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(3)
-            guard !hits.isEmpty else { return "No notes match." }
-            return hits.map { "Note “\($0.0.title)” (\($0.0.updatedAt.formatted(date: .abbreviated, time: .omitted))): \($0.0.plainText.prefix(700))" }
-                .joined(separator: "\n\n")
-        }
+        let hits = await AskKeel.hits(arguments.query, scope: .notes).hits.prefix(4).map(\.passage)
+        guard !hits.isEmpty else { return "No notes match." }
+        return hits.map { "\($0.header):\n\($0.text)" }.joined(separator: "\n\n")
     }
 }
 

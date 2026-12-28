@@ -23,7 +23,7 @@ struct LibraryHeader: View {
 /// Ask a question; the answer comes from your pages, with links to them.
 struct AskLibraryBar: View {
     var body: some View {
-        NavigationLink { LazyView(AskNotesView()) } label: {
+        NavigationLink { LazyView(AskKeelView(scope: .notes)) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "star.fill").foregroundStyle(Nautical.chartRed)
                 Text("Ask your library… “what did we decide about the trip?”")
