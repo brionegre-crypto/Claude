@@ -29,8 +29,9 @@ enum MeetingEngine: String, CaseIterable, Identifiable {
     /// What actually runs: the cloud engines need your own OpenAI key (Settings → AI); without one, Apple's.
     @MainActor static var effective: MeetingEngine {
         let hasKey = DirectAI.key(for: .openai) != nil
+        let whisper = WhisperLocal.shared
         switch chosen {
-        case .auto: return hasKey ? .speakers : (WhisperLocal.shared.isReady ? .whisperLocal : .apple)
+        case .auto: return hasKey ? .speakers : (whisper.isReady && whisper.hears(MeetingLanguage.whisperLanguage) ? .whisperLocal : .apple)
         case .speakers, .whisper, .gpt4o: return hasKey ? chosen : .apple
         case .whisperLocal: return .whisperLocal
         case .apple: return .apple
@@ -170,7 +171,8 @@ enum MeetingTranscribe {
         if engine == .whisperLocal {
             // Whisper on this iPhone. Not downloaded yet: fetch it now for next time, and use Apple's engine today.
             if local.isReady {
-                let pieces = try? await local.transcribe(parts: parts)
+                let pieces = local.hears(MeetingLanguage.whisperLanguage)
+                    ? try? await local.transcribe(parts: parts, language: MeetingLanguage.whisperLanguage) : nil
                 local.unload()
                 if let pieces, !pieces.isEmpty { return layout(pieces) }
             } else {
@@ -189,7 +191,7 @@ enum MeetingTranscribe {
                 return layout(pieces)
             }
         }
-        if let pieces = try? await apple(parts: parts, vocabulary: vocabulary), !pieces.isEmpty { return layout(pieces) }
+        if let pieces = try? await apple(parts: parts, vocabulary: vocabulary, locale: MeetingLanguage.locale), !pieces.isEmpty { return layout(pieces) }
         return nil
     }
 
@@ -231,7 +233,7 @@ enum MeetingTranscribe {
             guard let colon = rest.firstIndex(of: ":") else { continue }
             let name = String(rest[..<colon])
             guard !name.isEmpty, name.count <= 40, !name.contains("."), name.split(separator: " ").count <= 3,
-                  name.first?.isUppercase == true else { continue }
+                  let first = name.first, first.isLetter, !first.isLowercase else { continue }      // 田中 and علي have no capitals
             if !seen.contains(name) { seen.append(name) }
         }
         // Only a labelled transcript counts (a line that happens to have a colon early isn't a speaker).
@@ -258,8 +260,8 @@ enum MeetingTranscribe {
     // MARK: Apple SpeechAnalyzer (on device)
 
     @MainActor
-    static func apple(parts: [URL], vocabulary: [String]) async throws -> [Piece] {
-        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) else { return [] }
+    static func apple(parts: [URL], vocabulary: [String], locale wanted: Locale? = nil) async throws -> [Piece] {
+        guard SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: wanted ?? VoiceLanguage.locale) else { return [] }
         let speakersOn = await WhisperLocal.shared.speakersOn
         let speakersReady = await WhisperLocal.shared.speakersReady
         let wantSpeakers = speakersOn && speakersReady
@@ -578,15 +580,16 @@ extension MeetingTranscribe {
     /// Whisper on this iPhone when that's your engine and it's downloaded, otherwise Apple's engine.
     /// Nil when Who's Speaking is off, its models aren't here, or only one voice was heard.
     @MainActor
-    static func onDeviceSpeakers(parts: [URL], vocabulary: [String]) async -> [Piece]? {
+    static func onDeviceSpeakers(parts: [URL], vocabulary: [String], locale wanted: Locale? = nil) async -> [Piece]? {
+        let locale = wanted ?? VoiceLanguage.locale
         let local = WhisperLocal.shared
         guard local.speakersOn, local.speakersReady else { return nil }
         let pieces: [Piece]?
-        if MeetingEngine.effective == .whisperLocal, local.isReady {
-            pieces = try? await local.transcribe(parts: parts)
+        if MeetingEngine.effective == .whisperLocal, local.isReady, local.hears(locale.language.languageCode?.identifier) {
+            pieces = try? await local.transcribe(parts: parts, language: locale.language.languageCode?.identifier)
             local.unload()
         } else {
-            pieces = try? await apple(parts: parts, vocabulary: vocabulary)
+            pieces = try? await apple(parts: parts, vocabulary: vocabulary, locale: locale)
         }
         guard let pieces, Set(pieces.compactMap(\.speaker)).count > 1 else { return nil }
         return pieces

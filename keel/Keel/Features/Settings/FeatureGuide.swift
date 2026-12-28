@@ -377,6 +377,8 @@ enum Guide {
                             "Pick the meeting type under the title (General, 1:1, Standup, Sales or client call, Interview, Brainstorm, Class) and the notes focus on what matters for it.",
                             "Tap End when the meeting's over. Keel checks the transcript against the recording, fills any gaps, and writes the notes automatically: a header with date, length and attendees, Summary, Action items, Key discussion points, Decisions, Open questions, Your notes, and the full timestamped transcript in a toggle.",
                             "With Claude connected (Settings → AI & Privacy), the whole meeting is read in one pass for sharper notes; otherwise Apple Intelligence reads it in parts on your iPhone.",
+                            "Meetings in other languages: tap the meeting type under the title and set Translate to. You see each line translated as people talk, and the notes, tasks and a translated transcript come out in your language, with the original kept. Set Spoken language if it isn't your own.",
+                            "In a saved meeting, Translate turns the transcript into any of 20 languages, or makes a translated copy of the notes to share. Touch and hold Email recap to send it in the other person's language.",
                             "Ask about this meeting: after the notes are written, ask things like “What did Sam say about the budget?” and get an answer from the transcript.",
                             "Recording keeps going if you switch screens or lock your iPhone, and picks up again after a call.",
                             "Your action items become tasks; other people's become “follow up with…” waiting tasks. Email recap sends everyone the summary and next steps."]),

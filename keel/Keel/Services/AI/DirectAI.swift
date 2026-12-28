@@ -68,7 +68,8 @@ enum DirectAI {
     private static func budget(_ task: String) -> (maxTokens: Int, effort: String) {
         switch task {
         case "plan_day": (8_192, "high")
-        case "meeting_notes": (8_192, "medium")
+        case "meeting_notes": (16_000, "medium")     // a long meeting's notes were cut off at 8,192
+        case "translate": (16_000, "low")
         case "reorganize_notes": (16_000, "medium")
         case "draft_reply", "break_down": (4_096, "medium")
         case "meal_photo": (16_000, "high")          // thinking counts toward this

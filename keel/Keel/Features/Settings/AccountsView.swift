@@ -347,6 +347,7 @@ struct CalendarSettings: View {
             .onChange(of: autopilot) { Task { await MeetingAutopilot.refresh() }; if !autopilot { MeetingAutopilot.endAll() } }
             .onChange(of: autopilotLead) { Task { await MeetingAutopilot.refresh() } }
             .onChange(of: autopilotLive) { if !autopilotLive { MeetingAutopilot.endAll() } }
+            MeetingTranslationSettings()
             MeetingTranscriptionSettings()
             ForEach(CalendarService.shared.calendarsBySource, id: \.source) { group in
                 Section(group.source) {

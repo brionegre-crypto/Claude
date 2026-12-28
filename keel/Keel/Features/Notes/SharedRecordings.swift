@@ -100,7 +100,7 @@ enum SharedRecordings {
         // themselves); with a cloud engine that doesn't label speakers, this iPhone's engines go first.
         var transcript: String?
         if [.whisper, .gpt4o].contains(MeetingEngine.effective),
-           let pieces = await MeetingTranscribe.onDeviceSpeakers(parts: [audio], vocabulary: []) {
+           let pieces = await MeetingTranscribe.onDeviceSpeakers(parts: [audio], vocabulary: [], locale: MeetingLanguage.locale) {
             transcript = MeetingTranscribe.layout(pieces)
         }
         if transcript == nil {
@@ -113,7 +113,11 @@ enum SharedRecordings {
 
     /// Summary, action items, discussion points, decisions, questions and the transcript, in Notes › Meetings.
     private static func meetingNote(transcript text: String, item: Item, seconds: Double, origin: String, ctx: ModelContext) async -> Note {
-        let w = await MeetingAI.writeUp(text, context: "Recording: \(item.name)", myNotes: "")
+        let target = MeetingLanguage.target
+        let translation = MeetingTranslator.inBackground(text, to: target)
+        let w = await MeetingAI.writeUp(text, context: "Recording: \(item.name)", myNotes: "", language: target,
+                                        translated: { await translation?.value?.text })
+        let translated = await translation?.value
         var blocks: [NoteBlock] = []
         var meta = [item.date.formatted(date: .abbreviated, time: .shortened)]
         if seconds >= 60 { meta.append("\(Int(seconds / 60)) min") }
@@ -144,7 +148,9 @@ enum SharedRecordings {
         var transcriptBlock = NoteBlock(kind: .toggle, text: "Transcript")
         transcriptBlock.body = text
         transcriptBlock.collapsed = true
-        blocks += [.init(kind: .divider, text: ""), transcriptBlock]
+        blocks.append(.init(kind: .divider, text: ""))
+        if let translated, let target { blocks.append(NoteTranslation.block(translated.text, target: target, untranslated: translated.untranslated)) }
+        blocks.append(transcriptBlock)
 
         let title = isGeneric(item.name)
             ? await MeetingTitler.title(event: nil, summary: w.summary, topics: w.topics.map(\.title), transcript: text)

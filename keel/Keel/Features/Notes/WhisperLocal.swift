@@ -55,12 +55,15 @@ final class WhisperLocal {
     }
     var installedVariant: String? { installedFolder == nil ? nil : UserDefaults.standard.string(forKey: Self.variantKey) }
     var isReady: Bool { installedFolder != nil }
+    /// Some models only know English. Asked for anything else, they write English-sounding nonsense.
+    var englishOnly: Bool { installedVariant.map { $0.contains(".en") || $0.contains("distil") } ?? false }
+    func hears(_ language: String?) -> Bool { !englishOnly || language == "en" }
 
     /// The model WhisperKit recommends for this exact device (bigger on newer iPhones and Macs).
     func variant(for size: Size) -> String {
         let support = WhisperKit.recommendedModels()
         guard size == .small else { return support.default }
-        let english = VoiceLanguage.locale.language.languageCode?.identifier == "en"
+        let english = VoiceLanguage.locale.language.languageCode?.identifier == "en" && MeetingLanguage.whisperLanguage == "en"
         let smalls = support.supported.filter { $0.contains("small") }
         let pick = smalls.first { english ? $0.contains("small.en") : !$0.contains(".en") }
         return pick ?? smalls.first ?? support.default
@@ -129,7 +132,8 @@ final class WhisperLocal {
 
     /// Reads the recording(s) on device. Times are seconds from the start of the meeting.
     /// With Who's Speaking on, each piece also says who spoke ("Speaker 1"…), worked out on device too.
-    func transcribe(parts: [URL]) async throws -> [MeetingTranscribe.Piece] {
+    /// `language` nil: worked out from the audio, again for each stretch, so people can switch languages.
+    func transcribe(parts: [URL], language: String?) async throws -> [MeetingTranscribe.Piece] {
         guard let folder = installedFolder else { throw NotInstalled() }
         working = true
         defer { working = false }
@@ -143,8 +147,7 @@ final class WhisperLocal {
         let durations = parts.map { MeetingTranscribe.duration(of: $0) }
         // Speakers need the whole meeting in memory (16 kHz, ~230 MB an hour), so very long ones skip them.
         let labelSpeakers = speakersOn && speakersReady && durations.reduce(0, +) < 3 * 3600
-        let language = VoiceLanguage.locale.language.languageCode?.identifier
-        let options = DecodingOptions(language: language, skipSpecialTokens: true,
+        let options = DecodingOptions(language: language, detectLanguage: language == nil, skipSpecialTokens: true,
                                       wordTimestamps: labelSpeakers, chunkingStrategy: .vad)
         // Streams long recordings in pieces, so an hour-long meeting doesn't need an hour of audio in memory.
         let input = AudioInputOptions(audioLoadingMode: .incremental)

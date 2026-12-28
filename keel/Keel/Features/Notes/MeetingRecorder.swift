@@ -71,7 +71,11 @@ final class MeetingRecorder {
     private let feed = AudioFeed()
     private var task: SFSpeechRecognitionTask?
     private var interruptionObserver: NSObjectProtocol?
-    private let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    /// The older recognizer, for when SpeechAnalyzer can't run. Made for the meeting's language when a recording starts.
+    private var recognizer = MeetingRecorder.makeRecognizer()
+    private static func makeRecognizer() -> SFSpeechRecognizer? {
+        SFSpeechRecognizer(locale: MeetingLanguage.locale) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    }
     private(set) var audioParts: [URL] = []      // one file per stretch of recording (pause → resume starts a new one)
     /// Names and words for this meeting (its people, its title): help both the live and the final transcript.
     var vocabulary: [String] = []
@@ -120,6 +124,7 @@ final class MeetingRecorder {
             return
         }
         if !resume { reset() }
+        recognizer = Self.makeRecognizer()
         do {
             let session = AVAudioSession.sharedInstance()
             // Default mode keeps iOS's automatic gain on (measurement mode turned it off, which is why voices
@@ -182,7 +187,7 @@ final class MeetingRecorder {
 
     private func startAnalyzer() async -> Bool {
         guard SpeechTranscriber.isAvailable,
-              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: VoiceLanguage.locale) else { return false }
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: MeetingLanguage.locale) else { return false }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
         do {
             if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) { try await install.downloadAndInstall() }
@@ -482,14 +487,14 @@ final class MeetingRecorder {
         await finishing?.value
         let parts = audioParts.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !parts.isEmpty, !isRecording else { return }
-        let words = transcript.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
+        let words = MeetingWords.count(transcript)
         let seconds = recordedSeconds
         if seconds > 5 {
             repairing = true
             let full = await MeetingTranscribe.fullPass(parts: parts, vocabulary: vocabulary, topic: topic)
             repairing = false
             if let full, !isRecording {
-                let got = full.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
+                let got = MeetingWords.count(full)
                 if got > 0 && Double(got) >= Double(words) * 0.7 {
                     transcript = full
                     finalized = full + "\n"
@@ -505,7 +510,7 @@ final class MeetingRecorder {
         var pieces: [String] = []
         for url in parts { pieces.append(await Self.transcribeFile(url, recognizer: recognizer)) }
         let full = pieces.filter { !$0.isEmpty }.joined(separator: " ")
-        if !isRecording, full.split(separator: " ").count > words {
+        if !isRecording, MeetingWords.count(full) > words {
             transcript = full
             finalized = full + "\n"
         }
@@ -759,8 +764,11 @@ enum MeetingAI {
     /// Context-aware write-up. With Claude connected the whole meeting is read at once; otherwise Apple Intelligence
     /// reads long transcripts in parts, then merges them, so nothing at the end is lost.
     @MainActor
-    static func writeUp(_ transcript: String, context: String, myNotes: String, template: MeetingTemplate = .general) async -> MeetingWriteUp {
-        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// `language`: what to write the notes in, whatever was spoken. Your AI reads the original words; Apple Intelligence,
+    /// which misreads figures in other languages, reads the checked translation (`translated`).
+    static func writeUp(_ transcript: String, context: String, myNotes: String, template: MeetingTemplate = .general,
+                        language: String? = nil, translated: () async -> String? = { nil }) async -> MeetingWriteUp {
+        var text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let mine = myNotes.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "-•* ")) }.filter { !$0.isEmpty }
         let instructions = """
         You write meeting notes like an excellent chief of staff. Use the context to understand names, projects and acronyms, \
@@ -769,7 +777,7 @@ enum MeetingAI {
         person taking these notes): use that to say who owns each action item. Meeting type: \(template.title). \(template.focus) \
         Who said what: when it's clear from the words themselves (someone named, "thanks Sam", "as the CFO I…") and the \
         attendee list, put the person's name on decisions, opinions and action items ("Priya: will send the budget by Friday"). \
-        When it isn't clear, don't guess a name.
+        When it isn't clear, don't guess a name. \(languageRule(language))
         CONTEXT:
         \(context)
         """
@@ -778,6 +786,7 @@ enum MeetingAI {
         if text.count > 40, AIRouter.shared.cloudEnabled, let w = await cloudWriteUp(text, instructions: instructions, mine: mine) {
             return w
         }
+        if let t = await translated() { text = t }
         guard AIRouter.shared.onDeviceAvailable, text.count > 40 else {
             return MeetingWriteUp(summary: String(text.prefix(400)), enhancedNotes: mine)
         }
@@ -805,7 +814,7 @@ enum MeetingAI {
         w.actions = parts.flatMap(\.actions).filter { seenActions.insert($0.task.lowercased()).inserted }.map {
             .init(task: $0.task, owner: $0.owner, due: LocalDay.date($0.due))
         }
-        if parts.count > 1, let tight = await AIRouter.shared.write("Combine these into one 3 to 4 sentence meeting summary. Reply with only the summary.\n\(w.summary)") {
+        if parts.count > 1, let tight = await AIRouter.shared.write("Combine these into one 3 to 4 sentence meeting summary. \(languageRule(language)) Reply with only the summary.\n\(w.summary)") {
             w.summary = tight
         }
         // 3. Enhance the user's own notes with detail from the transcript.
@@ -815,6 +824,12 @@ enum MeetingAI {
             w.enhancedNotes = (try? await session.respond(to: prompt, generating: EnhancedNotesOut.self).content.notes) ?? mine
         }
         return w
+    }
+
+    static func languageRule(_ language: String?) -> String {
+        guard let language else { return "Write in the language the meeting was mostly held in." }
+        let name = MeetingLanguage.englishName(language)
+        return "Write every field in \(name), whatever languages were spoken, translating by meaning; keep names, amounts and dates exact."
     }
 
     /// One pass over the whole meeting with Claude (through your Keel server or your own key).
@@ -836,14 +851,52 @@ enum MeetingAI {
     @MainActor
     static func ask(_ question: String, transcript: String) async -> String {
         let prompt = """
-        Answer the question using only this meeting transcript. Quote names, numbers and dates exactly. \
-        If the transcript doesn't say, answer "That wasn't discussed." Keep it to a few sentences.
+        Answer the question using only this meeting transcript. Answer in the language of the question, whatever \
+        language the meeting was in. Give names, numbers and dates exactly, and when it was said ([mm:ss]). \
+        If the transcript doesn't say, answer "That wasn't discussed." in the question's language. Keep it to a few sentences.
         QUESTION: \(question)
         TRANSCRIPT:
-        \(transcript.suffix(AIRouter.shared.cloudEnabled ? 120_000 : 8_000))
+
         """
-        if AIRouter.shared.cloudEnabled, let a = try? await AIRouter.shared.cloud.answer(prompt) { return a }
-        return await AIRouter.shared.write(prompt) ?? "Keel couldn't answer that right now."
+        if AIRouter.shared.cloudEnabled, let a = try? await AIRouter.shared.cloud.answer(prompt + transcript.suffix(120_000)) { return a }
+        let sorry = "Keel couldn't answer that right now."
+        let parts = pieces(transcript, limit: 6_000)
+        if parts.count < 2 { return await AIRouter.shared.write(prompt + transcript) ?? sorry }
+        // Too long for Apple Intelligence at once: it looks through every part, then answers from what it found.
+        // (It used to be shown only the end, so anything said earlier "wasn't discussed".)
+        var found: [String] = [], failed = 0
+        for p in parts {
+            let r = await AIRouter.shared.write("""
+            From this part of a meeting transcript, copy the lines that help answer the question, with their [mm:ss] times and exact numbers. \
+            Reply with only those lines, or NONE.
+            QUESTION: \(question)
+            PART:
+            \(p)
+            """)
+            guard let r else { failed += 1; continue }
+            let t = r.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty, !t.uppercased().hasPrefix("NONE") { found.append(String(t.prefix(1_500))) }
+        }
+        if failed == parts.count { return sorry }
+        let note = failed > 0 ? " (Keel couldn't read part of the transcript just now, so this may be missing something.)" : ""
+        guard !found.isEmpty else { return "That wasn't discussed." + note }
+        return (await AIRouter.shared.write(prompt + found.joined(separator: "\n").prefix(8_000)) ?? sorry) + note
+    }
+
+    /// The transcript in parts, cut between lines where possible.
+    nonisolated static func pieces(_ transcript: String, limit: Int) -> [String] {
+        var out: [String] = [], current = ""
+        for line in transcript.split(separator: "\n") {
+            var rest = Substring(line)
+            while !rest.isEmpty {
+                let bit = rest.prefix(limit)
+                if !current.isEmpty, current.count + bit.count > limit { out.append(current); current = "" }
+                current += (current.isEmpty ? "" : "\n") + bit
+                rest = rest.dropFirst(bit.count)
+            }
+        }
+        if !current.isEmpty { out.append(current) }
+        return out
     }
 }
 
@@ -876,6 +929,9 @@ struct MeetingRecorderView: View {
     @State private var question = ""
     @State private var answers: [(q: String, a: String)] = []
     @State private var asking = false
+    @State private var live = LiveTranslation()
+    @State private var translating = false
+    @AppStorage(MeetingLanguage.targetKey) private var translateTo = ""
 
     private var template: MeetingTemplate { MeetingTemplate(rawValue: templateRaw) ?? .general }
     /// Until the transcript is read, the screen just says "Meeting notes"; the real title comes from what was said.
@@ -924,6 +980,7 @@ struct MeetingRecorderView: View {
                             ForEach(MeetingEngine.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .pickerStyle(.menu)
+                        MeetingLanguagePickers()
                         Toggle("Room Mic Boost", systemImage: "mic.badge.plus", isOn: $roomBoost)
                         if WhisperLocal.shared.speakersOn {
                             Picker("Split speakers", systemImage: "person.2", selection: $splitRaw) {
@@ -932,7 +989,7 @@ struct MeetingRecorderView: View {
                             .pickerStyle(.menu)
                         }
                     } label: {
-                        Label(template.title, systemImage: template.icon).font(DS.Font.caption.weight(.semibold))
+                        Label(template.title + (translateTo.isEmpty ? "" : " · to \(MeetingLanguage.name(translateTo))"), systemImage: template.icon).font(DS.Font.caption.weight(.semibold))
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .background(DS.Palette.accent.opacity(0.12), in: Capsule())
                     }
@@ -953,7 +1010,19 @@ struct MeetingRecorderView: View {
                 if pane == 0 && !recorder.isRecording && !recorder.repairing {
                     speakerChips
                 }
-                if pane == 0 {
+                if pane == 0, !translateTo.isEmpty, let need = live.needsDownload {
+                    LanguageDownloadRow(source: need, target: translateTo) { live.retry(names: people) }
+                }
+                if pane == 0, !translateTo.isEmpty, !recorder.transcript.isEmpty {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            BilingualLines(lines: live.lines) { live.text(for: $0) }.padding()
+                            Color.clear.frame(height: 1).id("end")
+                        }
+                        .background { PremiumSurface() }
+                        .onChange(of: recorder.transcript) { proxy.scrollTo("end", anchor: .bottom) }
+                    }
+                } else if pane == 0 {
                     ScrollViewReader { proxy in
                         ScrollView {
                             Text(recorder.transcript.isEmpty ? ([.apple, .whisperLocal].contains(MeetingEngine.effective) ? "The transcript appears here as people talk. Everything stays on this iPhone." : "The transcript appears here as people talk. When you stop, \(MeetingEngine.effective.title) polishes it with your own key.") : recorder.transcript)
@@ -978,7 +1047,7 @@ struct MeetingRecorderView: View {
                 if !recorder.isRecording && !recorder.transcript.isEmpty {
                     Toggle("Turn my action items into tasks", isOn: $makeTasks).font(DS.Font.body)
                     Button { Task { await writeUp() } } label: {
-                        Label(recorder.repairing ? "Polishing the transcript…" : writing ? "Writing up with context…" : "Write up meeting notes",
+                        Label(recorder.repairing ? "Polishing the transcript…" : writing ? (translating ? "Writing and translating…" : "Writing up with context…") : "Write up meeting notes",
                               systemImage: recorder.repairing ? "waveform" : "lightbulb")
                             .font(DS.Font.headline).frame(maxWidth: .infinity).padding(.vertical, DS.Space.m)
                             .background(DS.Palette.accent, in: Capsule()).foregroundStyle(.white)
@@ -1016,6 +1085,8 @@ struct MeetingRecorderView: View {
             let web = await WebContext.gather(event: event, title: title, transcript: "", deep: false)
             sources += web.sources
         }
+        .onChange(of: recorder.transcript, initial: true) { updateLive() }
+        .onChange(of: translateTo) { updateLive() }
         .onChange(of: event?.calendarItemIdentifier) {
             recorder.vocabulary = MeetingTranscribe.vocabulary(event: event)
             recorder.topic = event?.title ?? target?.title
@@ -1034,6 +1105,13 @@ struct MeetingRecorderView: View {
     private var attendeeNames: [String] {
         (event?.attendees ?? []).filter { !$0.isCurrentUser }.compactMap(\.name)
     }
+
+    /// Their names as people say them: "Priya Shah" and "Priya".
+    private var people: [String] {
+        Array(Set(attendeeNames.flatMap { [$0] + $0.split(separator: " ").map(String.init) })).sorted { $0.count > $1.count }
+    }
+
+    private func updateLive() { live.update(recorder.transcript, to: translateTo.isEmpty ? nil : translateTo, names: people) }
 
     private var controls: some View {
         VStack(spacing: DS.Space.s) {
@@ -1110,7 +1188,15 @@ struct MeetingRecorderView: View {
                 askSection
                 HStack {
                     if let n = savedNote { Button { openNote = n } label: { Label("Open notes", systemImage: "doc.text") }.buttonStyle(.borderedProminent).tint(DS.Palette.accent) }
-                    Button { compose = followUpDraft(r) } label: { Label("Email recap", systemImage: "envelope") }.buttonStyle(.bordered)
+                    Menu {
+                        ForEach(MeetingLanguage.targets, id: \.self) { t in
+                            Button("In \(MeetingLanguage.name(t))") { Task { await recap(r, in: t) } }
+                        }
+                    } label: {
+                        Label(translating ? "Translating…" : "Email recap", systemImage: "envelope")
+                    } primaryAction: { compose = followUpDraft(r) }
+                    .buttonStyle(.bordered).disabled(translating)
+                    .accessibilityHint("Touch and hold to send it in another language")
                 }
                 .padding(.top, DS.Space.s)
             }
@@ -1145,7 +1231,9 @@ struct MeetingRecorderView: View {
 
     private func askQuestion() async {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, let text = savedNote?.blocks.first(where: { $0.kind == .toggle && $0.text == "Transcript" })?.body else { return }
+        guard !q.isEmpty, let blocks = savedNote?.blocks, let i = NoteTranslation.transcript(in: blocks), var text = blocks[i].body else { return }
+        // On this device, the checked translation is the safer thing to read.
+        if !AIRouter.shared.cloudEnabled, let t = blocks.first(where: { $0.kind == .toggle && $0.text.hasPrefix("Transcript in ") })?.body { text = t }
         asking = true; defer { asking = false }
         question = ""
         let a = await MeetingAI.ask(q, transcript: text)
@@ -1189,7 +1277,13 @@ struct MeetingRecorderView: View {
         let web = await WebContext.gather(event: event, title: title, transcript: recorder.transcript, deep: true)
         sources = context.sources + web.sources
         let fullContext = web.text.isEmpty ? context.text : context.text + "\nFROM THE WEB (background only; the meeting itself is the source of truth):\n" + web.text
-        let w = await MeetingAI.writeUp(recorder.transcript, context: fullContext, myNotes: myNotes, template: template)
+        let said = recorder.transcript
+        let language = MeetingLanguage.target
+        translating = language != nil; defer { translating = false }
+        let translation = MeetingTranslator.inBackground(said, to: language, names: people, topic: event?.title)
+        let w = await MeetingAI.writeUp(said, context: fullContext, myNotes: myNotes, template: template, language: language,
+                                        translated: { await translation?.value?.text })
+        let translated = await translation?.value
 
         var blocks: [NoteBlock] = []
         // Header: when, who, how long, what kind of meeting.
@@ -1229,7 +1323,9 @@ struct MeetingRecorderView: View {
         var transcriptBlock = NoteBlock(kind: .toggle, text: "Transcript")
         transcriptBlock.body = recorder.transcript
         transcriptBlock.collapsed = true
-        blocks += [.init(kind: .divider, text: ""), transcriptBlock]
+        blocks.append(.init(kind: .divider, text: ""))
+        if let translated, let language { blocks.append(NoteTranslation.block(translated.text, target: language, untranslated: translated.untranslated)) }
+        blocks.append(transcriptBlock)
 
         let note: Note
         if let target {
@@ -1266,8 +1362,23 @@ struct MeetingRecorderView: View {
             compose = followUpDraft(w)
         }
         result = w
+        live.reset()
         recorder.finishMeeting()             // saved in the note; clear the recorder and its audio for next time
         Haptics.milestone()
+    }
+
+    /// The recap in the language of the people it's going to.
+    private func recap(_ r: MeetingWriteUp, in language: String) async {
+        translating = true; defer { translating = false }
+        var d = followUpDraft(r)
+        let lines = [d.subject] + d.body.components(separatedBy: "\n")
+        let t = await MeetingTranslator.translate(lines, to: language, names: people)
+        if !t.untranslated.isEmpty {
+            UndoCenter.shared.notify(t.untranslated.count > lines.count / 3
+                ? "Couldn't translate the recap into \(MeetingLanguage.name(language)), so it's as written" : "Check the recap: some lines couldn't be translated")
+        }
+        if t.untranslated.count <= lines.count / 3 { d.subject = t.texts[0]; d.body = t.texts.dropFirst().joined(separator: "\n") }
+        compose = d
     }
 
     /// A ready-to-send recap for everyone who was there.
@@ -1317,15 +1428,15 @@ enum MeetingRecovery {
         }
         // The audio holds the whole meeting. Its re-read wins when it gives more words, or (like a normal stop)
         // when it knows who said what and isn't much shorter: the live copy has no labels, or only rough ones.
-        let saved = text.split(separator: " ").count
+        let saved = MeetingWords.count(text)
         if !audio.isEmpty, let full = await MeetingTranscribe.fullPass(parts: audio, vocabulary: [], topic: title.isEmpty ? nil : title),
            Self.better(full, than: text, savedWords: saved) {
             text = full
-        } else if let recognizer = SFSpeechRecognizer(locale: Locale.current), !audio.isEmpty {
+        } else if let recognizer = SFSpeechRecognizer(locale: MeetingLanguage.locale), !audio.isEmpty {
             var pieces: [String] = []
             for url in audio { pieces.append(await MeetingRecorder.transcribeFile(url, recognizer: recognizer)) }
             let heard = pieces.filter { !$0.isEmpty }.joined(separator: " ")
-            if heard.split(separator: " ").count > text.split(separator: " ").count { text = heard }
+            if MeetingWords.count(heard) > saved { text = heard }
         }
         guard rec.startedAt == nil, !rec.isRecording else { return }      // a new meeting began meanwhile
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1354,7 +1465,7 @@ enum MeetingRecovery {
 
     /// The re-read beats the saved live transcript: more words, or labelled speakers at 70% of the words or more.
     static func better(_ full: String, than saved: String, savedWords: Int) -> Bool {
-        let words = full.split(separator: " ").count
+        let words = MeetingWords.count(full)
         if words > savedWords { return true }
         let labelled = !MeetingTranscribe.speakerLabels(in: full).isEmpty
         return labelled && Double(words) >= Double(savedWords) * 0.7

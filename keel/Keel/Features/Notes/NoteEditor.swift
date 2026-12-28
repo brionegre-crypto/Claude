@@ -1867,6 +1867,7 @@ private struct NoteSpeakerChips: View {
         let isMeeting = note.folder == "Meetings" || note.linkedEventId != nil
             || note.blocks.contains { ($0.kind == .toggle && $0.text == "Transcript") || $0.lang == "keel-audio" }   // or a voice note
         let labels = isMeeting ? MeetingTranscribe.speakerLabels(inNote: note.blocks) : []
+        if isMeeting, NoteTranslation.transcript(in: note.blocks) != nil { NoteTranslateMenu(note: note).padding(.vertical, 2) }
         if !labels.isEmpty {
             SpeakerChipRow(labels: labels, names: attendees) { from, to in
                 MeetingTranscribe.renameSpeaker(from, to: to, in: &note.blocks)

@@ -18,6 +18,7 @@ const ROUTES: Record<string, { model: string; effort: "low" | "medium" | "high";
   checklist: { model: "claude-opus-5-5", effort: "low", maxTokens: 2048 },
   test: { model: "claude-opus-5-5", effort: "low", maxTokens: 256 },
   meeting_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 8192 },
+  translate: { model: "claude-opus-5-5", effort: "low", maxTokens: 16000 },
   answer: { model: "claude-opus-5-5", effort: "low", maxTokens: 1024 },
   reorganize_notes: { model: "claude-opus-5-5", effort: "medium", maxTokens: 16000 },
   // Thinking counts toward maxTokens: at 6,000 a busy plate could be cut off mid-answer.
