@@ -75,6 +75,20 @@ struct NeedsYouCard: View {
                 .font(DS.Font.caption).buttonStyle(.bordered)
             }
         }
+        .contextMenu {
+            Button { compose = .reply(to: e, all: false, accounts: accounts) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            Button { AppRouter.shared.openEmailId = e.id } label: { Label("Open", systemImage: "envelope.open") }
+            Button {
+                guard let ctx = e.modelContext else { return }
+                let who = e.fromName.isEmpty ? e.from : e.fromName
+                let t = QuickAdd.create(e.extractedTaskTitle ?? "Reply to \(who)", in: ctx, defaultDue: e.extractedDueDate ?? Calendar.current.startOfDay(for: Date()))
+                t.sourceEmailId = e.id
+                try? ctx.save()
+                Haptics.success()
+                UndoCenter.shared.offer("Added to your tasks", undo: { CalendarService.shared.removeReminder(for: t); ctx.delete(t); try? ctx.save() })
+            } label: { Label("Make it a task", systemImage: "checklist") }
+            Button { done(e) } label: { Label("Done with it", systemImage: "checkmark") }
+        }
     }
 
     private func done(_ e: EmailMessage) {

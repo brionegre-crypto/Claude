@@ -1,6 +1,22 @@
 import SwiftUI
 import SwiftData
 
+extension View {
+    /// A Close button (and Esc) for a sheet that closes with a swipe on iPhone: a Mac has nothing to swipe.
+    /// Goes on the first screen inside the sheet's NavigationStack.
+    func macClose() -> some View { modifier(MacClose()) }
+}
+private struct MacClose: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        if ProcessInfo.processInfo.isMacCatalystApp {
+            content.toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            }
+        } else { content }
+    }
+}
+
 /// List on the left, the open item on the right when there's room (Mac, iPad, a wide window);
 /// a normal push stack on iPhone. Links in the list open in the right-hand column; `opened` is shown there
 /// as a real column beside the list, so it never covers it.
@@ -10,16 +26,24 @@ struct SplitOrStack<Content: View>: View {
     var opened: AnyView? = nil
     @ViewBuilder var content: () -> Content
     @Environment(\.horizontalSizeClass) private var hSize
+    @State private var narrow = false       // Mac: no room for two columns, where the list hid and left only the placeholder
 
     var body: some View {
-        if hSize == .regular {
-            NavigationSplitView {
-                content().navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
-            } detail: {
-                if let opened { opened } else { ContentUnavailableView(placeholder, systemImage: icon) }
-            }
+        if ProcessInfo.processInfo.isMacCatalystApp {
+            Group { if opened == nil && (narrow || hSize != .regular) { NavigationStack { content() } } else { split } }
+                .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { narrow = $0 }
+        } else if hSize == .regular {
+            split
         } else {
             NavigationStack { content() }
+        }
+    }
+
+    private var split: some View {
+        NavigationSplitView {
+            content().navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
+        } detail: {
+            if let opened { opened } else { ContentUnavailableView(placeholder, systemImage: icon) }
         }
     }
 }

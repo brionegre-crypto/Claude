@@ -45,6 +45,21 @@ import SwiftData
     func weekend(_ t: TaskItem) { move(t, to: DayMath.weekend(after: Date()), said: "the weekend") }
     static var tomorrowDate: Date { Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) ?? Date() }
 
+    /// Any change to a task, with an Undo that puts back everything a menu can change.
+    func edit(_ t: TaskItem, said: String, _ change: () -> Void) {
+        let title = t.title, due = t.dueDate, parked = t.isSomeday, times = t.timesRescheduled, alert = t.alertOffsetMinutes
+        let priority = t.priority, length = t.estimatedMinutes, pinned = t.isPinned, steps = t.microSteps, block = t.scheduledBlockStart
+        change()
+        settle(t)
+        Haptics.tap()
+        UndoCenter.shared.offer(said, undo: {
+            guard t.modelContext != nil else { return }
+            t.title = title; t.isSomeday = parked; t.timesRescheduled = times; t.alertOffsetMinutes = alert
+            t.priority = priority; t.estimatedMinutes = length; t.isPinned = pinned; t.microSteps = steps
+            if block != t.scheduledBlockStart { restore(t, due: due, block: block) } else { t.dueDate = due; settle(t) }
+        })
+    }
+
     /// Several at once, with one Undo.
     func allTomorrow(_ list: [TaskItem]) {
         let before = list.map { ($0, $0.dueDate, $0.isSomeday, $0.timesRescheduled) }
@@ -152,20 +167,6 @@ struct DesignButton: View {
     }
 }
 
-struct TaskMenu: View {
-    let task: TaskItem
-    let act: TaskDo
-    var body: some View {
-        Button { act.open(task) } label: { Label("Open", systemImage: "arrow.up.right") }
-        Button { act.start(task) } label: { Label("Start", systemImage: "play.fill") }
-        Button { act.done(task) } label: { Label("Done", systemImage: "checkmark.circle") }
-        Button { act.today(task) } label: { Label("Today", systemImage: "sun.max") }
-        Button { act.tomorrow(task) } label: { Label("Tomorrow", systemImage: "arrow.right") }
-        Button { act.weekend(task) } label: { Label("Weekend", systemImage: "calendar") }
-        Button { act.letGo(task) } label: { Label("Let it go", systemImage: "leaf") }
-    }
-}
-
 /// What tapping and holding a task do, from the block's settings.
 struct TaskTouch: ViewModifier {
     let task: TaskItem
@@ -175,7 +176,7 @@ struct TaskTouch: ViewModifier {
     func body(content: Content) -> some View {
         let tappable = Button { run(look.tap) } label: { content.contentShape(Rectangle()) }.buttonStyle(.plain)
         if look.hold == "menu" {
-            tappable.contextMenu { TaskMenu(task: task, act: act) }
+            tappable.modifier(TaskHold(task: task, act: act))
         } else {
             tappable.highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in run(look.hold) })
         }
@@ -209,7 +210,10 @@ struct DesignTaskRow: View {
     var bar: Double? = nil                   // Time left: how much of the longest one this is
     @Environment(\.designLook) private var look
 
-    var body: some View {
+    /// A row can redraw once more after its task is deleted; reading a deleted task stops the app.
+    var body: some View { if task.modelContext != nil { row } }
+
+    private var row: some View {
         HStack(spacing: 6) {
             DoneCircle(task: task, act: act)
             VStack(alignment: .leading, spacing: 5) {
@@ -228,6 +232,7 @@ struct DesignTaskRow: View {
                 }
             }
             .modifier(TaskTouch(task: task, act: act))
+            DateButton(task: task, tint: look.soft)
         }
         .frame(minHeight: 48)
         .draggable(task.id.uuidString)

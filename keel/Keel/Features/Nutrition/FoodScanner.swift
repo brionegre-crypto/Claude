@@ -21,8 +21,9 @@ enum NutritionLog {
     }
 
     @discardableResult
-    static func logMeal(name: String, ingredients: String, facts: NutritionFacts, verdict: DietVerdict, meal: String, ctx: ModelContext) -> FoodEntry {
+    static func logMeal(name: String, ingredients: String, facts: NutritionFacts, verdict: DietVerdict, meal: String, at date: Date = Date(), ctx: ModelContext) -> FoodEntry {
         let e = FoodEntry(name: name, facts: facts, meal: meal, verdict: verdict)
+        e.date = date
         e.tagsRaw = BrainFoods.tags(for: name + " " + ingredients).joined(separator: ",")
         finish(e, ctx: ctx)
         return e

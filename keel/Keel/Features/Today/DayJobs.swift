@@ -172,12 +172,21 @@ struct JobWaypointRow: View {
                         NavigationLink { LazyView(TaskDetailView(task: t)) } label: { Text(t.title).foregroundStyle(DS.Palette.ink).lineLimit(2) }.buttonStyle(.plain)
                         Spacer()
                     }
-                    .padding(.leading, 36).padding(.vertical, 6)
+                    .padding(.leading, 36).padding(.vertical, 6).contentShape(Rectangle())
+                    .modifier(TaskHold(task: t))
                 }
             }
         }
         .overlay(alignment: .bottom) { DashLine().stroke(DS.Palette.inkSoft.opacity(0.45), style: StrokeStyle(lineWidth: 0.7, dash: [3, 3])).frame(height: 1) }
         .contextMenu {
+            Button("Start the first step", systemImage: "play.fill") { if let t = tasks.first { TaskDo.app(ctx).start(t) } }
+            Button("Tick all \(tasks.count)", systemImage: "checkmark.circle") {
+                let all = tasks
+                TaskActions.setDoneMany(all)
+                UndoCenter.shared.offer("\(name) done", undo: { for t in all { _ = TaskActions.setDone(t, false) }; try? ctx.save() })
+            }
+            Button("Move all to tomorrow", systemImage: "sunrise") { TaskDo.app(ctx).allTomorrow(tasks) }
+            Divider()
             Button("Rename", systemImage: "pencil") { newName = name; renaming = true }
             Button("Print as a checklist", systemImage: "printer") { ChecklistPrint.present(title: name, items: tasks.map(\.title)) }
             Button("Split it up again", systemImage: "rectangle.split.3x1") { DayJobs.ungroup(tasks, ctx: ctx) }

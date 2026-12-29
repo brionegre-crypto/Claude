@@ -93,7 +93,7 @@ final class KeelTourUITests: XCTestCase {
         app.terminate(); app.launchArguments += ["-home.chart.style", "voyage"]; app.launch()   // these steps live on the Voyage route view
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         tap(tab("tasks"))
-        tap(app.buttons["Schedule"])                       // Tasks → More menu → Routines
+        tap(app.navigationBars.buttons["More"].firstMatch)                           // Tasks → More menu → Routines
         tap(find("Routines"))
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 8))
         XCTAssertTrue(find("Use “Bedtime” as a routine").waitForExistence(timeout: 5), "Bedtime list not suggested")
@@ -280,6 +280,38 @@ final class KeelTourUITests: XCTestCase {
         if next.waitForExistence(timeout: 3) { next.tap() }
     }
 
+    /// Typing a meal as fast as the keys can go loses nothing, even while suggestions come and go underneath.
+    func testMealBoxKeepsEveryLetter() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        app.open(URL(string: "com.keel.app://tool/body")!)
+        let food = app.buttons.matching(NSPredicate(format: "label == 'Food'")).firstMatch
+        XCTAssertTrue(food.waitForExistence(timeout: 15)); food.tap()
+        let box = app.descendants(matching: .any).matching(identifier: "meal.box").firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 8), "no meal box")
+        box.tap()
+        for t in ["half a dozen wings, mac and cheese and soup", "eggs", " and toast at 8, chicken salad for lunch", "pizza with extra mushrooms and olives", "coffee with milk and two slices of banana bread"] {
+            let before = (box.value as? String) ?? ""
+            let had = before == "What did you eat?" ? "" : before
+            box.typeText(t)
+            let want = (had + t).lowercased()
+            let done = expectation(for: NSPredicate { _, _ in ((box.value as? String) ?? "").lowercased() == want }, evaluatedWith: nil)
+            if XCTWaiter().wait(for: [done], timeout: 4) != .completed { XCTFail("typed “\(want)”, box has “\((box.value as? String) ?? "")”") }
+            box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: want.count + 3))
+        }
+        // Log it, then take it back: Undo has to be reachable on this page, not hidden behind it.
+        box.typeText("half a dozen wings and rice")
+        tap(app.buttons["Log it"].firstMatch)
+        let range = app.descendants(matching: .any).matching(identifier: "meal.range").firstMatch
+        XCTAssertTrue(range.waitForExistence(timeout: 8), "no card")
+        tap(app.navigationBars["Log a meal"].buttons["Log it"])
+        let logged = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] '715 of'")).firstMatch
+        XCTAssertTrue(logged.waitForExistence(timeout: 4), "wings and rice are 715 calories")
+        let undo = app.buttons.matching(identifier: "undo.button").allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(undo, "Undo can't be reached")
+        undo?.tap()
+        XCTAssertTrue(logged.waitForNonExistence(timeout: 5), "Undo didn't take the meal back")
+    }
+
     /// Body → Food: the food actions (Search, Snap meal, Barcode, History) as one calm strip.
     func testFoodActions() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
@@ -318,21 +350,28 @@ final class KeelTourUITests: XCTestCase {
         tap(compass)
         XCTAssertTrue(app.navigationBars["Compass"].waitForExistence(timeout: 5), "Compass didn't open")
         tap(app.navigationBars["Compass"].buttons.element(boundBy: 0))
-        XCTAssertTrue(app.buttons["Settings"].exists, "Settings must stay visible on Today")
-        compass.press(forDuration: 0.8)                                   // hold: Edit Today
-        tap(app.buttons.matching(NSPredicate(format: "label == 'Edit Today'")).firstMatch)
+        XCTAssertTrue(app.buttons["Today settings"].waitForExistence(timeout: 5), "Settings must stay visible on Today")
+        compass.press(forDuration: 0.8)                                   // hold: Edit your cards
+        tap(app.buttons["Edit your cards"].firstMatch)
         let wave = app.switches.matching(NSPredicate(format: "label CONTAINS 'Wave chart'")).firstMatch
         var n = 0
         while !(wave.exists && wave.isHittable) && n < 8 { app.swipeUp(velocity: .slow); n += 1 }
-        wave.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let knob = wave.switches.firstMatch
+        (knob.exists ? knob : wave).tap()
+        XCTAssertEqual(wave.value as? String, "0", "the wave chart switch didn't turn off")
         tap(find("Waypoints shown"))
         tap(app.buttons["3"].firstMatch)
         checkpoint("home2-editor")
         tap(app.buttons["Done"].firstMatch)
         checkpoint("home3-after")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'more waypoints'")).firstMatch.waitForExistence(timeout: 3)
-                      || app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'more waypoints'")).firstMatch.exists,
-                      "waypoint limit didn't apply")
+// The choices stick: open it again and the switch is off and the picker says 3.
+        compass.press(forDuration: 0.8)
+        tap(app.buttons["Edit your cards"].firstMatch)
+        n = 0
+        while !(wave.exists && wave.isHittable) && n < 8 { app.swipeUp(velocity: .slow); n += 1 }
+        XCTAssertEqual(wave.value as? String, "0", "the wave chart came back")
+        let shown = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Waypoints shown'"))
+        XCTAssertTrue(shown.allElementsBoundByIndex.contains { $0.label.contains("3") || ($0.value as? String)?.contains("3") == true }, "waypoint limit didn't apply")
     }
 
     /// Notes: open a page, start editing a line, and see the formatting tools.
@@ -537,7 +576,8 @@ final class KeelTourUITests: XCTestCase {
 
         openTool("checklist")
         XCTAssertTrue(app.navigationBars["Make a checklist"].waitForExistence(timeout: 8), "checklist maker didn't open")
-        let field = app.textFields.firstMatch
+        // Named, not "the first box": the page behind has one too, and while this one opens it can come first.
+        let field = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'What do you need to get done?'")).firstMatch
         tap(field)
         field.typeText("I need to clean out my shed")
         tap(app.buttons["Make my checklist"])
@@ -651,14 +691,35 @@ final class KeelTourUITests: XCTestCase {
         XCTAssertTrue(app.buttons["harbor.action.Focus"].exists && app.buttons["harbor.action.Captain"].exists, "quick actions missing")
         checkpoint("h2-harbor-lower")
         app.swipeDown(); app.swipeDown()
-        app.buttons["Compass"].firstMatch.press(forDuration: 1.0)          // hold Compass: Edit Today
-        tap(app.buttons["Edit Today"].firstMatch)
+        app.buttons["Compass"].firstMatch.press(forDuration: 1.0)          // hold Compass: Edit your cards
+        tap(app.buttons["Edit your cards"].firstMatch)
         XCTAssertTrue(app.navigationBars["Edit Today"].waitForExistence(timeout: 8), "Edit Today didn't open")
-        XCTAssertTrue(app.switches["Use the classic Today"].exists, "no way back to the classic Today")
         checkpoint("h3-edit-tiles")
+        scrollTo(app.switches["Use the classic Today"])
+        XCTAssertTrue(app.switches["Use the classic Today"].exists, "no way back to the classic Today")
         tap(app.navigationBars["Edit Today"].buttons["Done"])
         tap(app.buttons["harbor.start"])
         checkpoint("h4-started")
+    }
+
+    /// The Captain moves a task you name, shows it, and puts it back; a question brings rows you can open.
+    func testCaptain() {
+        openTool("ask")
+        let box = app.descendants(matching: .any)["captain.box"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 10), "the Captain didn't open")
+        checkpoint("cap1-intro")
+        func say(_ s: String) { box.tap(); box.typeText(s); app.buttons["captain.send"].tap() }
+        say("Move my dentist task to tomorrow at 3pm")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Moved “Book dentist appointment” to tomorrow at 3'")).firstMatch.waitForExistence(timeout: 5), "not moved")
+        checkpoint("cap2-moved")
+        app.buttons["captain.undo"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Undone.'")).firstMatch.waitForExistence(timeout: 5), "no undo")
+        say("What should I do next?")
+        let more = app.buttons["Start a 25 minute focus"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "no next steps")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(more.isHittable, "the new answer is hidden")
+        checkpoint("cap3-next")
     }
 
     /// First run (launched with -KeelDemoOnboarding): the welcome tour connects apps and walks through each part of Keel.
@@ -726,6 +787,10 @@ final class KeelTourUITests: XCTestCase {
         job.tap()
         Thread.sleep(forTimeInterval: 1)
         checkpoint("l2-coming-home-open")
+        let anytime = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Anytime'")).firstMatch
+        if !app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My Lineage'")).firstMatch.exists {
+            scrollTo(anytime); anytime.tap()                              // jobs with no time are folded under Anytime
+        }
         let lineage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My Lineage'")).firstMatch
         scrollTo(lineage); lineage.tap()
         Thread.sleep(forTimeInterval: 1)

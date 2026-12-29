@@ -88,7 +88,7 @@ struct ClashesCard: View {
                 .padding(DS.Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { PremiumSurface(tint: DS.Palette.warmth) }
-                .sheet(isPresented: $fixing) { NavigationStack { CalendarAIView() } }
+                .sheet(isPresented: $fixing) { NavigationStack { CalendarAIView().macClose() } }
             }
         }
         .task {

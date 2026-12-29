@@ -71,7 +71,7 @@ struct BoardNow: View {
     @ViewBuilder private func idle(_ day: HomeDay) -> some View {
         let line = DayLine(day)
         if let c = line.current {
-            Button { AppRouter.shared.tab = .calendar } label: { words("Now, until \(DayLine.clock(c.start + c.minutes))", c.title, c.note ?? "") }.buttonStyle(.plain)
+            Button { AppRouter.shared.tab = .calendar } label: { words("Now, until \(DayLine.clock(c.start + c.minutes))", c.title, c.note ?? "") }.buttonStyle(.plain).modifier(LineHold(item: c, act: act))
             Spacer(minLength: 0)
             big(max(0, c.start + c.minutes - DayLine.minute(Date())), "min left")
         } else if let t = NowPick.task(day, line) {
@@ -226,13 +226,7 @@ struct BoardDay: View {
     }
 
     private func gapView(_ g: DaySpan, _ line: DayLine) -> some View {
-        let room = g.end - g.start
-        let fits = line.anytime.filter { ADHDCoach.minutes($0) <= room }.prefix(8)
-        return Menu {
-            if fits.isEmpty { Text("No open task fits here") }
-            ForEach(Array(fits)) { t in Button("\(t.title), \(DayMath.length(ADHDCoach.minutes(t)))") { act.place(t, at: g.start) } }
-            Button("New…", systemImage: "plus") { AppRouter.shared.showCapture = true }
-        } label: {
+        Menu { GapMenu(gap: g, fits: line.anytime, act: act) } label: {
             Text(DayLine.gapText(g)).font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DS.Palette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
@@ -245,9 +239,9 @@ struct BoardDay: View {
     @ViewBuilder private func block(_ i: LineItem, now: Int, room: CGFloat) -> some View {
         let face = label(i, over: i.start + i.minutes <= now, room: room)
         switch i.kind {
-        case .task(let t): Button { act.open(t) } label: { face }.buttonStyle(.plain).contextMenu { TaskMenu(task: t, act: act) }.draggable(t.id.uuidString)
-        case .routine(let r): Button { RoutineLaunch.shared.start(r.id) } label: { face }.buttonStyle(.plain)
-        case .event: Button { AppRouter.shared.tab = .calendar } label: { face }.buttonStyle(.plain)
+        case .task(let t): Button { act.open(t) } label: { face }.buttonStyle(.plain).modifier(TaskHold(task: t, act: act)).draggable(t.id.uuidString)
+        case .routine(let r): Button { RoutineLaunch.shared.start(r.id) } label: { face }.buttonStyle(.plain).modifier(RoutineLongPress(routine: r))
+        case .event(let e): Button { AppRouter.shared.tab = .calendar } label: { face }.buttonStyle(.plain).modifier(EventHold(entry: e))
         }
     }
     private func label(_ i: LineItem, over: Bool, room: CGFloat) -> some View {
@@ -298,7 +292,7 @@ struct BoardTasks: View {
         }
         .onAppear(perform: loadTop3)
         .onChange(of: day?.now) { loadTop3() }
-        .sheet(isPresented: $picking, onDismiss: loadTop3) { NavigationStack { KitTop3View() } }
+        .sheet(isPresented: $picking, onDismiss: loadTop3) { NavigationStack { KitTop3View().macClose() } }
     }
 
     @ViewBuilder private var topRows: some View {
@@ -341,6 +335,7 @@ struct BoardTasks: View {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                DateButton(task: t).frame(height: 30)
             }
             .padding(.vertical, 6)
             Rectangle().fill(DS.Palette.ink.opacity(0.07)).frame(height: 1)
@@ -364,7 +359,7 @@ struct BoardTasks: View {
             }
             .frame(minHeight: 34).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("\(t.title), done. Press to undo")
+        .buttonStyle(.plain).contextMenu { DoneMenu(task: t, act: act) }.accessibilityLabel("\(t.title), done. Press to undo")
     }
 
     private func add() {

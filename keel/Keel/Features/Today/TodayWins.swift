@@ -85,6 +85,10 @@ struct PinnedEmailsCard: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { open = e } label: { Label("Open", systemImage: "envelope.open") }
+                        Button { e.isPinned = false; try? ctx.save(); store.load(ctx); Haptics.tap() } label: { Label("Unpin", systemImage: "pin.slash") }
+                    }
                 }
             }
             .padding(DS.Space.m)

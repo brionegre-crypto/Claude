@@ -68,10 +68,13 @@ enum FoodAI {
     portion is a guess.
     """
 
-    static func breakdown(_ text: String, ctx: ModelContext) async -> Breakdown? {
+    static var lastError = ""
+    /// `whole`: everything that was eaten, when `text` is only the foods still to work out.
+    static func breakdown(_ text: String, whole: String? = nil, ctx: ModelContext) async -> Breakdown? {
         guard isAvailable else { return nil }
         let s = LanguageModelSession(instructions: breakdownRules)
-        return try? await s.respond(to: "Meal: \(text)\nAbout the person: \(context(ctx: ctx))", generating: Breakdown.self).content
+        do { return try await s.respond(to: "Meal: \(text)" + (whole.map { "\nOnly break down that. It was eaten as part of: \($0)" } ?? ""), generating: Breakdown.self).content }
+        catch { lastError = "\(error)"; return nil }
     }
 
     /// "Only half", "no cheese", "make it a large", "split it with my sister": the same meal, changed.

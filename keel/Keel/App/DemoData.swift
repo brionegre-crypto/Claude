@@ -86,8 +86,10 @@ enum DemoData {
         try? ctx.delete(model: Note.self)
         try? ctx.delete(model: EmailMessage.self)
         try? ctx.delete(model: MailAccount.self)
+        try? ctx.delete(model: FoodEntry.self)
         try? ctx.save()
         let d = UserDefaults.standard
+        [Fridge.key, MealHabits.key, FoodSpread.key, MealGap.key].forEach { d.removeObject(forKey: $0) }
         for key in d.dictionaryRepresentation().keys where key.hasPrefix("routinefit.") || key.hasPrefix("routines.") || key == RoutineStore.key {
             d.removeObject(forKey: key)
         }

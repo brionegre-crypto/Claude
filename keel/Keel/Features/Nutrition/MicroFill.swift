@@ -16,6 +16,7 @@ enum MicroFill {
 
     /// Fills in one entry if it has no vitamin data yet.
     static func fill(_ e: FoodEntry, grams: Double? = nil, ctx: ModelContext) async {
+        guard !e.isDeleted, e.modelContext != nil else { return }      // undone before this began: touching it would crash
         guard e.facts.micros?.isEmpty ?? true, (e.facts.calories ?? 0) > 5 else { return }
         guard let per = await lookup(e.name) else { return }
         guard !e.isDeleted, e.modelContext != nil else { return }      // undone while the lookup was out

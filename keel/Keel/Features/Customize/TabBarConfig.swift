@@ -115,13 +115,22 @@ struct HiddenSection: Identifiable { let id: String }
 struct HiddenSectionSheet: View {
     let sectionId: String
     @Environment(\.dismiss) private var dismiss
+    /// Done has a strip of its own above the page. It used to be an X pinned over the page's top corner, where it sat
+    /// on the gear and the page's other buttons.
     var body: some View {
-        TabBarConfig.screen(sectionId)
-            .overlay(alignment: .topTrailing) {
-                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).symbolRenderingMode(.hierarchical) }
-                    .padding(.top, 6).padding(.trailing, 16)
-                    .accessibilityLabel("Close")
+        VStack(spacing: 0) {
+            HStack {
+                Text("Not in your menu bar").font(.footnote).foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
+                Spacer(minLength: 12)
+                Button { dismiss() } label: { Text("Done").fontWeight(.semibold).frame(minWidth: 44, minHeight: 32).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundStyle(DS.Palette.accent)
+                    .keyboardShortcut(.cancelAction)
             }
+            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
+            TabBarConfig.screen(sectionId)
+        }
+        .overlay(alignment: .bottom) { UndoToast(lift: 24) }          // the main screen's is behind this page
+        .background(DS.Palette.canvas)
     }
 }
 

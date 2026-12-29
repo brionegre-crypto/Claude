@@ -292,7 +292,7 @@ struct NoteEditor: View {
                 }
             }
         } message: { Text("It stays in Recently deleted for 30 days, so you can bring it back.") }
-        .sheet(item: $personSheet) { p in NavigationStack { PersonPageView(person: p) } }
+        .sheet(item: $personSheet) { p in NavigationStack { PersonPageView(person: p).macClose() } }
         .sheet(item: $pastePreview) { p in
             PastePreviewSheet(preview: p) { blocks in insertPasted(blocks, at: p.blockId, keeping: p.keeping) }
         }

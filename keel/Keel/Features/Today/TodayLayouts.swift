@@ -121,7 +121,7 @@ struct TodayLayoutHost: View {
     @ViewBuilder private var content: some View {
         switch layout {
         case .clearDay, .timeLeft, .plainWords:
-            DesignedToday(design: layout.design ?? .clearDay, day: day, act: TaskDo(ctx: ctx, start: { startFocus($0) }, open: { opened = $0 }), cards: cards, lead: lead, splitInto: splitInto)
+            DesignedToday(design: layout.design ?? .clearDay, day: day, act: act, cards: cards, lead: lead, splitInto: splitInto)
         default: arranged
         }
     }
@@ -223,6 +223,7 @@ struct TodayLayoutHost: View {
 
     // MARK: Actions
 
+    private var act: TaskDo { TaskDo(ctx: ctx, start: { startFocus($0) }, open: { opened = $0 }) }
     private func done(_ t: TaskItem) {
         _ = TaskActions.setDone(t, true)
         try? ctx.save()
@@ -258,15 +259,10 @@ struct TodayLayoutHost: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if let t = e.task { DateButton(task: t).frame(height: 28) }
         }
-        .contextMenu {
-            if let t = e.task {
-                Button { opened = t } label: { Label("Open", systemImage: "arrow.up.right") }
-                Button { done(t) } label: { Label("Done", systemImage: "checkmark.circle") }
-                Button { startFocus(t) } label: { Label("Focus on it", systemImage: "timer") }
-                Button { tomorrow(t) } label: { Label("Tomorrow", systemImage: "arrow.right") }
-            }
-        }
+        .contentShape(Rectangle())
+        .modifier(EntryHold(entry: e, act: act))
     }
 
     private func rows(_ list: [HomeDay.Entry], limit: Int = 6, empty: String = "Nothing here.") -> some View {
@@ -283,6 +279,8 @@ struct TodayLayoutHost: View {
             ForEach(day.doneTasks.prefix(limit)) { t in
                 Label(t.title, systemImage: "checkmark.circle.fill").font(DS.Font.body).foregroundStyle(DS.Palette.inkSoft)
                     .strikethrough().lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .contextMenu { DoneMenu(task: t, act: act) }
             }
         }
     }
@@ -356,6 +354,7 @@ struct TodayLayoutHost: View {
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+                .modifier(EntryHold(entry: n, act: act))
                 Text(n.time.map { "At " + $0.formatted(date: .omitted, time: .shortened) } ?? "Whenever you're ready")
                     .font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
             } else {
@@ -412,6 +411,7 @@ struct TodayLayoutHost: View {
                     Text(e.title).font(.system(size: 32, weight: .bold, design: .rounded)).foregroundStyle(DS.Palette.ink).multilineTextAlignment(.center)
                 }
                 .buttonStyle(.plain)
+                .modifier(TaskHold(task: t, act: act))
                 Text(time(e)).foregroundStyle(DS.Palette.inkSoft)
                 VStack(spacing: 10) {
                     Button { done(t) } label: { Label("Done", systemImage: "checkmark").frame(maxWidth: 280) }.buttonStyle(.borderedProminent).controlSize(.large)
@@ -461,6 +461,7 @@ struct TodayLayoutHost: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DS.Palette.elevated, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .modifier(TaskHold(task: t, act: act))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10)], spacing: 10) {
                     lane("Done", "checkmark", "1") { done(t) }
                     lane("Focus", "timer", "2") { startFocus(t) }

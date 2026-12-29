@@ -90,7 +90,7 @@ struct TodayView: View {
     private func cardsOnly(_ cards: [TodayCard]) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             ForEach(cards) { c in
-                if c == .upNext { if !upNextEvents.isEmpty { upNext } } else { card(c) }
+                Group { if c == .upNext { if !upNextEvents.isEmpty { upNext } } else { card(c) } }.modifier(StackCardHold(module: HomeModule.allCases.first { $0.classic == c }))
             }
         }
         .sheet(isPresented: $showRitual) { ShutdownRitualView() }
@@ -402,7 +402,8 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 Text("JUST ONE THING").font(DS.Font.caption).foregroundStyle(DS.Palette.focus)
                 if let t = nextThing {
-                    Text(t.title).font(DS.Font.title)
+                    Text(t.title).font(DS.Font.title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .modifier(TaskHold(task: t))
                     let why = ADHDCoach.reason(t)
                     if !why.isEmpty { Label(why, systemImage: "lightbulb").font(DS.Font.caption).foregroundStyle(DS.Palette.focus) }   // why this one
                     if let step = t.microSteps.first(where: { !$0.done }) {
@@ -486,6 +487,8 @@ struct TodayView: View {
                         TimelineView(.everyMinute) { _ in Text(e.startDate <= Date() ? "Now" : Self.untilLabel(e.startDate)) }
                     }.font(DS.Font.caption).foregroundStyle(DS.Palette.meeting)
                 }
+                .contentShape(Rectangle())
+                .modifier(CalendarEventHold(event: e))
             }
         }
     }

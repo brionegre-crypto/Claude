@@ -234,7 +234,12 @@ struct CaptureButton: View {
     var body: some View {
         ZStack {
             Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)      // always here, so it hears the keyboard come and go
-            if on && !router.chromeHidden && !keyboardUp && !Binnacle.isOn {      // the Binnacle's Log button replaces it
+            if MacDesk.isOn {
+                // Mac: the Log field in the top bar does this. A floating button sat on top of whatever page was open
+                // (the day column, a page's own buttons), so only its shortcut stays.
+                Button("Capture anything") { open = true }.keyboardShortcut("k", modifiers: [.command, .shift])
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true).frame(width: 1, height: 1)
+            } else if on && !router.chromeHidden && !keyboardUp && !Binnacle.isOn {      // the Binnacle's Log button replaces it
                 Button { open = true; Haptics.tap() } label: {
                     Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(.white)
                         .frame(width: 50, height: 50)
@@ -380,7 +385,7 @@ struct ConnectedStrip: View {
             LinkAnythingPicker { k in KeelLinks.add(key, k, ctx: ctx); refresh(); linking = false }
         }
         .sheet(item: $open) { CanvasRefSheet(target: $0) }
-        .sheet(item: $openNote) { n in NavigationStack { NoteOrCanvas(note: n) } }
+        .sheet(item: $openNote) { n in NavigationStack { NoteOrCanvas(note: n).macClose() } }
     }
 
     /// Looked up once (not on every redraw).

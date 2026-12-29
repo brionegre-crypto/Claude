@@ -634,6 +634,7 @@ private struct CalmEventBand: View {
         .foregroundStyle(DS.Palette.inkSoft)
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(DS.Palette.ink.opacity(0.06), in: .rect(cornerRadius: 10))
+        .modifier(EventHold(entry: entry))
         .accessibilityElement(children: .combine)
     }
 }
@@ -644,7 +645,10 @@ struct CalmTaskRow: View {
     @Environment(\.modelContext) private var ctx
     @State private var ticked = false
 
-    var body: some View {
+    /// A row can redraw once more after its task is deleted; reading a deleted task stops the app.
+    var body: some View { if task.modelContext != nil { row } }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Button(action: tick) {
                 ZStack {
@@ -668,15 +672,11 @@ struct CalmTaskRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            DateButton(task: task).frame(height: 24)
         }
         .padding(.vertical, 9)
-        .contextMenu {
-            Button { NowTimer.start(task, ctx: ctx); try? ctx.save(); AppRouter.shared.showFocus = true } label: { Label("Start focus", systemImage: "play.fill") }
-            Button(action: tick) { Label("Done", systemImage: "checkmark.circle") }
-            Button {
-                TaskActions.reschedule(task, to: Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()); try? ctx.save()
-            } label: { Label("Later (tomorrow)", systemImage: "arrow.uturn.right") }
-        }
+        .contentShape(Rectangle())
+        .modifier(TaskHold(task: task))
     }
 
     private func tick() {

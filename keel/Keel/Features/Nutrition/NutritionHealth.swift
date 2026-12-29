@@ -95,7 +95,10 @@ enum NutritionHealth {
         guard !samples.isEmpty else { return }
         let meal = HKCorrelation(type: HKCorrelationType(.food), start: e.date, end: e.date, objects: samples, metadata: meta)
         do {
+            let id = e.id
             try await store.save(meal)
+            // Undone while Health was saving: take it back out there too.
+            guard !e.isDeleted, e.modelContext != nil else { await remove(id); return }
             e.savedToHealth = true
         } catch {}
     }

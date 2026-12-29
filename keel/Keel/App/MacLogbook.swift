@@ -430,7 +430,7 @@ struct MacTodayPage: View {
         .background(DS.Palette.canvas)
         .onAppear { loadTop3(); loadEvents(); loadJotted() }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in loadEvents() }
-        .sheet(isPresented: $pickingTop3, onDismiss: loadTop3) { NavigationStack { KitTop3View() } }
+        .sheet(isPresented: $pickingTop3, onDismiss: loadTop3) { NavigationStack { KitTop3View().macClose() } }
     }
 
     private var pageTitle: some View {

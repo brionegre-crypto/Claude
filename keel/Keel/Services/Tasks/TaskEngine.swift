@@ -313,8 +313,14 @@ enum TaskAlerts {
         guard fire > Date() else { return }
         if TaskAlarms.wanted(t) && t.hasDueTime {
             // Full-screen alarm instead of a banner; if it can't be set, the notification still goes out.
-            let alertId = id(t)
-            Task { if !(await TaskAlarms.schedule(t, at: fire)) { add(t, at: fire, id: alertId) } }
+            // Written out now: the task can be deleted (or the change undone) while iOS sets the alarm, and reading a
+            // deleted task stops the app.
+            let taskId = t.id, banner = request(t, at: fire, id: id(t))
+            Task {
+                let rings = await TaskAlarms.schedule(t, at: fire)
+                guard t.modelContext != nil, !t.isDeleted else { TaskAlarms.cancel(id: taskId); return }
+                if !rings { post(banner) }
+            }
         } else {
             add(t, at: fire, id: id(t))
         }
@@ -351,6 +357,12 @@ enum TaskAlerts {
     }
 
     private static func add(_ t: TaskItem, at fire: Date, id: String) {
+        post(request(t, at: fire, id: id))
+    }
+
+    private static func post(_ r: UNNotificationRequest) { UNUserNotificationCenter.current().addKeel(r) }
+
+    private static func request(_ t: TaskItem, at fire: Date, id: String) -> UNNotificationRequest {
         let c = UNMutableNotificationContent()
         c.title = t.title
         var body = t.dueDate.map { dueText($0, hasTime: t.hasDueTime, seen: fire) } ?? "Reminder"
@@ -361,8 +373,7 @@ enum TaskAlerts {
         c.userInfo = ["taskId": t.id.uuidString]
         KeelAlerts.urgent(c, relevance: t.priority == .high ? 1 : 0.8)
         let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-        UNUserNotificationCenter.current().addKeel(UNNotificationRequest(
-            identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+        return UNNotificationRequest(identifier: id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
     }
 
     /// The task is finished or going away: nothing about it goes off again.
@@ -652,6 +663,8 @@ enum QuickAdd {
         // Dates and times ("tomorrow 5pm", "Friday", "Dec 3 at 9")
         let parsed = NaturalDate.parse(text.trimmingCharacters(in: .whitespaces))
         r.title = parsed.title.trimmingCharacters(in: .whitespaces)
+        // "Call Dana at 5pm": the time takes its "at" with it.
+        if parsed.date != nil, let r2 = r.title.range(of: #"\s+(at|on|by|due)$"#, options: opts) { r.title.removeSubrange(r2) }
         if r.title.isEmpty { r.title = input }
         r.dueDate = parsed.date
 
@@ -826,6 +839,8 @@ final class NextSkip {
     static let shared = NextSkip()
     private(set) var revision = 0
     private var key: String { "next.skip." + ISO8601DateFormatter.dateOnly.string(from: Date()) }
+    /// Today works itself out again (an event moved, your energy changed).
+    func touch() { revision += 1 }
     var ids: Set<UUID> { Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:))) }
     func add(_ id: UUID) {
         var s = UserDefaults.standard.stringArray(forKey: key) ?? []

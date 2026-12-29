@@ -11,7 +11,7 @@ final class UndoCenter {
     private var timer: Task<Void, Never>?
 
     /// `commit` runs after the undo window closes (e.g. archive on the mail server); `undo` restores.
-    func offer(_ message: String, seconds: Double = 4, undo: @escaping () -> Void, commit: (() -> Void)? = nil) {
+    func offer(_ message: String, seconds: Double = 5, undo: @escaping () -> Void, commit: (() -> Void)? = nil) {
         finish()
         self.message = message
         self.undo = undo
@@ -63,18 +63,20 @@ final class UndoCenter {
 }
 
 struct UndoToast: View {
+    /// Room for the floating tab bar; pages opened over it need less.
+    var lift: CGFloat = 110
     @State private var center = UndoCenter.shared
     var body: some View {
         if let message = center.message {
             HStack {
                 Text(message).font(DS.Font.body).lineLimit(1)
                 Spacer()
-                if center.hasUndo { Button("Undo") { center.performUndo() }.font(DS.Font.headline) }
+                if center.hasUndo { Button("Undo") { center.performUndo() }.font(DS.Font.headline).accessibilityIdentifier("undo.button") }
             }
             .padding(.horizontal, DS.Space.m).padding(.vertical, 12)
             .glassEffect(.regular, in: Capsule())
             .padding(.horizontal)
-            .padding(.bottom, 110)
+            .padding(.bottom, lift)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

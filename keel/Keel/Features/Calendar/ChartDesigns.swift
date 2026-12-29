@@ -55,18 +55,18 @@ enum CalendarLayout: String, DesignOption {
         var l = DesignLook(KeelDesign(rawValue: rawValue) ?? .clearDay, dark: dark)
         switch self {
         case .monthMap:
-            l.page = dark ? c(0x14121F) : c(0xF8F7FC); l.ink = dark ? c(0xF1EFFA) : c(0x1E1A33); l.soft = dark ? c(0xAFA9C9) : c(0x625D7A)
-            l.card = dark ? c(0x201D30) : .white; l.line = dark ? c(0x3A3553) : c(0xDDD8EE)
+            l.page = dark ? c(0x14121F) : .white; l.ink = dark ? c(0xF1EFFA) : c(0x1E1A33); l.soft = dark ? c(0xAFA9C9) : c(0x625D7A)
+            l.card = dark ? c(0x201D30) : c(0xF5F6F8); l.line = dark ? c(0x3A3553) : c(0xDDD8EE)
             l.accent = dark ? c(0x9C8BF0) : c(0x5B45C9); l.onAccent = dark ? c(0x15102B) : .white
             l.pale = dark ? c(0x2B2645) : c(0xE6E1F8); l.fill = dark ? c(0x4A3F85) : c(0xB7A9EC); l.face = .default
         case .dropIn:
-            l.page = dark ? c(0x0D1819) : c(0xF2F7F6); l.ink = dark ? c(0xE9F3F1) : c(0x10282B); l.soft = dark ? c(0x9DB6B4) : c(0x4B6467)
-            l.card = dark ? c(0x182627) : .white; l.line = dark ? c(0x2F4344) : c(0xCFDEDC)
+            l.page = dark ? c(0x0D1819) : .white; l.ink = dark ? c(0xE9F3F1) : c(0x10282B); l.soft = dark ? c(0x9DB6B4) : c(0x4B6467)
+            l.card = dark ? c(0x182627) : c(0xF5F6F8); l.line = dark ? c(0x2F4344) : c(0xCFDEDC)
             l.accent = dark ? c(0x4FC1BA) : c(0x0F7F7A); l.onAccent = dark ? c(0x06201F) : .white
             l.pale = dark ? c(0x1C3334) : c(0xDCEBE9); l.fill = dark ? c(0x235150) : c(0xA9D5D1); l.face = .default
         case .dayRing:
-            l.page = dark ? c(0x17141F) : c(0xF6F4FA); l.ink = dark ? c(0xF4EFE6) : c(0x201B2E); l.soft = dark ? c(0xB3AEBF) : c(0x635D75)
-            l.card = dark ? c(0x28233A) : .white; l.line = dark ? c(0x3A3449) : c(0xDDD8E6)
+            l.page = dark ? c(0x17141F) : .white; l.ink = dark ? c(0xF4EFE6) : c(0x201B2E); l.soft = dark ? c(0xB3AEBF) : c(0x635D75)
+            l.card = dark ? c(0x28233A) : c(0xF5F6F8); l.line = dark ? c(0x3A3449) : c(0xDDD8E6)
             l.accent = dark ? c(0xFFC24B) : c(0x8A5A00); l.onAccent = dark ? c(0x2B1D00) : .white
             l.pale = dark ? c(0x2B2638) : c(0xE4DFEE); l.fill = dark ? c(0x453C63) : c(0xCFC4EA); l.face = .default
         default: break

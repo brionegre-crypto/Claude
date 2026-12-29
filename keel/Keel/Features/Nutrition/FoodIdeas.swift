@@ -120,7 +120,7 @@ enum FoodIdeas {
     /// Every food Keel knows: the seasonal produce table first (it has the months), then the rest of the catalog.
     static let pool: [CatalogFood] = {
         var seen = Set(produce.map { $0.food.name.lowercased() })
-        return produce.map(\.food) + FoodCatalog.all.filter { seen.insert($0.name.lowercased()).inserted }
+        return produce.map(\.food) + FoodCatalog.core.filter { seen.insert($0.name.lowercased()).inserted }
     }()
 
     static func answer(_ q: Question, eaten: NutritionFacts, proteinGoal: Double, limit: Int = 40) -> (ideas: [Idea], hidden: Int) {

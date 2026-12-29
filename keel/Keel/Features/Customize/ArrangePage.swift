@@ -105,7 +105,23 @@ struct ArrangePage<Content: View>: View {
     }
 
     @ViewBuilder private func part(_ id: String) -> some View {
+        if editing { bare(id) } else if let p = piece(id), !p.half { content(id) } else { bare(id).contextMenu { menu(id) } }
+    }
+    @ViewBuilder private func bare(_ id: String) -> some View {
         if piece(id) != nil { content(id) } else { PageCardView(card: PageCard(id)) }
+    }
+    /// Holding a card: move or hide it without opening Edit page.
+    private func menu(_ id: String) -> some View {
+        let ids = list
+        return CardMenu(title: name(id), up: ids.first == id ? nil : { quick(Arrange.moved(ids, id, by: -1), "Card moved") },
+                        down: ids.last == id ? nil : { quick(Arrange.moved(ids, id, by: 1), "Card moved") },
+                        hide: { quick(ids.filter { $0 != id }, "Card hidden") }, edit: { arranger.begin(key) })
+    }
+    private func quick(_ ids: [String], _ said: String) {
+        let old = raw
+        withAnimation(DS.spring) { raw = Arrange.encode(ids) }
+        Haptics.tap()
+        UndoCenter.shared.offer(said, undo: { withAnimation(DS.spring) { raw = old } })
     }
 
     private var bar: some View {

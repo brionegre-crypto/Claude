@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import EventKit
 
 /// Today in Clear day, Time left or Plain words.
 struct DesignedToday: View {
@@ -107,6 +108,9 @@ private struct NowCard: View {
         .foregroundStyle(look.onAccent)
         .padding(18)
         .background(look.accent, in: .rect(cornerRadius: 26))
+        .contentShape(.rect(cornerRadius: 26))
+        .modifier(HoldAnywhere(task: task, act: act))
+        .overlay(alignment: .topTrailing) { DateButton(task: task, tint: look.onAccent).padding(.top, 6).padding(.trailing, 12) }
         .accessibilityElement(children: .contain)
     }
 
@@ -119,9 +123,9 @@ private struct NowCard: View {
         Button(action: go) {
             HStack(spacing: 6) {
                 if let icon, !look.noIcon { Image(systemName: icon) }
-                Text(t)
+                Text(t).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .font(look.font(.headline)).padding(.horizontal, strong ? 22 : 16).frame(minHeight: 46)
+            .font(look.font(.headline)).padding(.horizontal, strong ? 20 : 14).frame(minHeight: 46)
             .foregroundStyle(strong ? look.accent : look.onAccent)
             .background(strong ? look.onAccent : look.onAccent.opacity(0.13), in: Capsule())
         }
@@ -159,9 +163,11 @@ private struct LineBlock: View {
 
     var body: some View {
         switch item.kind {
-        case .task(let t): face.modifier(TaskTouch(task: t, act: act)).draggable(t.id.uuidString)
+        case .task(let t):
+            face.modifier(TaskTouch(task: t, act: act)).draggable(t.id.uuidString)
+                .overlay(alignment: .topTrailing) { DateButton(task: t, tint: look.kind(item.color).text).padding(.trailing, 6) }
         case .routine(let r): Button { RoutineLaunch.shared.start(r.id); Haptics.tap() } label: { face }.buttonStyle(.plain).modifier(RoutineLongPress(routine: r))
-        case .event: Button { AppRouter.shared.tab = .calendar; Haptics.tap() } label: { face }.buttonStyle(.plain).accessibilityHint("Opens your calendar")
+        case .event(let e): Button { AppRouter.shared.tab = .calendar; Haptics.tap() } label: { face }.buttonStyle(.plain).modifier(EventHold(entry: e)).accessibilityHint("Opens your calendar")
         }
     }
 
@@ -174,7 +180,8 @@ private struct LineBlock: View {
                 Text(second).font(look.font(.footnote)).lineLimit(2).opacity(0.9)
             }
             Spacer(minLength: 0)
-            if !look.noIcon { Image(systemName: item.icon).font(.body.weight(.semibold)).accessibilityHidden(true) }
+            if case .task = item.kind { Color.clear.frame(width: 28, height: 1) }
+            else if !look.noIcon { Image(systemName: item.icon).font(.body.weight(.semibold)).accessibilityHidden(true) }
         }
         .foregroundStyle(c.text)
         .padding(12)
@@ -201,17 +208,10 @@ private struct GapBlock: View {
 
     var body: some View {
         let room = gap.end - gap.start
-        let list = fits.filter { ADHDCoach.minutes($0) <= room }.prefix(8)
         HStack {
             Text(DayLine.gapText(gap)).font(look.font(.subheadline)).foregroundStyle(look.soft)
             Spacer()
-            Menu {
-                if list.isEmpty { Text("No open task fits here") }
-                ForEach(Array(list)) { t in
-                    Button("\(t.title), \(DayMath.length(ADHDCoach.minutes(t)))") { act.place(t, at: gap.start) }
-                }
-                Button { AppRouter.shared.showCapture = true } label: { Label("New", systemImage: "plus") }
-            } label: {
+            Menu { GapMenu(gap: gap, fits: fits, act: act) } label: {
                 Image(systemName: "plus").font(.body.weight(.semibold)).foregroundStyle(look.ink).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Put something at \(DayLine.clock(gap.start))")
@@ -221,6 +221,10 @@ private struct GapBlock: View {
         .background(over ? look.pale : .clear, in: .rect(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(over ? look.accent : look.line, style: StrokeStyle(lineWidth: 1.4, dash: [6, 5])))
         .contentShape(Rectangle())
+        .contextMenu { GapMenu(gap: gap, fits: fits, act: act) } preview: {
+            Text(DayLine.gapText(gap)).font(.title3.weight(.semibold)).foregroundStyle(DS.Palette.ink)
+                .padding(18).frame(width: 320, alignment: .leading).background(DS.Palette.elevated)
+        }
         .dropDestination(for: String.self) { ids, _ in
             guard let t = act.find(ids) else { return false }
             act.place(t, at: gap.start)
@@ -230,6 +234,23 @@ private struct GapBlock: View {
 }
 
 // MARK: - Time left
+
+/// The whole card answers a hold, unless you gave holding a job of its own.
+private struct HoldAnywhere: ViewModifier {
+    let task: TaskItem
+    let act: TaskDo
+    @Environment(\.designLook) private var look
+    func body(content: Content) -> some View { if look.hold == "menu" { content.modifier(TaskHold(task: task, act: act)) } else { content } }
+}
+/// The sentence is about the meeting you're in, or the task to do.
+private struct SentenceHold: ViewModifier {
+    let line: DayLine
+    let task: TaskItem?
+    let act: TaskDo
+    func body(content: Content) -> some View {
+        if let c = line.current { content.modifier(LineHold(item: c, act: act)) } else if let task { content.modifier(TaskHold(task: task, act: act)) } else { content }
+    }
+}
 
 /// "40 minutes until Team sync", on a page that empties as the time goes.
 struct CountdownBlock: View {
@@ -268,6 +289,7 @@ struct CountdownBlock: View {
         }
         .clipShape(.rect(cornerRadius: 28))
         .animation(look.still ? nil : .easeInOut(duration: 0.8), value: t.minutes)
+        .modifier(LineHold(item: line.current ?? line.next, act: nil))
         .accessibilityElement(children: .combine)
     }
 }
@@ -324,8 +346,8 @@ private struct LineText: View {
             } else {
                 RoundedRectangle(cornerRadius: 2).fill(look.kind(item.color).solid).frame(width: 4, height: 30).padding(.horizontal, 16)
                 if case .routine(let r) = item.kind {
-                    Button { RoutineLaunch.shared.start(r.id) } label: { words }.buttonStyle(.plain)
-                } else { words }
+                    Button { RoutineLaunch.shared.start(r.id) } label: { words }.buttonStyle(.plain).modifier(RoutineLongPress(routine: r))
+                } else { words.modifier(LineHold(item: item, act: act)) }
             }
         }
         .frame(minHeight: 46)
@@ -344,7 +366,7 @@ private struct LineText: View {
 private struct TomorrowLines: View {
     @Environment(\.designLook) private var look
     @State private var lines: [Line] = []
-    struct Line: Identifiable { let id: String; let title: String; let time: String }
+    struct Line: Identifiable { let id: String; let title: String; let time: String; let event: EKEvent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -356,7 +378,8 @@ private struct TomorrowLines: View {
                     Spacer()
                     Text(l.time).font(look.font(.footnote)).monospacedDigit().foregroundStyle(look.soft)
                 }
-                .frame(minHeight: 36)
+                .frame(minHeight: 36).contentShape(Rectangle())
+                .modifier(CalendarEventHold(event: l.event))
             }
         }
         .task {
@@ -366,7 +389,7 @@ private struct TomorrowLines: View {
             let events = CalendarService.shared.events(from: from, to: to).filter { !$0.isAllDay && CalendarRoles.shows($0) }
                 .sorted { $0.startDate < $1.startDate }
             lines = events.prefix(3).map { e in
-                Line(id: e.eventIdentifier ?? UUID().uuidString, title: e.title ?? "Event", time: e.startDate.formatted(date: .omitted, time: .shortened))
+                Line(id: e.eventIdentifier ?? UUID().uuidString, title: e.title ?? "Event", time: e.startDate.formatted(date: .omitted, time: .shortened), event: e)
             }
         }
     }
@@ -388,7 +411,8 @@ private struct SentenceBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(words).font(look.font(.largeTitle, .semibold)).foregroundStyle(look.ink).multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .modifier(SentenceHold(line: line, task: evening ? nil : task, act: act))
             if evening { night } else if let task { morning(task) }
         }
         .padding(.vertical, 6)
@@ -503,6 +527,7 @@ private struct CareBlock: View {
             chip("drop", "\(Drinks.format(water)) of \(Drinks.format(Drinks.goal))", .event)
         }
         .buttonStyle(.plain).accessibilityLabel("Water, \(Drinks.format(water)) of \(Drinks.format(Drinks.goal)). Adds a glass.")
+        .contextMenu { WaterMenu { water = Drinks.waterToday } }
         if !meds.isEmpty {
             Menu {
                 ForEach(due) { d in
@@ -516,6 +541,7 @@ private struct CareBlock: View {
         }
         if let tide = BodyEngine.shared.today?.tide {
             NavigationLink { LazyView(BodyView()) } label: { chip("water.waves", "Tide \(tide)", .personal) }.buttonStyle(.plain)
+                .contextMenu { EnergyMenu() }
         }
     }
 
@@ -554,7 +580,10 @@ struct DoneBlock: View {
                     }
                     .buttonStyle(.plain).accessibilityLabel("Mark \(t.title) not done")
                     Text(t.title).font(look.font(.body)).strikethrough().foregroundStyle(look.soft).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
+                .contentShape(Rectangle())
+                .contextMenu { DoneMenu(task: t, act: act) }
             }
         }
     }
@@ -565,6 +594,7 @@ private struct CardsBlock: View {
     let cards: AnyView
     @AppStorage("design.cards.open") private var open = false
     @Environment(\.designLook) private var look
+    @Environment(\.blockMenu) private var menu
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button { withAnimation(DS.spring) { open.toggle() } } label: {
@@ -577,6 +607,7 @@ private struct CardsBlock: View {
                 .background(look.card, in: .rect(cornerRadius: 16)).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityHint(open ? "Folds them away" : "Shows them")
+            .modifier(HeadingHold(menu: menu))
             if open { cards }
         }
     }

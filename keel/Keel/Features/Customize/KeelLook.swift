@@ -9,6 +9,11 @@ enum KeelLook: String, CaseIterable, Identifiable {
     case chart, helm, tide, logbook, flags, lighthouse, panel
     case standard, paper, midnight, contrast
     static let key = "look.theme", fontKey = "look.font"
+    /// Chart Table's old cream page with map lines. Off: plain white.
+    static let paperKey = "look.chart.paper"
+    static var chartPaper: Bool { UserDefaults.standard.bool(forKey: paperKey) }
+    /// Nothing is washed over the page: white stays white.
+    var isPlain: Bool { self == .standard || (self == .chart && !Self.chartPaper) }
     var id: String { rawValue }
 
     /// Chart Table, unless you picked another theme.
@@ -23,7 +28,7 @@ enum KeelLook: String, CaseIterable, Identifiable {
     }
     var blurb: String {
         switch self {
-        case .chart: "Keel's own: warm chart paper, depth contours and a navigator's type. Light by day, night chart in dark mode."
+        case .chart: "Keel's own: clean white pages and a navigator's type. Light by day, night chart in dark mode."
         case .helm: "Navy and brass, like a ship's wheelhouse. Always dark."
         case .tide: "The sea at the top of every screen, its sky following the time of day."
         case .logbook: "An editorial captain's log: cream pages and quiet serif type. The calmest."
@@ -49,7 +54,7 @@ enum KeelLook: String, CaseIterable, Identifiable {
 
     var canvas: Color {
         switch self {
-        case .chart: Self.dyn(0xF3EEE2, 0x0F1A28)
+        case .chart: Self.dyn(Self.chartPaper ? 0xF3EEE2 : 0xFFFFFF, 0x0F1A28)
         case .helm: Self.hex(0x0B1626)
         case .tide: Self.dyn(0xF6F8FB, 0x0A1422)
         case .logbook: Self.dyn(0xFBF8F1, 0x17140F)
@@ -59,12 +64,12 @@ enum KeelLook: String, CaseIterable, Identifiable {
         case .paper: Color(red: 0.98, green: 0.965, blue: 0.94)
         case .midnight: .black
         case .contrast: Color(uiColor: .systemBackground)
-        case .standard: Self.dyn(0xF8F6F4, 0x0E0F11)
+        case .standard: Self.dyn(0xFFFFFF, 0x0E0F11)
         }
     }
     var elevated: Color {
         switch self {
-        case .chart: Self.dyn(0xFBF8F0, 0x172334)
+        case .chart: Self.dyn(Self.chartPaper ? 0xFBF8F0 : 0xF5F6F8, 0x172334)
         case .helm: Self.hex(0x142640)
         case .tide: Self.dyn(0xFFFFFF, 0x12213A)
         case .logbook: Self.dyn(0xFFFDF8, 0x201C16)
@@ -74,7 +79,7 @@ enum KeelLook: String, CaseIterable, Identifiable {
         case .paper: Color(red: 0.95, green: 0.93, blue: 0.89)
         case .midnight: Color(white: 0.09)
         case .contrast: Color(uiColor: .tertiarySystemFill)
-        case .standard: Self.dyn(0xFFFFFF, 0x1B1C20)
+        case .standard: Self.dyn(0xF5F6F8, 0x1B1C20)
         }
     }
     var ink: Color {
@@ -92,7 +97,7 @@ enum KeelLook: String, CaseIterable, Identifiable {
     }
     var inkSoft: Color {
         switch self {
-        case .chart: Self.dyn(0x6E6450, 0xA79D88)
+        case .chart: Self.dyn(Self.chartPaper ? 0x6E6450 : 0x5C6675, 0xA79D88)
         case .helm: Self.hex(0xB9A887)
         case .tide: Self.dyn(0x5E6B7D, 0x9AA9BC)
         case .logbook: Self.dyn(0x8A7B62, 0xA89A80)
@@ -133,11 +138,13 @@ enum KeelFontStyle: String, CaseIterable, Identifiable {
 struct LookSettingsSection: View {
     @AppStorage(KeelLook.key) private var lookRaw = KeelLook.chart.rawValue
     @AppStorage(KeelLook.fontKey) private var fontRaw = KeelFontStyle.system.rawValue
+    @AppStorage(KeelLook.paperKey) private var paper = false
 
     var body: some View {
         Section {
             ForEach(KeelLook.allCases.filter(\.isNautical)) { l in row(l) }
-        } header: { Text("Nautical themes") } footer: { Text("Chart Table is Keel's own look. Every theme keeps every feature.") }
+            if lookRaw == KeelLook.chart.rawValue { Toggle("Cream chart paper", isOn: $paper) }
+        } header: { Text("Nautical themes") } footer: { Text("Chart Table is Keel's own look, on plain white. Cream chart paper brings back its warm page and map lines. Every theme keeps every feature.") }
         Section {
             ForEach(KeelLook.allCases.filter { !$0.isNautical }) { l in row(l) }
         } header: { Text("Classic") }

@@ -91,19 +91,19 @@ struct DesignLook {
         let c = DesignColor.c
         switch design {
         case .clearDay:
-            page = dark ? c(0x12151C) : c(0xFBFAF8); ink = dark ? c(0xF1F3F7) : c(0x1B2130); soft = dark ? c(0xA3AABA) : c(0x5F6676)
-            card = dark ? c(0x1C212C) : .white; line = dark ? c(0x39414F) : c(0xD9D6CF)
+            page = dark ? c(0x12151C) : .white; ink = dark ? c(0xF1F3F7) : c(0x1B2130); soft = dark ? c(0xA3AABA) : c(0x5F6676)
+            card = dark ? c(0x1C212C) : c(0xF5F6F8); line = dark ? c(0x39414F) : c(0xDADDE3)
             accent = c(0xF26B3A); onAccent = c(0x2B1206); pale = dark ? c(0x3A2117) : c(0xFFE1D3); fill = dark ? c(0x6B351C) : c(0xFFC7AC)
             face = .rounded
         case .timeLeft:
-            page = dark ? c(0x10151F) : c(0xF7F9F4); ink = dark ? c(0xEEF1FB) : c(0x16240A); soft = dark ? c(0xAAB4D6) : c(0x40551F)
-            card = dark ? c(0x1A2233) : .white; line = dark ? c(0x33406B) : c(0xD5E0BF)
+            page = dark ? c(0x10151F) : .white; ink = dark ? c(0xEEF1FB) : c(0x16240A); soft = dark ? c(0xAAB4D6) : c(0x40551F)
+            card = dark ? c(0x1A2233) : c(0xF5F6F8); line = dark ? c(0x33406B) : c(0xD5E0BF)
             accent = dark ? c(0xEEF1FB) : c(0x16240A); onAccent = dark ? c(0x10151F) : c(0xF1FBDD)
             pale = dark ? c(0x222C49) : c(0xE4F3BE); fill = dark ? c(0x33406B) : c(0xC5E86C)
             face = .default
         case .plainWords:
-            page = dark ? c(0x10192A) : c(0xF3EEE2); ink = dark ? c(0xF1ECDF) : c(0x1D2B3C); soft = dark ? c(0xA9B0BD) : c(0x676250)
-            card = dark ? c(0x1A2538) : c(0xFBF8F0); line = dark ? c(0x354157) : c(0xD6CDB6)
+            page = dark ? c(0x10192A) : .white; ink = dark ? c(0xF1ECDF) : c(0x1D2B3C); soft = dark ? c(0xA9B0BD) : c(0x5F6470)
+            card = dark ? c(0x1A2538) : c(0xF6F6F6); line = dark ? c(0x354157) : c(0xDADADA)
             accent = dark ? c(0xF0A48F) : c(0xB5321F); onAccent = dark ? c(0x2A120B) : c(0xFFF7EE)
             pale = dark ? c(0x39282A) : c(0xF0D9CE); fill = dark ? c(0x39282A) : c(0xF0D9CE)
             face = .serif

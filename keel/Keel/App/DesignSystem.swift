@@ -152,7 +152,7 @@ struct PremiumBackdrop: ViewModifier {
             .background {
                 ZStack {
                     DS.Palette.canvas
-                    if EveningCalm.isEvening { Color(red: 1, green: 0.55, blue: 0.2).opacity(0.05) }    // warmer after sunset
+                    if EveningCalm.isEvening && !PaletteCache.look.isPlain { Color(red: 1, green: 0.55, blue: 0.2).opacity(0.05) }    // warmer after sunset
                     ThemeBackdrop(tint: tint)
                 }
                 .ignoresSafeArea()
@@ -408,7 +408,7 @@ enum PaletteCache {
     @MainActor static func sync(accent a: String, look l: String) {
         // An accent you picked yourself wins; otherwise the theme brings its own (brass, signal blue, amber…).
         let chosen = UserDefaults.standard.string(forKey: "accent")
-        let k = a + "|" + l + "|" + (chosen ?? "-")
+        let k = a + "|" + l + "|" + (chosen ?? "-") + (KeelLook.chartPaper ? "|paper" : "")
         guard k != key else { return }
         key = k
         let theme = Theme(rawValue: a) ?? .indigo
@@ -435,6 +435,8 @@ struct ThemeBackdrop: View {
     var body: some View {
         let dark = scheme == .dark
         switch PaletteCache.look {
+        case _ where PaletteCache.look.isPlain:
+            Color.clear
         case .chart:
             // Chart paper: depth contours, a faint grid and the screen's colour as a soft wash.
             ZStack {

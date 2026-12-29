@@ -53,6 +53,7 @@ struct CanvasRefSheet: View {
         let parts = target.ref.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? "", id = parts.count > 1 ? parts[1] : ""
         NavigationStack {
+            Group {
             switch kind {
             case "mail":
                 if let e = try? ctx.fetch(FetchDescriptor<EmailMessage>(predicate: #Predicate { $0.id == id })).first { EmailDetailView(email: e) } else { missing }
@@ -67,6 +68,8 @@ struct CanvasRefSheet: View {
                 if let r = pdf(id) { PDFReaderView(attachment: r.0, note: r.1) } else { missing }
             default: missing
             }
+            }
+            .macClose()
         }
     }
     private var missing: some View { ContentUnavailableView("Not found", systemImage: "questionmark.square.dashed") }

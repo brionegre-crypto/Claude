@@ -1165,6 +1165,7 @@ struct EmailRow: View {
                 HStack(spacing: 4) {
                     Text(email.fromName.isEmpty ? email.from : email.fromName)
                         .font(PaletteCache.look.isNautical ? ThemedLayout.rowTitleFont(emphasised: unread) : (unread ? DS.Font.headline : DS.Font.body)).lineLimit(1)
+                        .foregroundStyle(DS.Palette.ink)          // the default color fades to pale gray in a Mac window that isn't in front
                     if score?.isVIP == true { Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow) }
                     if count > 1 { Text("\(count)").font(.caption2.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft) }
                     if email.isStarred { Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.orange) }
@@ -1279,7 +1280,6 @@ struct EmailDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.m) {
-                oneKeyShortcuts
                 header
                 SharedEmailBanner(email: email)           // shared with your team: who has it, done or not
                 SharedMailboxBar(email: email)            // a shared inbox: who's taking it, who's replying
@@ -1297,6 +1297,7 @@ struct EmailDetailView: View {
                 ConnectedStrip(key: "mail:" + email.id)
             }
             .padding()
+            .background { oneKeyShortcuts }          // behind, not in the stack: hidden buttons still took up rows there
         }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -1342,13 +1343,14 @@ struct EmailDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("More")
             }
         }
+        .navigationBarTitleDisplayMode(.inline)          // no title here, so no empty large-title space above the email
         .floatingBar {                       // above the Focus bar, never hidden behind it
             Button { compose = .reply(to: email, all: false, accounts: accounts) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
             Button { compose = .reply(to: email, all: true, accounts: accounts) } label: { Label("Reply All", systemImage: "arrowshape.turn.up.left.2") }
             Button { compose = .forward(email) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
         }
         .sheet(item: $compose) { ComposeView(draft: $0) }
-        .sheet(isPresented: $showSender) { NavigationStack { SenderProfileView(address: email.from, name: email.fromName) }.presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showSender) { NavigationStack { SenderProfileView(address: email.from, name: email.fromName).macClose() }.presentationDetents([.medium, .large]) }
         .sheet(isPresented: $sharing) { ShareEmailSheet(email: email) }
         // Keyboard (iPad and Mac), the same keys as Apple Mail.
         .background {

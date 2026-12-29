@@ -16,6 +16,7 @@ import SwiftData
 @MainActor
 enum MacDesk {
     static let key = "mac.desk"
+    static let body = "tool:body"             // in the Mac's bar even when it isn't in your menu bar
     static var isOn: Bool {
         ProcessInfo.processInfo.isMacCatalystApp && (UserDefaults.standard.object(forKey: key) as? Bool ?? true)
     }
@@ -40,13 +41,14 @@ struct MacDeskShell: View {
     @AppStorage("mac.today.full") private var fullToday = false
     @AppStorage(MacLayout.key) private var layoutRaw = MacLayout.board.rawValue
     @AppStorage("mac.board.side") private var sideOpen = false
+    @AppStorage("mac.logbook.side") private var logSideOpen = true
     @State private var editor = BoardEditor.shared
     @FocusState private var logFocused: Bool
 
     /// Your tab bar's sections, plus Body if it isn't already one of them.
     private var sections: [String] {
         var s = items
-        if !s.contains("tool:body"), TabBarConfig.valid("tool:body") { s.append("tool:body") }
+        if !s.contains(MacDesk.body), TabBarConfig.valid(MacDesk.body) { s.append(MacDesk.body) }
         return s
     }
 
@@ -71,7 +73,7 @@ struct MacDeskShell: View {
         .task {
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); countUnread() }   // the Inbox count, once a minute
         }
-        .sheet(item: $goalOpen) { g in NavigationStack { GoalDetailView(goal: g) } }
+        .sheet(item: $goalOpen) { g in NavigationStack { GoalDetailView(goal: g).macClose() } }
         .background { shortcuts }
     }
 
@@ -232,44 +234,46 @@ struct MacDeskShell: View {
 
     // MARK: The Logbook's frame
 
+    /// Its own bar, like the Home board's. As a NavigationSplitView the window had one shared top row, so a page's
+    /// buttons and the Captain's X landed on top of each other there, and pushed out Search and the Log field.
     private func logbook(_ sel: String) -> some View {
-        NavigationSplitView {
-            sidebar(selected: sel)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
-        } detail: {
+        HStack(spacing: 0) {
+            if logSideOpen {
+                sidebar(selected: sel).frame(width: 236).transition(.move(edge: .leading))
+                Divider()
+            }
             VStack(spacing: 0) {
+                logbookBar(sel)
                 MacTabStrip(sectionTitle: TabBarConfig.title(sel), sectionIcon: TabBarConfig.icon(sel), tabs: tabs)
                 Divider()
                 workspace(sel)
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) { logField(280) }
-            ToolbarItem(placement: .primaryAction) {
-                Menu { layoutPicker.pickerStyle(.inline) } label: { Label("Layout", systemImage: "square.grid.2x2") }
-                    .help("Switch to the Home board")
-            }
+        .background(DS.Palette.canvas)
+    }
+
+    private func logbookBar(_ sel: String) -> some View {
+        HStack(spacing: 6) {
+            barButton("Sidebar", "sidebar.left", on: logSideOpen) { withAnimation(.smooth(duration: 0.25)) { logSideOpen.toggle() } }
+            logField(120)
+            Spacer(minLength: 6)
             if sel == "today" && tabs.selected == nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Picker("Today", selection: $fullToday) {
-                        Text("Today page").tag(false)
-                        Text("Full Today").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .help("Today as one page, or the full Today screen")
+                Picker("Today", selection: $fullToday) {
+                    Text("Today page").tag(false)
+                    Text("Full Today").tag(true)
                 }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .help("Today as one page, or the full Today screen")
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button { router.showSearch = true } label: { Label("Search", systemImage: "magnifyingglass") }
-                    .help("Search everything (⌘F)")
+            Menu { layoutPicker.pickerStyle(.inline) } label: {
+                Image(systemName: "square.grid.2x2").font(.body.weight(.medium)).frame(width: 36, height: 34).contentShape(Rectangle())
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button { withAnimation(.smooth(duration: 0.25)) { captainOpen.toggle() } } label: {
-                    Label("Captain", systemImage: captainOpen ? "sidebar.trailing" : "bubble.left.and.text.bubble.right")
-                }
-                .help(captainOpen ? "Hide the Captain (⌘J)" : "Ask the Captain (⌘J)")
-            }
+            .buttonStyle(.plain).foregroundStyle(DS.Palette.ink)
+            .help("Switch to the Home board").accessibilityLabel("Layout")
+            barButton("Search (⌘F)", "magnifyingglass") { router.showSearch = true }
+            barButton("Captain (⌘J)", "bubble.left.and.text.bubble.right", on: captainOpen) { withAnimation(.smooth(duration: 0.25)) { captainOpen.toggle() } }
         }
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     /// ⌘6 for Body (⌘1–5 are in the View menu), ⌘L for the Log field.
@@ -307,7 +311,7 @@ struct MacDeskShell: View {
                     .contextMenu { MenuBarMenu(id: id) }
                 }
             }
-            MacPagesSection { tabs.open(.note($0.id)) }
+            MacPagesSection { tabs.open(.note($0.id)) }.listRowSeparator(.hidden).listRowBackground(Color.clear)
             if !lists.isEmpty {
                 Section("Lists") {
                     ForEach(lists, id: \.0) { name, n in
@@ -348,8 +352,9 @@ struct MacDeskShell: View {
                 sidebarRow("Settings", icon: "gearshape", count: nil, on: false) { router.showSettings = true }
             }
         }
-        .listStyle(.sidebar)
-        .navigationTitle("Keel")
+        .listStyle(.plain)                       // the sidebar style turns into rounded cards outside a split view, cut off at this width
+        .scrollContentBackground(.hidden)
+        .background(DS.Palette.elevated)
     }
 
     private func sidebarRow(_ title: String, icon: String, count: Int?, on: Bool, detail: String? = nil, action: @escaping () -> Void) -> some View {
@@ -370,6 +375,8 @@ struct MacDeskShell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -387,6 +394,7 @@ struct MacDeskShell: View {
     private var captainColumn: some View {
         NavigationStack {
             AssistantView()
+                .navigationBarTitleDisplayMode(.inline)          // beside its X, not in a second row under it
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { withAnimation(.smooth(duration: 0.25)) { captainOpen = false } } label: { Label("Hide", systemImage: "xmark") }

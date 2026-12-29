@@ -249,7 +249,7 @@ struct DesignCanvas<Content: View>: View {
         VStack(alignment: .leading, spacing: gap(p)) {
             ForEach(PagePrefs.rows(list), id: \.first?.kind) { row in
                 if !editing, row.count == 1, let b = row.first, b == BlockPrefs(b.kind), DesignBlock(rawValue: b.kind) == nil {
-                    PageCardView(card: PageCard(b.kind))          // straight on the page: a card with nothing to say takes no room
+                    PageCardView(card: PageCard(b.kind)).contextMenu { cardMenu(b.kind) }          // straight on the page: a card with nothing to say takes no room
                 } else {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(row) { b in
@@ -285,8 +285,34 @@ struct DesignCanvas<Content: View>: View {
             .draggable("block:" + b.kind) { Label(k.title, systemImage: k.icon).padding(12).background(.regularMaterial, in: Capsule()) }
             .dropDestination(for: String.self) { ids, _ in drop(ids, before: b.kind) }
         } else {
-            BlockFrame(block: k, prefs: b, base: look, preview: false) { inside(k) }
+            BlockFrame(block: k, prefs: b, base: look, preview: false, menu: { AnyView(cardMenu(b.kind)) }) { inside(k) }
         }
+    }
+
+    /// Holding a block's heading, or anywhere on a card.
+    @ViewBuilder private func cardMenu(_ kind: String) -> some View {
+        if let k = CanvasBlock(kind, on: page) {
+            CardMenu(title: k.title, up: step(kind, -1), down: step(kind, 1), hide: { quick("Card hidden") { l in l.removeAll { $0.kind == kind } } },
+                     look: { changing = k }, edit: { editor.begin(page) })
+        }
+    }
+    private func step(_ kind: String, _ by: Int) -> (() -> Void)? {
+        let p = PagePrefs.decode(raw), all = current(p).map(\.kind)
+        var list = shown(p)
+        let left = list.filter { onLeft($0) }
+        let two = p.columns == 2 || (p.columns ?? 0 == 0 && sizeClass == .regular)
+        if two, !left.isEmpty, left.count < list.count {
+            let mine = left.contains { $0.kind == kind }
+            list = list.filter { onLeft($0) == mine }
+        }
+        guard let order = HoldOrder.moved(all, kind, by: by, among: list.map(\.kind)) else { return nil }
+        return { quick("Card moved") { l in l.sort { (order.firstIndex(of: $0.kind) ?? 0) < (order.firstIndex(of: $1.kind) ?? 0) } } }
+    }
+    private func quick(_ said: String, _ edit: (inout [BlockPrefs]) -> Void) {
+        let old = raw
+        editBlocks(edit)
+        Haptics.tap()
+        UndoCenter.shared.offer(said, undo: { raw = old })
     }
 
     private func tools(_ k: CanvasBlock, _ b: BlockPrefs, _ look: DesignLook) -> some View {
@@ -374,6 +400,7 @@ struct BlockFrame<Content: View>: View {
     let prefs: BlockPrefs
     let base: DesignLook
     let preview: Bool
+    var menu: (() -> AnyView)?
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var type
     @State private var unlocked = false
@@ -394,10 +421,12 @@ struct BlockFrame<Content: View>: View {
                 }
                 .font(look.font(.subheadline, .semibold)).foregroundStyle(look.soft)
                 .accessibilityAddTraits(.isHeader)
+                .modifier(HeadingHold(menu: menu))
             }
             if prefs.lock == true && !unlocked { lockRow(look) } else { content() }
         }
         .environment(\.designLook, look)
+        .environment(\.blockMenu, menu)
         .environment(\.dynamicTypeSize, sized)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(BlockSurface(style: prefs.style ?? "plain", corner: CGFloat(prefs.corner ?? 20), look: look))
@@ -420,6 +449,13 @@ struct BlockFrame<Content: View>: View {
         }
         .buttonStyle(.plain)
         .disabled(preview)
+    }
+}
+
+struct HeadingHold: ViewModifier {
+    let menu: (() -> AnyView)?
+    func body(content: Content) -> some View {
+        if let menu { content.frame(minHeight: 28).contentShape(Rectangle()).contextMenu { menu() } } else { content }
     }
 }
 

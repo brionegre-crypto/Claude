@@ -263,9 +263,9 @@ private struct HomeEntryLink<Content: View>: View {
     @ViewBuilder var label: () -> Content
     var body: some View {
         if let t = entry.task {
-            NavigationLink { LazyView(TaskDetailView(task: t)) } label: { label() }.buttonStyle(.plain)
+            NavigationLink { LazyView(TaskDetailView(task: t)) } label: { label() }.buttonStyle(.plain).modifier(TaskHold(task: t))
         } else {
-            label()
+            label().contentShape(Rectangle()).modifier(EventHold(entry: entry))
         }
     }
 }
@@ -383,7 +383,8 @@ private struct ChartHome: View {
                 Text(t.title).strikethrough().foregroundStyle(DS.Palette.inkSoft).lineLimit(1)
                 Spacer()
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 10).contentShape(Rectangle())
+            .contextMenu { DoneMenu(task: t, act: .app(ctx)) }
         }
     }
 
@@ -406,6 +407,7 @@ private struct ChartHome: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DS.Palette.ink.opacity(0.15), lineWidth: 0.7))
         }
         .buttonStyle(.plain)
+        .modifier(LineHold(item: day.events.first.map { LineItem(id: $0.id, title: $0.title, start: 0, minutes: 0, kind: .event($0)) }, act: nil))
     }
 }
 
@@ -419,7 +421,10 @@ struct WaypointRow: View {
     @Environment(\.modelContext) private var ctx
     @State private var ticked = false
 
-    var body: some View {
+    /// A row can redraw once more after its task is deleted; reading a deleted task stops the app.
+    var body: some View { if task.modelContext != nil { row } }
+
+    private var row: some View {
         HStack(spacing: 12) {
             Button(action: tick) {
                 ZStack {
@@ -444,16 +449,12 @@ struct WaypointRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            DateButton(task: task).frame(height: 24)
         }
         .padding(.vertical, 11)
         .overlay(alignment: .bottom) { DashLine().stroke(DS.Palette.inkSoft.opacity(0.45), style: StrokeStyle(lineWidth: 0.7, dash: [3, 3])).frame(height: 1) }
-        .contextMenu {
-            Button { NowTimer.start(task, ctx: ctx); try? ctx.save(); AppRouter.shared.showFocus = true } label: { Label("Start focus", systemImage: "play.fill") }
-            Button(action: tick) { Label("Done", systemImage: "checkmark.circle") }
-            Button {
-                TaskActions.reschedule(task, to: Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()); try? ctx.save()
-            } label: { Label("Later (tomorrow)", systemImage: "arrow.uturn.right") }
-        }
+        .contentShape(Rectangle())
+        .modifier(TaskHold(task: task))
     }
 
     private func tick() {
@@ -1054,8 +1055,9 @@ enum HomeModule: String, CaseIterable, Identifiable {
     /// Cards in order, with neighbouring classic Today cards drawn by one TodayView.
     @MainActor @ViewBuilder static func stack(_ modules: [HomeModule]) -> some View {
         ForEach(Array(runs(modules).enumerated()), id: \.offset) { _, run in
-            if run.first?.classic != nil { TodayView(only: run.compactMap(\.classic)) } else { ForEach(run) { $0.view } }
+            if run.first?.classic != nil { TodayView(only: run.compactMap(\.classic)) } else { ForEach(run) { m in m.view.modifier(StackCardHold(module: m)) } }
         }
+        .environment(\.inCardStack, true)
     }
 
     static func runs(_ modules: [HomeModule]) -> [[HomeModule]] {

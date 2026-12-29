@@ -29,7 +29,9 @@ struct CatalogFood: Identifiable, Hashable, Codable {
 private struct RankedFood { let food: CatalogFood; let score: Int; let order: Int }
 
 enum FoodCatalog {
-    static let all: [CatalogFood] = raw.split(separator: "\n").compactMap { parse(String($0)) }
+    /// The everyday list, which also feeds food ideas and the camera.
+    static let core: [CatalogFood] = raw.split(separator: "\n").compactMap { parse(String($0)) }
+    static let all: [CatalogFood] = core + rawMore.split(separator: "\n").compactMap { parse(String($0)) }
 
     static func parse(_ line: String) -> CatalogFood? {
         let c = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -103,7 +105,23 @@ enum FoodCatalog {
 // MARK: - Typing several things at once: "2 eggs, toast and a latte"
 
 enum MealPhrase {
-    struct Part: Hashable { var servings: Double; var text: String }
+    struct Part: Hashable {
+        var servings: Double
+        var text: String
+        var unit = ""                    // "cup", "slice", "bowl", when you said one
+        var counted = false              // you gave a number of them ("6 nuggets"), not servings or bowls
+
+        /// How many of the food's own serving that is: "2 eggs" is one serving of a food measured by "2 eggs".
+        func servings(of f: CatalogFood) -> Double {
+            let label = f.serving.lowercased().split(separator: " ").map(String.init)
+            guard label.count > 1, let n = Double(label[0]), n >= 2 else { return servings }
+            let noun = MealHonest.words(label[1])
+            if !unit.isEmpty, noun.contains(unit) { return servings / n }          // "2 cups" of a food measured by "2 cups"
+            guard counted else { return servings }
+            let each = !noun.isDisjoint(with: MealHonest.words(text)) || (noun.contains("piece") && !text.contains("roll"))
+            return each || !noun.isDisjoint(with: ["slice", "strip", "link"]) ? servings / n : servings
+        }
+    }
 
     private static let numbers: [String: Double] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                                                    "half": 0.5, "½": 0.5, "¼": 0.25, "¾": 0.75, "couple": 2, "few": 3]
@@ -115,28 +133,26 @@ enum MealPhrase {
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return pieces.map { piece in
             var words = piece.split(separator: " ").map(String.init)
-            var n = 1.0
+            var n = 1.0, counted = false, said = ""
             if let first = words.first {
-                if let v = Double(first.replacingOccurrences(of: "x", with: "")) { n = v; words.removeFirst() }
-                else if let v = numbers[first] { n = v; words.removeFirst(); if words.first == "of" { words.removeFirst() } }
+                if let v = Double(first.replacingOccurrences(of: "x", with: "")) { n = v; counted = true; words.removeFirst() }
+                else if let v = numbers[first] { n = v; counted = v > 1; words.removeFirst(); if words.first == "of" { words.removeFirst() } }
             }
             if let unit = words.first, ["cups", "cup", "slices", "slice", "pieces", "piece", "bowls", "bowl", "glasses", "glass", "servings", "serving"].contains(unit), words.count > 1 {
+                said = unit.hasSuffix("sses") ? "glass" : unit.hasSuffix("s") && unit != "glass" ? String(unit.dropLast()) : unit
+                if !["slice", "piece"].contains(said) { counted = false }
                 words.removeFirst()
                 if words.first == "of" { words.removeFirst() }
             }
-            return Part(servings: max(0.25, n), text: words.joined(separator: " "))
+            return Part(servings: max(0.25, n), text: words.joined(separator: " "), unit: said, counted: counted)
         }
     }
 
     /// For a phrase with more than one food, the best food for each part.
     static func resolve(_ text: String, pool: [CatalogFood]) -> [PlateItem] {
-        let ps = parts(text)
-        guard ps.count > 1 || (ps.first?.servings ?? 1) != 1 else { return [] }
-        return ps.compactMap { p in
-            guard let f = FoodCatalog.search(p.text, in: pool, limit: 1).first ?? FoodCatalog.search(String(p.text.dropLast()), in: pool, limit: 1).first
-            else { return nil }
-            return PlateItem(food: f, servings: p.servings)
-        }
+        let found = MealRead.read(text, mine: pool.filter { $0.source == .mine })
+        guard found.count > 1 || found.first?.sized == true else { return [] }
+        return found.compactMap { p in p.food.map { PlateItem(food: $0, servings: p.servings) } }
     }
 }
 
@@ -478,7 +494,8 @@ struct LogFoodView: View {
     @State private var snapping = false
     @State private var scanning = false
     @State private var reviewing = false
-    @State private var estimating = false
+    @State private var said: ConfirmSource?
+    @State private var wholeDay: DayDraft?
     @State private var mine: [CatalogFood] = []
     @State private var pool: [CatalogFood] = FoodCatalog.all
     /// What was just logged, shown at the top: if this screen can't close itself (it's a tab, or the review sheet
@@ -497,9 +514,11 @@ struct LogFoodView: View {
     // Worked out once per keystroke (the screen reads them several times per redraw).
     @State private var local: [CatalogFood] = []
     @State private var phrase: [PlateItem] = []
+    @State private var severalMeals = false
     private func recompute() {
         local = FoodCatalog.search(query, in: pool)
         phrase = query.count > 3 ? MealPhrase.resolve(query, pool: pool) : []
+        severalMeals = DayTalk.read(query).count > 1
     }
     private var recent: [CatalogFood] {
         var seen = Set<String>()
@@ -536,8 +555,9 @@ struct LogFoodView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                     .listRowBackground(Color.clear)
                 } footer: {
-                    if focusHint { Text("Type it the way you'd say it: “2 eggs, toast and a latte”. Keel splits it into foods and portions.") }
+                    if focusHint { Text("Type it the way you'd say it: “2 eggs, toast and a latte”. Or a whole day: “eggs at 8, salad for lunch, pizza at 7pm”.") }
                 }
+                if !Fridge.all.isEmpty { Section { FridgeRow() } }
                 let yesterday = history.filter { Calendar.current.isDateInYesterday($0.date) && $0.meal == meal }
                 if !yesterday.isEmpty {
                     Section {
@@ -570,6 +590,21 @@ struct LogFoodView: View {
                 }
                 if !recent.isEmpty { Section("Recent") { rows(recent) } }
             } else {
+                Section {
+                    Button { sayIt() } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "text.bubble.fill").font(.title3).foregroundStyle(DS.Palette.accent).frame(width: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(severalMeals ? "Log all these meals" : "Log it as you said it").font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                                Text("“\(query)”").font(.caption).foregroundStyle(DS.Palette.inkSoft).lineLimit(2)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("meal.sayit")
+                }
                 if phrase.count > 1 || (phrase.count == 1 && phrase[0].servings != 1) {
                     Section {
                         Button {
@@ -598,22 +633,14 @@ struct LogFoodView: View {
                     }
                     rows(web)
                 } header: { if searchingWeb || !web.isEmpty { Text("Products") } }
-                Section {
-                    Button { Task { await estimate() } } label: {
-                        HStack {
-                            Label("Estimate “\(query)” on this iPhone", systemImage: "lightbulb")
-                            if estimating { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(estimating || !MealEstimator.isAvailable)
-                } footer: {
-                    if !MealEstimator.isAvailable { Text("Estimates for anything not in the list need Apple Intelligence.") }
-                }
             }
         }
         .listStyle(.insetGrouped)
         .premiumBackground(.green)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search foods, or type what you ate")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search, or say what you ate all day")
+        .onSubmit(of: .search) { sayIt() }
+        .sheet(item: $said) { MealConfirmSheet(source: $0).presentationDetents([.large]) }
+        .sheet(item: $wholeDay) { MealDaySheet(draft: $0) }
         .autocorrectionDisabled()
         .navigationTitle("Log food")
         .navigationBarTitleDisplayMode(.inline)
@@ -667,12 +694,12 @@ struct LogFoodView: View {
                 }
             }
         }
-        .sheet(isPresented: $scanning) { NavigationStack { FoodScanView() } }
+        .sheet(isPresented: $scanning) { NavigationStack { FoodScanView().macClose() } }
         .sheet(isPresented: $reviewing, onDismiss: {
             // Logged from the review sheet: leave only once it has closed (closing both at once left this screen stuck).
             if leaveAfterReview { leaveAfterReview = false; dismiss() }
         }) {
-            NavigationStack { PlateReview(plate: $plate, meal: $meal, when: $when) { logPlate() } }
+            NavigationStack { PlateReview(plate: $plate, meal: $meal, when: $when) { logPlate() }.macClose() }
                 .presentationDetents([.medium, .large])
         }
     }
@@ -743,17 +770,15 @@ struct LogFoodView: View {
         }
     }
 
-    private func estimate() async {
-        estimating = true
-        defer { estimating = false }
-        guard let e = await MealEstimator.estimate(query) else { return }
-        var f = e.facts
-        f.servingLabel = "1 serving"
-        let food = CatalogFood(id: "e:" + UUID().uuidString, emoji: FoodCatalog.emoji(for: e.name), name: e.name.isEmpty ? query : e.name,
-                               serving: "1 serving", facts: f, ingredients: e.ingredients, source: .photo)
-        withAnimation(DS.spring) { plate.append(PlateItem(food: food)) }
-        Haptics.success()
+    /// What you typed, as a meal (or a whole day of them): the same card the Food page opens.
+    private func sayIt() {
+        let t = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count > 1 else { return }
         query = ""
+        let pieces = DayTalk.read(t)
+        if pieces.count > 1 { wholeDay = DayDraft(pieces: pieces) }
+        else if let p = pieces.first { said = .piece(p) }
+        else { said = .text(t) }
     }
 }
 

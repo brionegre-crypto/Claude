@@ -28,11 +28,15 @@ struct BodyFoodPage: View {
         // Logging first: one composer (type, snap, scan or say it), the other ways right under it, then today's
         // meals, then how the day is going. (Logging used to be a bar at the bottom, under the tab bar.)
         GalleyHeader(eaten: shown.calories ?? 0)
+        MealGapCard(entries: entries)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Log \(MealSlot.now.title.lowercased())", systemImage: MealSlot.now.icon).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
                 Spacer()
-                Text("\(Int(shown.calories ?? 0)) kcal today").font(.caption.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft)
+                // From what's logged here, how sure those numbers are.
+                let likely = FoodSpread.day(today.map { ($0.id, $0.facts.calories ?? 0, $0.barcode?.isEmpty == false) }, marks: FoodSpread.saved)
+                Text(today.isEmpty || healthTotals != nil ? "\(Int(shown.calories ?? 0)) kcal today" : "Likely \(likely.label) kcal today")
+                    .font(.caption.monospacedDigit()).foregroundStyle(DS.Palette.inkSoft)
             }
             GalleyLogBar()
             HStack(spacing: 8) {
@@ -59,6 +63,7 @@ struct BodyFoodPage: View {
             .buttonStyle(.plain)
         }
         .bodyCard()
+        FridgeRow()
         MealPlanSection()
         savedMealsRow
         ThemedSectionHeader(title: "Today")
@@ -188,7 +193,7 @@ struct BodyFoodPage: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Same \(meal) as yesterday").font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text("\(items.count) items · \(Int(items.reduce(0) { $0 + ($1.facts.calories ?? 0) })) kcal").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                                    Text("\(items.count) item\(items.count == 1 ? "" : "s") · \(Int(items.reduce(0) { $0 + ($1.facts.calories ?? 0) })) kcal").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                                 }
                                 .padding(10)
                                 .background { PremiumSurface(tint: .blue, radius: 14) }
@@ -203,7 +208,7 @@ struct BodyFoodPage: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(s.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text("\(s.items.count) items · \(s.kcal) kcal").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
+                                    Text("\(s.items.count) item\(s.items.count == 1 ? "" : "s") · \(s.kcal) kcal").font(.caption2).foregroundStyle(DS.Palette.inkSoft)
                                 }
                                 .padding(10)
                                 .background { PremiumSurface(tint: .green, radius: 14) }

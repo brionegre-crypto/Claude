@@ -80,13 +80,13 @@ extension FoodCatalog {
 🍗|Chicken wings|wings;buffalo wings|6 wings|190|510|46|2|34|0|1|1500|chicken wing
 🍗|Rotisserie chicken|chicken|1 cup|140|260|36|0|12|0|0|560|chicken
 🥩|Steak|sirloin;ribeye;beef steak|6 oz|170|420|46|0|26|0|0|100|steak;beef
-🍔|Hamburger|burger;cheeseburger|1 burger|220|540|30|40|29|2|8|1000|hamburger;cheeseburger;burger
+🍔|Hamburger|burger;cheeseburger;quarter pound burger|1 burger|220|540|30|40|29|2|8|1000|hamburger;cheeseburger;burger
 🍔|Turkey burger|turkey patty|1 burger|200|420|28|32|19|2|6|780|hamburger
 🌭|Hot dog|hotdog;frankfurter|1 hot dog|98|290|11|23|17|1|4|810|hot dog
 🥪|Turkey sandwich|sandwich;sub;deli sandwich|1 sandwich|230|400|25|40|14|3|6|1300|sandwich;submarine sandwich
 🥪|Ham and cheese sandwich|ham sandwich|1 sandwich|200|430|22|36|21|2|5|1450|sandwich
 🥪|Grilled cheese|grilled cheese sandwich|1 sandwich|130|440|15|32|28|1.5|4|980|sandwich;grilled cheese
-🥪|Peanut butter and jelly|pb&j;pbj|1 sandwich|100|380|12|46|17|4|20|430|sandwich
+🥪|Peanut butter and jelly|pb&j;pbj;peanut butter and jelly sandwich;pb and j sandwich|1 sandwich|100|380|12|46|17|4|20|430|sandwich
 🥪|BLT|blt sandwich|1 sandwich|160|440|16|30|28|2|4|1100|sandwich
 🌯|Burrito|chicken burrito;beef burrito|1 burrito|400|750|36|85|28|10|5|1700|burrito
 🌯|Burrito bowl|chipotle bowl|1 bowl|500|650|42|65|24|12|5|1500|burrito;rice
@@ -105,7 +105,7 @@ extension FoodCatalog {
 🍤|Shrimp|prawns;grilled shrimp|4 oz|113|120|23|1|2|0|0|500|shrimp;prawn
 🐟|Salmon fillet|salmon;baked salmon|6 oz|170|350|38|0|21|0|0|100|salmon;fish
 🐟|Tuna|canned tuna;tuna can|1 can|142|160|36|0|1.2|0|0|420|tuna;fish
-🐟|White fish|cod;tilapia;halibut|6 oz|170|180|39|0|2|0|0|130|fish
+🐟|White fish|fish;cod;tilapia;halibut|6 oz|170|180|39|0|2|0|0|130|fish
 🐟|Fish and chips|fish n chips|1 plate|350|840|32|80|43|6|1|1100|fish and chips
 🫘|Black beans|beans|1 cup|172|227|15|41|1|15|0.6|2|bean;black bean
 🫘|Chickpeas|garbanzo|1 cup|164|270|15|45|4|12|8|11|chickpea

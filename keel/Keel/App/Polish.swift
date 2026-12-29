@@ -66,7 +66,7 @@ struct PolishSettingsSection: View {
                 .onChange(of: dayLive) { Task { await DayActivity.refresh() } }
             #endif
         } footer: {
-            Text("Evening calm warms Keel's colors after sunset. Soft sounds add a gentle tink when you finish a task, start focus or capture something. My day on the Lock Screen shows what you're in now and what's next.")
+            Text("Evening calm warms Keel's colors after sunset (white pages stay white). Soft sounds add a gentle tink when you finish a task, start focus or capture something. My day on the Lock Screen shows what you're in now and what's next.")
         }
     }
 }

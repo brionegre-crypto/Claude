@@ -21,6 +21,8 @@ struct ToolSheet: View {
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         }
+        // The main screen's Undo is behind this page, so it needs its own.
+        .overlay(alignment: .bottom) { UndoToast(lift: 24) }
     }
 }
 

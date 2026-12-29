@@ -191,6 +191,15 @@ struct RoutineLongPress: ViewModifier {
                 progress.completeAll(r, ctx: ctx)
                 UndoCenter.shared.offer("\(r.name) done") { for st in before { progress.setDone(st, in: r, false, ctx: nil) } }
             } label: { Label("Tick all", systemImage: "checkmark.circle") }
+            if let s = progress.remaining(r).first {
+                Button { progress.setDone(s, in: r, true, ctx: ctx); Haptics.tap() } label: { Label("Tick the next step", systemImage: "checklist") }
+            }
+            Button {
+                let left = progress.remaining(r)
+                for s in left { progress.setSkipped(s, in: r, true) }
+                Haptics.tap()
+                UndoCenter.shared.offer("\(r.name) skipped today", undo: { for s in left { progress.setSkipped(s, in: r, false) } })
+            } label: { Label("Skip today", systemImage: "forward") }
         }
         Button { editing = r } label: { Label("Edit routine…", systemImage: "pencil") }
         Divider()

@@ -114,7 +114,7 @@ struct CalendarView: View {
             .sheet(item: $viewing) { ref in
                 EventSheet(event: ref.event) { viewing = nil; load() }
             }
-            .sheet(item: $openTask) { t in NavigationStack { TaskDetailView(task: t) } }
+            .sheet(item: $openTask) { t in NavigationStack { TaskDetailView(task: t).macClose() } }
             .sheet(item: $filling, onDismiss: { load() }) { FillOpenWaterSheet(gap: $0) }
             .sheet(isPresented: $showCalendars) { CalendarPicker(hiddenRaw: $hiddenRaw) }
             .sheet(isPresented: $chartRoom) {

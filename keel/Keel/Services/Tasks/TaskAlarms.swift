@@ -42,27 +42,28 @@ enum TaskAlarms {
     @discardableResult
     static func schedule(_ t: TaskItem, at fire: Date) async -> Bool {
         cancel(t)
+        let id = t.id, title = t.title                   // read before the wait: the task can be deleted meanwhile
         guard await authorize() else {
             problem = "Full-screen alarms are off for Keel. Turn them on in iPhone Settings → Keel → Alarms."
             return false
         }
         let alert = AlarmPresentation.Alert(
-            title: LocalizedStringResource(stringLiteral: t.title),
+            title: LocalizedStringResource(stringLiteral: title),
             stopButton: AlarmButton(text: "Done", textColor: .white, systemImageName: "checkmark.circle.fill"),
             secondaryButton: AlarmButton(text: "Snooze 10 min", textColor: .white, systemImageName: "zzz"),
             secondaryButtonBehavior: .custom)
         let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert),
-                                         metadata: KeelAlarmMetadata(taskId: t.id.uuidString),
+                                         metadata: KeelAlarmMetadata(taskId: id.uuidString),
                                          tintColor: DS.Palette.accent)
         let config = AlarmManager.AlarmConfiguration<KeelAlarmMetadata>(
             countdownDuration: nil,
             schedule: .fixed(fire),
             attributes: attributes,
-            stopIntent: CompleteTaskFromAlarmIntent(taskId: t.id.uuidString),
-            secondaryIntent: SnoozeTaskAlarmIntent(taskId: t.id.uuidString),
+            stopIntent: CompleteTaskFromAlarmIntent(taskId: id.uuidString),
+            secondaryIntent: SnoozeTaskAlarmIntent(taskId: id.uuidString),
             sound: .default)
         do {
-            _ = try await AlarmManager.shared.schedule(id: t.id, configuration: config)
+            _ = try await AlarmManager.shared.schedule(id: id, configuration: config)
             problem = nil
             return true
         } catch {
@@ -71,9 +72,8 @@ enum TaskAlarms {
         }
     }
 
-    static func cancel(_ t: TaskItem) {
-        try? AlarmManager.shared.cancel(id: t.id)
-    }
+    static func cancel(_ t: TaskItem) { cancel(id: t.id) }
+    static func cancel(id: UUID) { try? AlarmManager.shared.cancel(id: id) }
 }
 
 #else
@@ -87,6 +87,7 @@ enum TaskAlarms {
     static var problem: String? { nil }
     @discardableResult static func schedule(_ t: TaskItem, at fire: Date) async -> Bool { false }
     static func cancel(_ t: TaskItem) {}
+    static func cancel(id: UUID) {}
 }
 #endif
 

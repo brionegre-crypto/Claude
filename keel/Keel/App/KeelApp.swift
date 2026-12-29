@@ -306,6 +306,7 @@ private struct HiddenTabGuard: View {
             .accessibilityHidden(true)
             .onChange(of: router.tab) { old, new in
                 guard let id = TabBarConfig.id(for: new), !items.contains(id) else { return }
+                if MacDesk.isOn && id == MacDesk.body { return }      // the Mac's bar always has Body: it's a page there, not a sheet
                 router.tab = items.contains(TabBarConfig.id(for: old) ?? "") ? old : .today
                 hiddenSection = HiddenSection(id: id)
             }
@@ -319,6 +320,7 @@ struct RootView: View {
     @AppStorage("onboarding.done") private var onboarded = false
     @AppStorage(Prefs.appearance) private var appearance = "system"
     @AppStorage("accent") private var accentName = "indigo"
+    @AppStorage(KeelLook.paperKey) private var chartPaper = false
     @AppStorage(KeelLook.key) private var lookRaw = KeelLook.chart.rawValue      // Chart Table is Keel's own look
     @AppStorage(KeelLook.fontKey) private var fontRaw = KeelFontStyle.system.rawValue
     @State private var appLock = AppLock.shared
@@ -427,12 +429,13 @@ struct RootView: View {
         }
         .modifier(RouterSheets(router: router, mailRouter: mailRouter))
         .modifier(OpenItemSheets(router: router))
+        .modifier(HoldSheets())
         .fullScreenCover(isPresented: Binding(get: { !onboarded }, set: { if !$0 { onboarded = true } })) { OnboardingFlow() }
         .modifier(WhatsNewModifier())
         .preferredColorScheme(KeelLook(rawValue: lookRaw)?.scheme ?? (appearance == "light" ? .light : appearance == "dark" ? .dark : nil))
         .fontDesign(KeelFontStyle(rawValue: fontRaw)?.design ?? .default)
         .tint(Theme(rawValue: accentName)?.color ?? DS.Palette.accent)
-        .id(accentName + lookRaw)          // redraw everything with the new accent
+        .id(accentName + lookRaw + (chartPaper ? "paper" : ""))          // redraw everything with the new accent
         // Superhuman-style universal command bar: ⌘K on a keyboard
         .overlay(alignment: .top) {
             if showCommandBar || router.showCapture {
@@ -459,13 +462,13 @@ private struct RouterSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $router.showFocus) { NavigationStack { FocusView() } }
+            .sheet(isPresented: $router.showFocus) { NavigationStack { FocusView().macClose() } }
             .sheet(item: $router.textDraft) { TextComposerView(draft: $0) }
             .sheet(item: $router.mailHandoff) { MailHandoffSheet(draft: $0) }
             .sheet(item: $router.teamInvite) { TeamJoinView(invite: $0) }
-            .sheet(item: $router.openTeamBoard) { ref in NavigationStack { TeamBoardView(ref: ref) } }
+            .sheet(item: $router.openTeamBoard) { ref in NavigationStack { TeamBoardView(ref: ref).macClose() } }
             .sheet(item: $mailRouter.pending) { ComposeView(draft: $0) }
-            .sheet(isPresented: $router.showSearch) { NavigationStack { SearchView() } }
+            .sheet(isPresented: $router.showSearch) { NavigationStack { SearchView().macClose() } }
             .sheet(isPresented: $router.showSettings) { AccountsView() }
             .sheet(isPresented: $router.showPlan) { PlanRitualView() }
             .modifier(MoreRouterSheets(router: router))
@@ -490,10 +493,10 @@ private struct OpenItemSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: Binding(get: { router.openTaskId.flatMap { id in openTask(id) } }, set: { if $0 == nil { router.openTaskId = nil } })) { t in
-                NavigationStack { TaskDetailView(task: t) }
+                NavigationStack { TaskDetailView(task: t).macClose() }
             }
             .sheet(item: Binding(get: { router.openNoteId.flatMap { id in openNote(id) } }, set: { if $0 == nil { router.openNoteId = nil } })) { n in
-                NavigationStack { NoteOrCanvas(note: n) }
+                NavigationStack { NoteOrCanvas(note: n).macClose() }
             }
             // Tapping a Keel result in iPhone search
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -516,10 +519,10 @@ private struct MoreRouterSheets: ViewModifier {
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { router.showMenuBar = false } } }
                 }
             }
-            .sheet(isPresented: $router.showAutopilot) { NavigationStack { AutopilotView() } }
-            .sheet(isPresented: $router.showRecorder) { NavigationStack { MeetingRecorderView(autoStart: true) } }
-            .sheet(isPresented: $router.showReview) { NavigationStack { WeeklyReviewView() } }
-            .sheet(isPresented: $router.showMoney) { NavigationStack { SubscriptionsView() } }
+            .sheet(isPresented: $router.showAutopilot) { NavigationStack { AutopilotView().macClose() } }
+            .sheet(isPresented: $router.showRecorder) { NavigationStack { MeetingRecorderView(autoStart: true).macClose() } }
+            .sheet(isPresented: $router.showReview) { NavigationStack { WeeklyReviewView().macClose() } }
+            .sheet(isPresented: $router.showMoney) { NavigationStack { SubscriptionsView().macClose() } }
             .sheet(isPresented: $router.showLeaving) { LeavingChecklistView() }
             .sheet(isPresented: $router.showJournal) { JournalEntryView() }
             .sheet(item: $router.openTool) { r in ToolSheet(id: r.id) }

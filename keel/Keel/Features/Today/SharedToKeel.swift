@@ -72,7 +72,7 @@ struct SharedToKeelCard: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .sheet(item: $reading) { link in NavigationStack { ReaderView(link: link) } }
+        .sheet(item: $reading) { link in NavigationStack { ReaderView(link: link).macClose() } }
     }
 
     private func row(_ a: SharedArrivals.Arrival) -> some View {

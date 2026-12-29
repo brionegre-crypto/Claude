@@ -158,7 +158,7 @@ struct MealTimeline: View {
         .sorted { ($0.1.first?.date ?? .distantFuture) < ($1.1.first?.date ?? .distantFuture) }
         VStack(alignment: .leading, spacing: 0) {
             if meals.isEmpty {
-                Text("Nothing logged yet. Type, say, snap or scan below.").font(.system(.subheadline, design: .serif).italic())
+                Text("Nothing logged yet. Type, say, snap or scan above.").font(.system(.subheadline, design: .serif).italic())
                     .foregroundStyle(DS.Palette.inkSoft).padding(.vertical, 8)
             }
             ForEach(meals, id: \.0) { m, items in
