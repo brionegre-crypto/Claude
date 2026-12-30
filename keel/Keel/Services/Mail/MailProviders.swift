@@ -108,9 +108,17 @@ extension MailProvider {
 }
 
 enum MailProviderFactory {
+    #if DEBUG
+    /// Tests only: a made-up mail server.
+    @MainActor static var standIn: MailProvider?
+    #endif
+
     /// The account's connection. Changes that don't go through are kept and retried (see MailOutbox).
     @MainActor static func make(for account: MailAccount) -> MailProvider {
-        ReliableMailProvider(base: base(for: account), accountId: account.id)
+        #if DEBUG
+        if let standIn { return standIn }
+        #endif
+        return ReliableMailProvider(base: base(for: account), accountId: account.id)
     }
 
     @MainActor static func base(for account: MailAccount) -> MailProvider {

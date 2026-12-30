@@ -53,14 +53,10 @@ enum ClaudeBridge {
         guard !KeelRuntime.isDemo else { return }
         loop?.cancel(); loop = nil
         noteText = [:]                                          // off screen: read every page again
-        final class Token: @unchecked Sendable { var id: UIBackgroundTaskIdentifier = .invalid }
-        let token = Token()
-        token.id = UIApplication.shared.beginBackgroundTask(withName: "keel.claude") {
-            UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid
-        }
+        let time = BackgroundTime("keel.claude")
         Task { @MainActor in
-            await uploadSnapshot(ctx: ctx)
-            if token.id != .invalid { UIApplication.shared.endBackgroundTask(token.id); token.id = .invalid }
+            if !time.isOver { await uploadSnapshot(ctx: ctx) }
+            time.end()
         }
     }
 
