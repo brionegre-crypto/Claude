@@ -4,17 +4,31 @@ import EventKit
 
 // MARK: - Choices
 
-/// The ways the inbox can be laid out. Split is the inbox as it's always been; the rest are new designs you can switch
+/// The ways the inbox can be laid out. All mail (every account in one list, newest first) is what you get until you pick
+/// something else. Split is the inbox as it's always been; the rest are new designs you can switch
 /// to in Customise (Inbox → ⋯ → Customise this inbox). Each device remembers its own.
 enum InboxLayout: String, CaseIterable, Identifiable {
+    case allMail
     case clearDay, timeLeft, plainWords             // the designs that run through the whole app
     case split, frontPage, people, dayLine, board, messages, oneThing, widgets, writtenUp, fastLane, harbour
     var id: String { rawValue }
-    static let standard = InboxLayout.clearDay
+    static let standard = InboxLayout.allMail
+    /// Drawn by InboxView's own list, with swipes, selecting and older mail.
+    var isList: Bool { self == .allMail || self == .split }
+
+    /// Once per device: everyone moves to All mail. iCloud's copy changes too, or the next sync would bring the old layout back.
+    static let movedKey = "sync.allMail.v1"            // "sync." stays on this device: each one moves on its own
+    static func moveToAllMail(_ d: UserDefaults = .standard, cloud: (String, String) -> Void = { NSUbiquitousKeyValueStore.default.set($1, forKey: $0) }) {
+        guard !d.bool(forKey: movedKey) else { return }
+        d.set(true, forKey: movedKey)
+        d.set(allMail.rawValue, forKey: InboxDesign.layoutKey)
+        cloud("s:" + InboxDesign.layoutKey, allMail.rawValue)
+    }
     var design: KeelDesign? { KeelDesign(rawValue: rawValue) }
 
     var title: String {
         switch self {
+        case .allMail: "All mail"
         case .clearDay, .timeLeft, .plainWords: design?.title ?? ""
         case .split: "Split Inbox"; case .frontPage: "Front Page"; case .people: "People First"; case .dayLine: "Day Line"
         case .board: "Board"; case .messages: "Messages"; case .oneThing: "Just This One"; case .widgets: "Widget Board"
@@ -23,6 +37,7 @@ enum InboxLayout: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
+        case .allMail: "Every account in one list, newest first"
         case .clearDay: "People who need you as cards, the rest folded into piles"
         case .timeLeft: "How many minutes it takes to answer everyone"
         case .plainWords: "Who needs you, written as a sentence"
@@ -41,6 +56,7 @@ enum InboxLayout: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
+        case .allMail: "tray.2"
         case .clearDay, .timeLeft, .plainWords: design?.icon ?? "tray.full"
         case .split: "tray.full"; case .frontPage: "newspaper"; case .people: "person.2.circle"; case .dayLine: "clock.arrow.circlepath"
         case .board: "rectangle.split.3x1"; case .messages: "bubble.left.and.bubble.right"; case .oneThing: "1.circle"
@@ -130,7 +146,7 @@ struct InboxMail {
     init(source: [EmailMessage], scores: [String: SenderScore], me: Set<String>) {
         all = source
         var seen = Set<String>()
-        let newest = InboxView.newestFirst(source).filter { seen.insert($0.threadId.isEmpty ? $0.id : $0.threadId).inserted }
+        let newest = InboxView.newestFirst(source).filter { seen.insert($0.conversationKey).inserted }
         threads = newest
         var n: [EmailMessage] = [], o: [EmailMessage] = [], r: [EmailMessage] = [], p: [EmailMessage] = []
         for e in newest {
@@ -292,7 +308,7 @@ struct InboxLayoutHost: View {
                           act: DesignedInbox.Do(open: { opened = $0 }, pile: { openPile($0, $1) }, archive: { archive($0) }, snooze: { snooze($0) },
                                                 task: { task($0) }, clear: { clearOneAtATime() }, customise: { customise() }),
                           widgets: { AnyView(shelf(except: [])) })
-        case .split, .widgets: widgetBoard
+        case .allMail, .split, .widgets: widgetBoard
         case .frontPage: frontPage
         case .people: peopleFirst
         case .dayLine: dayLine

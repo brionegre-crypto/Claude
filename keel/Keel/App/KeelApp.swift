@@ -14,6 +14,7 @@ struct KeelApp: App {
         #if DEBUG
         DemoData.prepare()                      // -KeelDemo YES: made-up data, no sign-ins (debug builds only)
         #endif
+        if !KeelRuntime.isDemo && !KeelRuntime.isTesting { InboxLayout.moveToAllMail() }
         PaletteCache.syncFromSettings()         // theme colors in memory before the first screen draws
         KeelChrome.apply()                      // serif large titles everywhere, matching Keel's type
         SyncEngine.registerBackgroundTasks()

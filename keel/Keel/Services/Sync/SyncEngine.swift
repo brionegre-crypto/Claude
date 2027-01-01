@@ -32,6 +32,12 @@ final class SyncEngine {
         set { UserDefaults.standard.set(Array(newValue.suffix(100)), forKey: "sync.pendingAlerts") }
     }
     private(set) var lastError: String?
+    /// Accounts whose mail isn't coming in, by account id (shown at the top of the Inbox).
+    private(set) var mailProblems: [String: MailAccountProblem] = [:]
+    func clearMailProblem(_ id: String) { mailProblems[id] = nil }
+    #if DEBUG
+    func showMailProblem(_ p: MailAccountProblem) { mailProblems[p.id] = p }      // demo mode
+    #endif
     private var container: ModelContainer?
 
     private var storeObserver: NSObjectProtocol?
@@ -343,6 +349,8 @@ final class SyncEngine {
         //    everything in one background batch so open screens update once instead of per message.
         let accounts = (try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []
         lastError = nil
+        let syncing = Set(accounts.filter(\.isEnabled).map(\.id))
+        for id in mailProblems.keys where !syncing.contains(id) { mailProblems[id] = nil }       // removed, or switched off
         await MailOutbox.flush(accounts: accounts)       // changes that didn't reach the server last time go first
         // Every account at once: this takes as long as the slowest one, not all of them added up.
         typealias Fetched = (messages: [FetchedMessage], cursor: String?)
@@ -356,12 +364,17 @@ final class SyncEngine {
         for (account, job) in downloads {
             do {
                 let got = try await job.value
+                if mailProblems[account.id] != nil { mailProblems[account.id] = nil }
                 guard account.modelContext != nil else { continue }          // removed while its mail was on the way
                 batches.append(MailStore.Batch(accountId: account.id, messages: got.messages))
                 arrived.append((account, got.cursor))
             } catch {
                 guard account.modelContext != nil else { continue }
                 lastError = "\(account.address): \(error.localizedDescription)"
+                if let kind = MailAccountHealth.kind(error, lastSynced: account.lastSyncedAt) {
+                    let p = MailAccountProblem(id: account.id, provider: account.provider, address: account.address, kind: kind)
+                    if mailProblems[account.id] != p { mailProblems[account.id] = p }
+                }
             }
         }
         // Not enough time left to store it: the same mail is downloaded again next time, so none is missed.

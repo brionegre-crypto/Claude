@@ -539,7 +539,9 @@ struct ChartStrip: View {
 /// Scrolling sideways in here doesn't also turn the calendar to the next day.
 struct NoPageTurn: ViewModifier {
     func body(content: Content) -> some View {
-        content.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { _ in CalendarSwipe.movingEvent = Date() }.onEnded { _ in CalendarSwipe.movingEvent = Date() })
+        // Watches the scrolling instead of adding a drag of its own: the drag took every touch that started here, so the
+        // page wouldn't scroll up or down from an all-day event.
+        content.onScrollPhaseChange { _, _ in CalendarSwipe.movingEvent = Date() }
     }
 }
 

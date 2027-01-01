@@ -329,6 +329,10 @@ final class SettingsSync {
 enum MailAccountSync {
     static let listKey = "sync.mailAccounts"
     static let removedKey = "sync.mailRemoved"
+    private static let hiddenKey = "sync.mailNotHere"       // accounts you don't want on this device (stays on it)
+    static func hide(_ id: String) {
+        UserDefaults.standard.set((UserDefaults.standard.stringArray(forKey: hiddenKey) ?? []) + [id], forKey: hiddenKey)
+    }
     private struct Entry: Codable { var id: String; var provider: String; var address: String; var displayName: String; var colorHex: String; var signature: String? }
 
     private static var kvs: NSUbiquitousKeyValueStore { .default }
@@ -341,6 +345,15 @@ enum MailAccountSync {
     }
     static func hasSignIn(_ id: String) -> Bool {
         KeychainStore.read("tokens.\(id)") != nil || KeychainStore.read("imap.\(id)") != nil
+    }
+
+    /// Accounts from your other devices that can't show mail here yet, because their sign-in never arrived.
+    static func waiting(ctx: ModelContext) -> [MailAccountProblem] {
+        let here = Set(((try? ctx.fetch(FetchDescriptor<MailAccount>())) ?? []).map(\.id)), gone = removed.union(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+        return list().compactMap { e in
+            guard !here.contains(e.id), !gone.contains(e.id), !hasSignIn(e.id), let kind = MailProviderKind(rawValue: e.provider) else { return nil }
+            return MailAccountProblem(id: e.id, provider: kind, address: e.address, kind: .notHere)
+        }
     }
 
     /// Adds this device's accounts to the shared list.

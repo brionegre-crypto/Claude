@@ -71,6 +71,18 @@ struct InboxView: View {
     @AppStorage(InboxDesign.layoutKey) private var layoutRaw = InboxLayout.standard.rawValue
     @State private var customising = false
     private var inboxLayout: InboxLayout { InboxLayout(rawValue: layoutRaw) ?? .standard }
+    /// Every account in one list by the time it arrived: no tabs, nothing lifted out or held back.
+    private var allMail: Bool { inboxLayout == .allMail }
+    @State private var waitingAccounts: [MailAccountProblem] = []
+    private var problems: [MailAccountProblem] {
+        (Array(SyncEngine.shared.mailProblems.values) + waitingAccounts.filter { w in !accounts.contains { $0.id == w.id } })
+            .filter { accountFilter == nil || $0.id == accountFilter }.sorted { $0.address < $1.address }
+    }
+
+    private func hideProblem(_ p: MailAccountProblem) {
+        MailAccountSync.hide(p.id)
+        withAnimation { waitingAccounts.removeAll { $0.id == p.id } }
+    }
 
     private func inAccount(_ e: EmailMessage) -> Bool { accountFilter == nil || e.accountId == accountFilter }
 
@@ -113,6 +125,7 @@ struct InboxView: View {
                 .sorted { $0.receivedAt > $1.receivedAt }
         }
         guard mailbox == .inbox else { return base }
+        if allMail { return Self.newestFirst(base.filter { !$0.isPinned }) }
         if let c = customTab { return Self.newestFirst(base.filter { !$0.isPinned && MailTabs.matches($0, c) }) }
         // All: a regular inbox. Every account, newest first, nothing sorted away or held back.
         if tab == .all { return Self.newestFirst(base.filter { !$0.isPinned }) }
@@ -179,7 +192,7 @@ struct InboxView: View {
 
     /// A tab you made (Settings → Look & Feel → Inbox tabs) shows like All, filtered to its rule.
     private var customTab: CustomMailTab? { MailTabs.tab(for: tabRaw) }
-    private var tab: InboxTab { InboxTab(rawValue: tabRaw) ?? .all }
+    private var tab: InboxTab { allMail ? .all : InboxTab(rawValue: tabRaw) ?? .all }
     private var tabBarCounts: [String: Int] {
         var out = Dictionary(uniqueKeysWithValues: tabCounts.map { ($0.key.rawValue, $0.value) })
         let unread = mailboxEmails.filter { !$0.isRead }
@@ -210,7 +223,7 @@ struct InboxView: View {
 
     private var threadIndex: [String: [EmailMessage]] {
         if let t = memo.threads { return t }
-        let t = Dictionary(grouping: mailboxEmails.filter { !$0.threadId.isEmpty }, by: \.threadId)
+        let t = Dictionary(grouping: mailboxEmails.filter { !$0.threadId.isEmpty }, by: \.conversationKey)
         memo.threads = t
         return t
     }
@@ -247,7 +260,7 @@ struct InboxView: View {
     /// When the list must be worked out again. Reading four flags off every email on each redraw took up to a tenth
     /// of a second with a big mailbox; now a counter that goes up whenever mail is saved says when something changed.
     private var memoKey: String {
-        "\(allEmails.count)|\(allEmails.first?.id ?? "")|\(MailRevision.shared.value)|\(mailbox)|\(tabRaw)|\(search)|\(senderScores.count)|\(rules.count)|\(threaded)|\(calm)|\(shownLimit)"
+        "\(allEmails.count)|\(allEmails.first?.id ?? "")|\(MailRevision.shared.value)|\(mailbox)|\(tabRaw)|\(search)|\(senderScores.count)|\(rules.count)|\(threaded)|\(calm)|\(shownLimit)|\(layoutRaw)|\(accountFilter ?? "")"
     }
 
     var body: some View {
@@ -261,7 +274,7 @@ struct InboxView: View {
                 } else if mailbox == .inbox && (hiddenByFocus || ShutdownManager.shared.active != nil) {
                     ContentUnavailableView("Inbox is resting", systemImage: "moon.zzz",
                                            description: Text("You're in focus mode. Email will be here when you're done."))
-                } else if mailbox == .inbox && search.isEmpty && !selecting && inboxLayout != .split {
+                } else if mailbox == .inbox && search.isEmpty && !selecting && !inboxLayout.isList {
                     // The layout you picked in Customise (the Split Inbox is the list below).
                     InboxLayoutHost(layout: inboxLayout,
                                     mail: InboxMail(source: mailboxEmails, scores: scoreMap, me: Set(accounts.map { $0.address.lowercased() })),
@@ -270,6 +283,9 @@ struct InboxView: View {
                                     quickWins: tabCounts[.quick] ?? 0,
                                     archive: { archive($0) }, snooze: { snoozing = $0 }, task: { toTask($0) },
                                     clearOneAtATime: { triaging = true }, customise: { customising = true })
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if !problems.isEmpty { MailProblemCards(problems: problems, hide: hideProblem).padding(.horizontal, 16).padding(.vertical, 8).background(.bar) }
+                        }
                 } else {
                     list
                 }
@@ -417,6 +433,7 @@ struct InboxView: View {
                 if !allTabIntroduced { allTabIntroduced = true; tabRaw = InboxTab.all.rawValue }
                 try? await Task.sleep(for: .milliseconds(450))
                 guard !Task.isCancelled else { return }
+                if !KeelRuntime.isDemo && !KeelRuntime.isTesting { waitingAccounts = MailAccountSync.waiting(ctx: ctx) }
                 if Screener.enabled { newSenderCount = Screener.pending(emails: allEmails, rules: rules).count }
                 if Date().timeIntervalSince(Self.lastHousekeeping) > 180 {
                     Self.lastHousekeeping = Date()
@@ -480,6 +497,12 @@ struct InboxView: View {
 
     private var list: some View {
         List(selection: $selected) {
+            if mailbox == .inbox && search.isEmpty && !selecting && !problems.isEmpty {
+                MailProblemCards(problems: problems, hide: hideProblem)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .selectionDisabled()
+            }
             if mailbox == .inbox && search.isEmpty && !selecting && !calm && !unsubCandidates.isEmpty {
                 UnsubscribeBanner(candidates: unsubCandidates, provider: provider(for:)) { refreshUnsubscribe() }
                     .listRowSeparator(.hidden)
@@ -503,10 +526,12 @@ struct InboxView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 4, trailing: 12))
                     .selectionDisabled()
                 }
-                InboxTabBar(items: MailTabs.visibleItems, selected: $tabRaw, counts: tabBarCounts, hideCounts: calm)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                    .selectionDisabled()
+                if !allMail {
+                    InboxTabBar(items: MailTabs.visibleItems, selected: $tabRaw, counts: tabBarCounts, hideCounts: calm)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                        .selectionDisabled()
+                }
                 if heldCount > 0 && tab != .all {
                     BatchBanner(waiting: heldCount) { InboxBrain.revealNow(); batchTick += 1; Haptics.tap() }
                         .listRowSeparator(.hidden)
@@ -562,7 +587,15 @@ struct InboxView: View {
             if !pinned.isEmpty {
                 Section { ForEach(pinned) { e in row(e) } } header: { ThemedSectionHeader(title: "Pinned") }
             }
-            if mailbox == .inbox && search.isEmpty {
+            if mailbox == .inbox && search.isEmpty && allMail {
+                let items = paged(collapse(visible))
+                ForEach(["Today", "Yesterday", "This week", "Older"], id: \.self) { name in
+                    let group = items.filter { InboxBrain.section(for: $0.receivedAt) == name }
+                    if !group.isEmpty {
+                        Section { ForEach(group) { e in row(e) } } header: { ThemedSectionHeader(title: name) }
+                    }
+                }
+            } else if mailbox == .inbox && search.isEmpty {
                 inboxContent
             } else {
                 ForEach(paged(collapse(visible))) { e in row(e) }
@@ -780,7 +813,7 @@ struct InboxView: View {
 
     // MARK: Conversations
 
-    private func threadCount(_ e: EmailMessage) -> Int { threadIndex[e.threadId]?.count ?? 1 }
+    private func threadCount(_ e: EmailMessage) -> Int { threadIndex[e.conversationKey]?.count ?? 1 }
 
     /// One row per conversation (its newest message) when threading is on.
     private func paged(_ list: [EmailMessage]) -> [EmailMessage] {
@@ -792,7 +825,7 @@ struct InboxView: View {
     private func collapse(_ list: [EmailMessage]) -> [EmailMessage] {
         guard threaded, mailbox != .sent, search.isEmpty else { return list }
         var seen = Set<String>()
-        return Self.newestFirst(list).filter { seen.insert($0.threadId.isEmpty ? $0.id : $0.threadId).inserted }
+        return Self.newestFirst(list).filter { seen.insert($0.conversationKey).inserted }
     }
 
     /// Mail is fetched newest first, so this is almost always already in order: one quick pass checks,
@@ -805,7 +838,7 @@ struct InboxView: View {
 
     private func conversation(_ e: EmailMessage) -> [EmailMessage] {
         guard threaded, !e.threadId.isEmpty else { return [e] }
-        return (threadIndex[e.threadId] ?? [e]).filter { $0.accountId == e.accountId }
+        return threadIndex[e.conversationKey] ?? [e]
     }
 
     // MARK: Swipes (customizable in Settings → Mail)
@@ -1090,6 +1123,60 @@ struct InboxView: View {
             }
         }
         sent = out.sorted { $0.receivedAt > $1.receivedAt }
+    }
+}
+
+extension EmailMessage {
+    /// Which conversation this belongs to, in its own account. The same email sent to two of your addresses is two
+    /// conversations: by thread alone, one account's copy hid the other's.
+    var conversationKey: String { threadId.isEmpty ? id : accountId + "|" + threadId }
+}
+
+/// Accounts that stopped sending their mail, each with the button that fixes it.
+struct MailProblemCards: View {
+    let problems: [MailAccountProblem]
+    var hide: (MailAccountProblem) -> Void = { _ in }
+    @Environment(\.modelContext) private var ctx
+    @State private var working: String?
+    @State private var error: String?
+    @State private var password: MailAccountProblem?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(problems) { p in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(p.title).font(DS.Font.headline).foregroundStyle(DS.Palette.ink)
+                        Text(p.detail).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
+                        Button(working == p.id ? "Signing in…" : p.kind == .notHere ? "Sign in" : "Sign in again") { signIn(p) }
+                            .buttonStyle(.borderedProminent).controlSize(.small).disabled(working != nil)
+                            .accessibilityLabel("Sign in to \(p.address)")
+                        if p.kind == .notHere { Button("Not on this device") { hide(p) }.font(DS.Font.caption).buttonStyle(.borderless) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error { Text(error).font(DS.Font.caption).foregroundStyle(.red) }
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.1), in: .rect(cornerRadius: 14))
+        .sheet(item: $password) { ICloudSetupView(kind: $0.provider, address: $0.address) }
+    }
+
+    private func signIn(_ p: MailAccountProblem) {
+        error = nil
+        if p.provider.usesIMAP { password = p; return }
+        working = p.id
+        Task {
+            defer { working = nil }
+            do {
+                try await MailSignIn.connect(p.provider, ctx: ctx)
+                Haptics.success()
+                await SyncEngine.shared.syncMail()
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }
 

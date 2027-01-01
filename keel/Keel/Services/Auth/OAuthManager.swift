@@ -77,11 +77,23 @@ final class OAuthManager: NSObject, ASWebAuthenticationPresentationContextProvid
         if cfg.tokenURL.host?.contains("microsoft") == true { all["scope"] = cfg.scopes.joined(separator: " ") }
         req.httpBody = all.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }
             .joined(separator: "&").data(using: .utf8)
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let code = (resp as? HTTPURLResponse)?.statusCode, !(200..<300).contains(code) {
+            throw MailHTTPError(status: Self.tokenStatus(code, data))
+        }
         struct R: Decodable { let access_token: String; let refresh_token: String?; let expires_in: Int }
         let r = try JSONDecoder().decode(R.self, from: data)
         return Tokens(access: r.access_token, refresh: r.refresh_token, expiresAt: Date().addingTimeInterval(TimeInterval(r.expires_in - 60)))
     }
+
+    /// A sign-in that ran out or was taken back is answered with 400 "invalid_grant". To Keel that's signed out (401).
+    nonisolated static func tokenStatus(_ code: Int, _ data: Data) -> Int {
+        let why = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+        return why == "invalid_grant" || why == "interaction_required" ? 401 : code
+    }
+
+    /// Outlook needs Keel's own app id from Microsoft. Until it's filled in, its sign-in page can only show an error.
+    static var outlookReady: Bool { !microsoft.clientId.hasPrefix("YOUR_") }
 
     func handleRedirect(_ url: URL) { /* ASWebAuthenticationSession handles callbacks; kept for deep links */ }
 

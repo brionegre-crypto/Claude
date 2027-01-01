@@ -604,7 +604,7 @@ final class NewFeatureTests: XCTestCase {
     @MainActor func testClearDayIsTheDefaultAndEveryEarlierLayoutIsStillThere() {
         XCTAssertEqual(TodayLayout.standard, .clearDay)
         XCTAssertEqual(TasksLayout.standard, .clearDay)
-        XCTAssertEqual(InboxLayout.standard, .clearDay)
+        XCTAssertEqual(InboxLayout.standard, .allMail)          // one list, every account
         for d in KeelDesign.allCases {
             XCTAssertEqual(TodayLayout(rawValue: d.rawValue)?.design, d)
             XCTAssertEqual(TasksLayout(rawValue: d.rawValue)?.design, d)
@@ -613,7 +613,31 @@ final class NewFeatureTests: XCTestCase {
         }
         XCTAssertEqual(TodayLayout.allCases.count, 14)
         XCTAssertEqual(TasksLayout.allCases.count, 14)
-        XCTAssertEqual(InboxLayout.allCases.count, 14)
+        XCTAssertEqual(InboxLayout.allCases.count, 15)
+    }
+
+    @MainActor func testOnlyRealSignInProblemsAskYouToSignIn() {
+        let now = Date()
+        XCTAssertEqual(MailAccountHealth.kind(MailHTTPError(status: 401), lastSynced: now), .signedOut)
+        XCTAssertEqual(MailAccountHealth.kind(MailNetError.auth, lastSynced: now), .signedOut)
+        XCTAssertNil(MailAccountHealth.kind(URLError(.notConnectedToInternet), lastSynced: nil))
+        XCTAssertNil(MailAccountHealth.kind(MailHTTPError(status: 503), lastSynced: now.addingTimeInterval(-600), now: now))
+        XCTAssertEqual(MailAccountHealth.kind(MailHTTPError(status: 503), lastSynced: now.addingTimeInterval(-90_000), now: now), .failing)
+        XCTAssertEqual(OAuthManager.tokenStatus(400, Data(#"{"error":"invalid_grant"}"#.utf8)), 401)
+        XCTAssertEqual(OAuthManager.tokenStatus(500, Data()), 500)
+    }
+
+    @MainActor func testEveryoneMovesToAllMailOnceAndCanPickSomethingElse() throws {
+        let d = try XCTUnwrap(UserDefaults(suiteName: "allmail-test")); defer { d.removePersistentDomain(forName: "allmail-test") }
+        d.set("clearDay", forKey: InboxDesign.layoutKey)
+        var sent: [String: String] = [:]
+        InboxLayout.moveToAllMail(d) { sent[$0] = $1 }
+        XCTAssertEqual(d.string(forKey: InboxDesign.layoutKey), "allMail")
+        XCTAssertEqual(sent["s:" + InboxDesign.layoutKey], "allMail", "iCloud would bring the old layout back")
+        XCTAssertFalse(SettingsSync.syncs(InboxLayout.movedKey), "each device moves on its own")
+        d.set("clearDay", forKey: InboxDesign.layoutKey)
+        InboxLayout.moveToAllMail(d) { _, _ in XCTFail("moved twice") }
+        XCTAssertEqual(d.string(forKey: InboxDesign.layoutKey), "clearDay")
     }
 
     func testAnEditedPageComesBackTheSame() {

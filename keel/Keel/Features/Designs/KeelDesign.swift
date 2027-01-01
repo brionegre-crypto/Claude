@@ -29,7 +29,10 @@ enum KeelDesign: String, DesignOption {
     }
     /// Puts this design on all five pages of this device.
     @MainActor func useEverywhere() {
-        for k in Self.pageKeys { UserDefaults.standard.set(rawValue, forKey: k) }
+        let d = UserDefaults.standard
+        // An Inbox showing all your mail in one list stays that way: a look for the app shouldn't sort it back into piles.
+        let listed = (d.string(forKey: InboxDesign.layoutKey) ?? InboxLayout.standard.rawValue) == InboxLayout.allMail.rawValue
+        for k in Self.pageKeys where !(listed && k == InboxDesign.layoutKey) { UserDefaults.standard.set(rawValue, forKey: k) }
         Haptics.success()
     }
 }
@@ -248,7 +251,9 @@ struct KeelDesignSection: View {
     @AppStorage(KeelDesign.focusKey) private var focus = KeelDesign.clearDay.rawValue
     @AppStorage(ScreenDesign.calendar.layoutKey) private var calendar = CalendarLayout.standard.rawValue
 
-    private func everywhere(_ d: KeelDesign) -> Bool { [today, tasks, inbox, focus, calendar].allSatisfy { $0 == d.rawValue } }
+    private func everywhere(_ d: KeelDesign) -> Bool {
+        [today, tasks, focus, calendar].allSatisfy { $0 == d.rawValue } && (inbox == d.rawValue || inbox == InboxLayout.allMail.rawValue)
+    }
 
     var body: some View {
         Section {
@@ -262,7 +267,7 @@ struct KeelDesignSection: View {
             }
             .padding(.vertical, 4)
         } header: { Text("Design for the whole app") } footer: {
-            Text("Sets Today, Tasks, Inbox, the calendar and the running timer together. You can still give any page a different layout in its own settings.")
+            Text("Sets Today, Tasks, Inbox, the calendar and the running timer together (an Inbox set to All mail stays one list). You can still give any page a different layout in its own settings.")
         }
     }
 

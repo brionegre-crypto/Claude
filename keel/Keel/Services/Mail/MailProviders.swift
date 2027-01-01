@@ -136,7 +136,10 @@ enum MailProviderFactory {
 // MARK: - Authorized JSON helper
 
 /// A mail server said no, with its status code (401 = signed out, 404 = not found…).
-struct MailHTTPError: Error { let status: Int }
+struct MailHTTPError: LocalizedError {
+    let status: Int
+    var errorDescription: String? { status == 401 ? "The sign-in has run out. Sign in again." : "The mail server answered with an error (\(status))." }
+}
 
 struct AuthedClient {
     let account: String

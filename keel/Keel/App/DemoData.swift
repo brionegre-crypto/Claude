@@ -275,6 +275,23 @@ enum DemoData {
                 ctx.insert(n)
             }
         }
+        // -KeelDemoInboxes YES: three accounts with mail arriving in turn, the last one signed out.
+        if UserDefaults.standard.bool(forKey: "KeelDemoInboxes") {
+            UserDefaults.standard.set(InboxLayout.allMail.rawValue, forKey: InboxDesign.layoutKey)
+            let more = [MailAccount(provider: .icloud, address: "alex.home@example.com", displayName: "Alex"),
+                        MailAccount(provider: .yahoo, address: "alex.old@example.com", displayName: "Alex")]
+            for (n, a) in more.enumerated() {
+                ctx.insert(a)
+                for i in 0..<6 {
+                    let e = EmailMessage(accountId: a.id, providerMessageId: "more-\(n)-\(i)", threadId: "demo-t\(i)", from: "friend\(n)\(i)@example.com",
+                                         fromName: n == 0 ? "Home \(i + 1)" : "Old \(i + 1)", subject: n == 0 ? "To the iCloud address" : "To the Yahoo address", snippet: "Mixed in by time",
+                                         bodyPlain: "Hello", receivedAt: Date().addingTimeInterval(Double(-i) * 2700 - Double(n + 1) * 900), isRead: i % 2 == 0)
+                    e.toLine = a.address
+                    ctx.insert(e)
+                }
+            }
+            SyncEngine.shared.showMailProblem(MailAccountProblem(id: more[1].id, provider: .yahoo, address: more[1].address, kind: .signedOut))
+        }
         // -KeelDemoBigInbox YES: 1,500 more emails, to measure Inbox speed with a real-sized mailbox.
         if UserDefaults.standard.bool(forKey: "KeelDemoBigInbox") {
             for i in 0..<1_500 {
@@ -325,6 +342,13 @@ enum DemoData {
         let today = cal.startOfDay(for: Date())
         let weekEnd = today.addingTimeInterval(8 * 86_400)
         let have = svc.store.events(matching: svc.store.predicateForEvents(withStart: today, end: weekEnd, calendars: [calendar]))
+        // -KeelDemoAllDay YES: something all day today, first in the row.
+        if UserDefaults.standard.bool(forKey: "KeelDemoAllDay"), !have.contains(where: { $0.title == "Demo all day" && cal.isDateInToday($0.startDate) }) {
+            let e = EKEvent(eventStore: svc.store)
+            e.calendar = calendar; e.title = "Demo all day"; e.isAllDay = true; e.startDate = today; e.endDate = today
+            try? svc.store.save(e, span: .thisEvent, commit: true)
+            svc.invalidateEvents()
+        }
         guard !have.contains(where: { $0.notes == "keel-demo" }) else { return }
         let plan: [(Int, Int, Int, Int, String, String?)] = [
             (0, 9, 0, 30, "Standup", "Zoom"), (0, 11, 0, 60, "Deep work: budget", nil), (0, 13, 0, 45, "Lunch with Priya", "Café Nero"),

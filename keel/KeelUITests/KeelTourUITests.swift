@@ -399,6 +399,34 @@ final class KeelTourUITests: XCTestCase {
         list.swipeUp(velocity: .slow); checkpoint("cal-Month-5")
     }
 
+    /// A flick that starts on an all-day event scrolls the page like any other (it was a dead spot).
+    func testCalendarScrollsFromAnAllDayEvent() {
+        app.terminate(); app.launchArguments += ["-calendar.design.layout.phone", "clearDay", "-KeelDemoAllDay", "YES"]; app.launch()
+        tap(tab("calendar"))
+        tap(app.buttons.matching(NSPredicate(format: "label == 'Month'")).firstMatch)
+        let chip = app.buttons["Demo all day"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 8))
+        let was = chip.frame.minY, from = chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -230)), withVelocity: .fast, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 0.7)
+        XCTAssertTrue(!chip.exists || chip.frame.minY < was - 100, "the page didn't move")
+    }
+
+    /// Every account in one list by time received, with a way back in for the one that's signed out.
+    func testInboxMixesEveryAccount() {
+        app.terminate(); app.launchArguments += ["-KeelDemoInboxes", "YES"]; app.launch()
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        tap(tab("inbox"))
+        XCTAssertTrue(app.buttons["Sign in to alex.old@example.com"].waitForExistence(timeout: 5), "nothing says an account stopped")
+        checkpoint("cal-inbox-top")
+        app.swipeUp(velocity: .slow)
+        // Only rows on screen: the list keeps off-screen ones in odd places.
+        let order = ["Old 1", "Jordan Lee", "Home 2", "Old 2"].map { app.staticTexts[$0].firstMatch }
+        for e in order { XCTAssertTrue(e.exists && e.isHittable, "an account's mail is missing") }
+        XCTAssertEqual(order.map(\.frame.minY), order.map(\.frame.minY).sorted(), "not in the order it arrived")
+        checkpoint("cal-inbox-mixed")
+    }
+
     /// Tapping a day after scrolling away from the picked one: its month stays put and its plan opens under it.
     func testCalendarDayAfterScrolling() {
         app.terminate(); app.launchArguments += ["-calendar.design.layout.phone", "clearDay"]; app.launch()
@@ -407,7 +435,11 @@ final class KeelTourUITests: XCTestCase {
         let list = app.scrollViews["calendar.scroll"], place = app.staticTexts["calendar.where"]
         for _ in 0..<2 { list.swipeUp(velocity: .fast) }
         Thread.sleep(forTimeInterval: 1.5)
-        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS ' planned, '")).allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 420 && $0.frame.maxY < 700 }
+        checkpoint("cal-after-flicks")
+        // Two flicks can stop inside the picked day's plan, which is longer than the screen: go on to the next month.
+        func onScreen() -> XCUIElement? { app.buttons.matching(NSPredicate(format: "label CONTAINS ' planned, '")).allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 420 && $0.frame.maxY < 700 } }
+        var day = onScreen()
+        for _ in 0..<4 where day == nil { list.swipeUp(velocity: .slow); Thread.sleep(forTimeInterval: 1); day = onScreen() }
         guard let day else { return XCTFail("no day on screen") }
         let name = day.label, was = place.label
         day.tap(); Thread.sleep(forTimeInterval: 1.5)

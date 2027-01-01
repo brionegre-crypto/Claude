@@ -199,25 +199,50 @@ struct MailAccountsSettings: View {
         working = true; error = nil
         defer { working = false }
         do {
-            let cfg = kind == .gmail ? OAuthManager.google : OAuthManager.microsoft
-            let tokens = try await OAuthManager.shared.signIn(cfg)
-            let email = try await fetchAddress(kind, token: tokens.access)
-            let a = MailAccount(provider: kind, address: email, displayName: email,
-                                colorHex: kind == .gmail ? "#EA4335" : "#0A64D6")
-            KeychainStore.saveTokens(tokens, account: a.id)
-            ctx.insert(a)
-            MailAccountSync.didAdd(a.id, ctx: ctx)               // set it up on your other devices too
+            try await MailSignIn.connect(kind, ctx: ctx)
             Haptics.success()
             await SyncEngine.shared.syncAll()
         } catch { self.error = error.localizedDescription }
     }
+}
 
-    private func fetchAddress(_ kind: MailProviderKind, token: String) async throws -> String {
+/// Signing in to Gmail or Outlook, for a new account or one whose sign-in ran out.
+@MainActor
+enum MailSignIn {
+    struct NotReady: LocalizedError {
+        var errorDescription: String? { "Outlook isn't set up in Keel yet: it needs an app id from Microsoft first." }
+    }
+
+    static func connect(_ kind: MailProviderKind, ctx: ModelContext) async throws {
+        if kind == .outlook && !OAuthManager.outlookReady { throw NotReady() }
+        let tokens = try await OAuthManager.shared.signIn(kind == .gmail ? OAuthManager.google : OAuthManager.microsoft)
+        let email = try await address(kind, token: tokens.access)
+        save(kind, email: email, tokens: tokens, ctx: ctx)
+    }
+
+    /// An account that's already here keeps its mail, signature and place; only its sign-in is replaced.
+    static func save(_ kind: MailProviderKind, email: String, tokens: OAuthManager.Tokens, ctx: ModelContext) {
+        let a = MailAccount(provider: kind, address: email, displayName: email, colorHex: kind == .gmail ? "#EA4335" : "#0A64D6")
+        let id = a.id
+        KeychainStore.saveTokens(tokens, account: id)
+        if !exists(id, ctx) { ctx.insert(a) }
+        try? ctx.save()
+        SyncEngine.shared.clearMailProblem(id)
+        MailAccountSync.didAdd(id, ctx: ctx)                     // set it up on your other devices too
+    }
+
+    static func exists(_ id: String, _ ctx: ModelContext) -> Bool {
+        ((try? ctx.fetchCount(FetchDescriptor<MailAccount>(predicate: #Predicate { $0.id == id }))) ?? 0) > 0
+    }
+
+    private static func address(_ kind: MailProviderKind, token: String) async throws -> String {
         var req = URLRequest(url: URL(string: kind == .gmail ? "https://gmail.googleapis.com/gmail/v1/users/me/profile" : "https://graph.microsoft.com/v1.0/me")!)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let code = (resp as? HTTPURLResponse)?.statusCode, !(200..<300).contains(code) { throw MailHTTPError(status: code) }
         let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-        return (j["emailAddress"] ?? j["mail"] ?? j["userPrincipalName"]) as? String ?? "unknown"
+        guard let email = (j["emailAddress"] ?? j["mail"] ?? j["userPrincipalName"]) as? String else { throw URLError(.badServerResponse) }
+        return email
     }
 }
 
@@ -257,7 +282,7 @@ struct MailAccountDetail: View {
                 }
             } footer: {
                 if account.provider == .gmail {
-                    Text("While Keel's Google project is in testing, Google asks you to sign in again every 7 days. Remove and re-add the account if sync stops.")
+                    Text("While Keel's Google project is in testing, Google asks you to sign in again every 7 days. If that happens, the Inbox shows a Sign in button for it.")
                 }
             }
             Section {
@@ -972,6 +997,7 @@ struct DataSettings: View {
 /// Sign in to any IMAP account: iCloud, Yahoo, AOL, Fastmail, Zoho or your own server.
 struct ICloudSetupView: View {
     var kind: MailProviderKind = .icloud
+    var address = ""                                // signing in again: the address is filled in
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
@@ -1035,10 +1061,14 @@ struct ICloudSetupView: View {
                 }
             }
             .onAppear {
+                if email.isEmpty { email = address }
                 switch kind {
                 case .yahoo: server = .yahoo
                 case .aol: server = .aol
                 default: server = .icloud
+                }
+                if kind == .imap, !address.isEmpty, let known = IMAPServer.load(accountId: "imap:\(address.lowercased())") {
+                    server = known; username = known.username ?? ""
                 }
             }
         }
@@ -1058,8 +1088,11 @@ struct ICloudSetupView: View {
             let a = MailAccount(provider: kind, address: address, displayName: address, colorHex: colors[kind] ?? "#5B8DEF")
             KeychainStore.save(pass, for: "imap.\(a.id)")
             if kind != .icloud { verified.save(accountId: a.id) }
-            ctx.insert(a)
-            MailAccountSync.didAdd(a.id, ctx: ctx)               // set it up on your other devices too
+            let id = a.id
+            if !MailSignIn.exists(id, ctx) { ctx.insert(a) }     // signing in again keeps the account as it was
+            try? ctx.save()
+            SyncEngine.shared.clearMailProblem(id)
+            MailAccountSync.didAdd(id, ctx: ctx)                 // set it up on your other devices too
             Haptics.success()
             dismiss()
             await SyncEngine.shared.syncAll()

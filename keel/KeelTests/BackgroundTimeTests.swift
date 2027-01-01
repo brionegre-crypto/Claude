@@ -66,6 +66,17 @@ final class BackgroundTimeTests: XCTestCase {
         XCTAssertFalse(time.isHeld)
     }
 
+    /// A sign-in that ran out is said out loud, and the warning goes once mail comes in again.
+    func testASignedOutAccountIsReportedUntilItsMailArrives() async throws {
+        server.failure = MailHTTPError(status: 401)
+        await engine.syncMail()
+        XCTAssertEqual(engine.mailProblems[try account.id]?.kind, .signedOut)
+        server.failure = nil
+        await engine.syncMail()
+        XCTAssertTrue(engine.mailProblems.isEmpty)
+        XCTAssertEqual(try stored(), 1)
+    }
+
     /// Time runs out while mail is downloading (the likeliest moment): nothing is written, and it all comes in next time.
     func testMailCutShortWhileDownloadingArrivesNextTime() async throws {
         server.onFetch = { [unowned self] in away = true; engine.hurry() }
@@ -103,9 +114,11 @@ private final class FakeMail: MailProvider {
     var onFetch: () -> Void = {}
     var onStar: () -> Void = {}
     var empty = false
+    var failure: Error?
 
     func fetchChanges(cursor: String?) async throws -> (messages: [FetchedMessage], cursor: String?) {
         onFetch()
+        if let failure { throw failure }
         let m = FetchedMessage(providerId: "m1", threadId: "t1", from: "dana@example.com", fromName: "Dana", subject: "Lunch on Friday?",
                                snippet: "Are you free?", body: "Are you free?", date: Date(), isRead: false)
         return (empty ? [] : [m], "next")
