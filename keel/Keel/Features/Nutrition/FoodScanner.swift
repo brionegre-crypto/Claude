@@ -74,6 +74,7 @@ struct FoodScanView: View {
     @State private var labelName = ""
     @State private var typed = ""
     @State private var lastCode = ""
+    @State private var snap = ScannerSnap()
 
     @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
 
@@ -91,7 +92,7 @@ struct FoodScanView: View {
             ZStack(alignment: .bottom) {
                 if cameraOK {
                     #if !targetEnvironment(macCatalyst)
-                    ScannerCamera(mode: mode, onBarcode: handle, onText: { labelText = $0 })
+                    LiveScanner(barcodes: mode == .barcode, snap: snap, onCode: { handle($0, upce: $1) }, onText: { labelText = $0 })
                         .id(mode)
                         .ignoresSafeArea(edges: .horizontal)
                     #endif
@@ -131,14 +132,14 @@ struct FoodScanView: View {
                     .pickerStyle(.segmented)
                 if mode == .label {
                     TextField("Product name (optional)", text: $labelName).textFieldStyle(.roundedBorder)
-                    Button { useLabel() } label: {
+                    Button { Task { await useLabel() } } label: {
                         Label("Check this label", systemImage: "text.viewfinder").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent).disabled(labelText.count < 20)
+                    .buttonStyle(.borderedProminent).disabled(labelText.count < 20 || busy)
                 } else {
                     HStack {
                         TextField("Or type the barcode number", text: $typed).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                        Button("Check") { handle(typed) }.buttonStyle(.bordered).disabled(typed.count < 6)
+                        Button("Check") { lastCode = ""; handle(typed) }.buttonStyle(.bordered).disabled(typed.count < 6)
                     }
                 }
             }
@@ -157,14 +158,15 @@ struct FoodScanView: View {
         .onChange(of: product) { _, p in if p == nil { lastCode = "" } }
     }
 
-    private func handle(_ code: String) {
+    private func handle(_ code: String, upce: Bool = false) {
         guard !busy, code != lastCode else { return }
         lastCode = code
+        if let why = FoodLibrary.problem(ProductCode.read(code, upce: upce)) { message = why; return }
         busy = true
         message = nil
         Haptics.tap()
         Task {
-            let outcome = await FoodLibrary.lookup(barcode: code, ctx: ctx)
+            let outcome = await FoodLibrary.lookup(barcode: code, upce: upce, ctx: ctx)
             busy = false
             switch outcome {
             case .found(let p, _):
@@ -174,6 +176,10 @@ struct FoodScanView: View {
                 pendingBarcode = c
                 message = "Not in the database yet. Scan the label and Keel will add it to your library."
                 withAnimation { mode = .label }
+            case .noNumbers(let p):
+                pendingBarcode = p.barcode
+                message = "Found \(p.displayName), but nobody has entered its nutrition. Scan the label to add it."
+                withAnimation { mode = .label }
             case .failed(let why):
                 message = why
                 lastCode = ""
@@ -181,67 +187,20 @@ struct FoodScanView: View {
         }
     }
 
-    private func useLabel() {
-        let p = FoodLibrary.fromLabel(labelText, barcode: pendingBarcode, name: labelName.trimmingCharacters(in: .whitespaces), ctx: ctx)
+    private func useLabel() async {
+        busy = true; defer { busy = false }
+        var page = LabelPhoto.Page(rows: labelText, prose: labelText)
+        if cameraOK, let still = await snap.photo() {
+            let sharp = await LabelPhoto.text(in: still)
+            if LabelParser.parse(sharp.rows, prose: sharp.prose).quality >= LabelParser.parse(labelText).quality { page = sharp }
+        }
+        let p = await FoodLibrary.fromLabel(page.rows, prose: page.prose, barcode: pendingBarcode, name: labelName.trimmingCharacters(in: .whitespaces), ctx: ctx)
         pendingBarcode = nil
         labelText = ""
         labelName = ""
         product = p
     }
 }
-
-#if !targetEnvironment(macCatalyst)
-/// VisionKit's live scanner: barcodes, or all the text in view.
-private struct ScannerCamera: UIViewControllerRepresentable {
-    let mode: FoodScanView.Mode
-    let onBarcode: (String) -> Void
-    let onText: (String) -> Void
-
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let types: Set<DataScannerViewController.RecognizedDataType> = mode == .barcode
-            ? [.barcode(symbologies: [.ean13, .ean8, .upce, .code128, .itf14])]
-            : [.text()]
-        let vc = DataScannerViewController(recognizedDataTypes: types, qualityLevel: mode == .barcode ? .balanced : .accurate,
-                                           recognizesMultipleItems: mode == .label, isHighFrameRateTrackingEnabled: false,
-                                           isPinchToZoomEnabled: true, isGuidanceEnabled: true, isHighlightingEnabled: true)
-        vc.delegate = context.coordinator
-        return vc
-    }
-
-    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {
-        context.coordinator.parent = self
-        if !vc.isScanning { try? vc.startScanning() }
-    }
-
-    static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
-        vc.stopScanning()
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-
-    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-        var parent: ScannerCamera
-        init(parent: ScannerCamera) { self.parent = parent }
-
-        func dataScanner(_ s: DataScannerViewController, didAdd added: [RecognizedItem], allItems: [RecognizedItem]) { take(allItems) }
-        func dataScanner(_ s: DataScannerViewController, didUpdate updated: [RecognizedItem], allItems: [RecognizedItem]) { take(allItems) }
-
-        private func take(_ items: [RecognizedItem]) {
-            var texts: [String] = []
-            for item in items {
-                switch item {
-                case .barcode(let b):
-                    if let v = b.payloadStringValue, parent.mode == .barcode { parent.onBarcode(v); return }
-                case .text(let t):
-                    texts.append(t.transcript)
-                @unknown default: break
-                }
-            }
-            if parent.mode == .label, !texts.isEmpty { parent.onText(texts.joined(separator: "\n")) }
-        }
-    }
-}
-#endif
 
 /// "Two eggs scrambled in butter with spinach": checked against your diet and estimated on device.
 struct DescribeMealView: View {

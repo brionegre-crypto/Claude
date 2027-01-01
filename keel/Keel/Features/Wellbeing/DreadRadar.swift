@@ -542,7 +542,8 @@ struct DreadFixView: View {
 struct DreadTodayCard: View {
     // On Today, so it reads only what it needs: open tasks, recent mail and early-stopped sessions.
     // (It loaded every email, task and focus session ever saved on each redraw of Today.)
-    @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var tasks: [TaskItem]
+    @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var open: [TaskItem]
+    private var tasks: [TaskItem] { HomeDay.forToday(open) }
     @Query(DreadTodayCard.recentMail) private var mail: [EmailMessage]
     @Query(filter: #Predicate<FocusSession> { $0.brokeEarly }) private var sessions: [FocusSession]
     @Query private var accounts: [MailAccount]
@@ -560,6 +561,7 @@ struct DreadTodayCard: View {
 
     var body: some View {
         // Worked out again only when tasks, mail or sessions change.
+        let tasks = self.tasks
         let key = "\(tasks.count)|\(tasks.reduce(0) { $0 &+ $1.timesRescheduled })|\(mail.count)|\(mail.first?.id ?? "")|\(sessions.count)|\(Dread.dismissed.count)"
         let items: [Dread.Item] = {
             if memo.key == key { return memo.items }

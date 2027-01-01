@@ -31,6 +31,9 @@ enum DemoData {
         }
         d.set(true, forKey: "alarms.asked")
         if d.bool(forKey: "KeelDemoReset") { reset(KeelStore.container.mainContext) }   // -KeelDemoReset YES: each UI test starts fresh
+        if d.bool(forKey: "KeelDemoOnboarding") {               // someone new: nothing seen, nothing arranged
+            ([Discover.seenKey, HomeModules.key, FocusBarSetting.key, StarterHome.boardKey, StarterHome.pageKey]).forEach { d.removeObject(forKey: $0) }
+        }
         if d.bool(forKey: "KeelDemoTeams") { seedTeams() }      // -KeelDemoTeams YES: two made-up teams
         seedBody()
         seedStore(KeelStore.container.mainContext)

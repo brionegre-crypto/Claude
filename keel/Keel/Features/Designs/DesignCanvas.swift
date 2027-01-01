@@ -147,6 +147,16 @@ struct DesignCanvas<Content: View>: View {
             header(prefs, look)
             if editing { editBar(look) }
             blocks(prefs, look)
+            if !editing, page == .today {
+                Button { insertAt = nil; adding = true } label: {
+                    Label("Add to Today", systemImage: "plus").font(look.font(.body, .semibold)).foregroundStyle(look.ink)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(look.soft.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today.add")
+            }
             if !editing {
                 Button { editor.begin(page) } label: { Label("Edit page", systemImage: "slider.horizontal.3") }
                     .font(look.font(.footnote, .medium)).foregroundStyle(look.soft)
@@ -211,7 +221,15 @@ struct DesignCanvas<Content: View>: View {
     }
     private func gallery(_ p: PagePrefs) -> some View {
         let own = DesignBlock.allCases.filter { $0.page == page }.map { CardGallery.Item(id: $0.rawValue, title: $0.title, icon: $0.icon) }
-        return CardGallery(groups: [CardGallery.Group("\(page.title) blocks", items: own)] + PageCard.groups, used: Set(current(p).map(\.kind))) { add($0) }
+        let used = Set(current(p).map(\.kind))
+        guard page == .today else { return CardGallery(groups: [CardGallery.Group("\(page.title) blocks", items: own)] + PageCard.groups, used: used) { add($0) } }
+        return CardGallery(groups: PageCard.popularFirst(own), used: used) { ids in
+            let old = raw, wasEditing = editing
+            add(ids)
+            guard !wasEditing, raw != old else { return }
+            editor.history = []
+            UndoCenter.shared.offer(ids.count == 1 ? "Added to Today" : "Added \(ids.count) to Today", undo: { raw = old })
+        }
     }
 
     private func shown(_ p: PagePrefs) -> [BlockPrefs] {

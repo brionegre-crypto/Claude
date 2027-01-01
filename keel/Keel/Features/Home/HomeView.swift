@@ -35,13 +35,11 @@ struct HomeDay {
         self.doneToday = doneToday
         self.doneTasks = done
         let cal = Calendar.current
-        let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
         let shownEvents = CalendarService.shared.todaysEvents().filter { $0.endDate > now && CalendarRoles.shows($0) }
         let ekEvents = shownEvents.filter { !$0.isAllDay }
         allDay = shownEvents.filter { $0.isAllDay }.compactMap { $0.title }
         let routineLists = RoutineLists.linkedNames          // a list used as a routine shows as its routine, not item by item
-        let todays = tasks.filter { !$0.isDone && !$0.isSomeday && ($0.dueDate ?? .distantFuture) < end && !TaskMeta.isDeferred($0, now: now)
-            && !routineLists.contains($0.listName) }
+        let todays = HomeDay.forToday(tasks, now: now).filter { !routineLists.contains($0.listName) }
         var timed: [Entry] = ekEvents.map { Entry(id: "e:" + ($0.eventIdentifier ?? UUID().uuidString), time: $0.startDate, title: $0.title ?? "Event", task: nil, place: $0.location,
                                                         end: $0.endDate, leave: LeaveBy.times[$0.calendarItemIdentifier], blockOf: HomeDay.taskID($0.notes)) }
         timed += todays.filter(\.hasDueTime).map { Entry(id: "t:" + $0.id.uuidString, time: $0.dueDate, title: $0.title, task: $0, place: nil) }
@@ -53,11 +51,19 @@ struct HomeDay {
         events = timed.filter { $0.task == nil }
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
         let skipped = NextSkip.shared.ids
-        nextTask = ADHDCoach.nextThing(tasks: tasks.filter { !$0.isDone && !skipped.contains($0.id) }, energy: energy)
+        nextTask = ADHDCoach.nextThing(tasks: todays.filter { !skipped.contains($0.id) }, energy: energy)
         next = timed.first { ($0.time ?? now) > now.addingTimeInterval(-15 * 60) } ?? nextTask.map { Entry(id: "t:" + $0.id.uuidString, time: $0.dueDate, title: $0.title, task: $0, place: nil) }
         let b = BodyEngine.shared.today
         tide = b?.tide; swell = b?.swell ?? 0; anchor = b?.anchor; asleepMinutes = b?.asleep ?? 0
         target = BodyMath.swellTarget(b?.tide)
+    }
+
+    /// What belongs on Today: tasks dated today, and ones from earlier days still open. A task with no date, or a later
+    /// one, stays on the Tasks screen until its day.
+    static func forToday(_ tasks: [TaskItem], now: Date = Date()) -> [TaskItem] {
+        let cal = Calendar.current
+        let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now
+        return tasks.filter { !$0.isDone && !$0.isSomeday && ($0.dueDate ?? .distantFuture) < end && !TaskMeta.isDeferred($0, now: now) }
     }
 
     /// The task a calendar block was made for (Keel writes its id in the block's notes).
@@ -1172,7 +1178,7 @@ private struct NextThingModule: View {
     @Query(filter: #Predicate<TaskItem> { !$0.isDone }) private var open: [TaskItem]
     var body: some View {
         let energy = EnergyLevel(rawValue: UserDefaults.standard.integer(forKey: "energy")) ?? .medium
-        if let t = ADHDCoach.nextThing(tasks: open, energy: energy) {
+        if let t = ADHDCoach.nextThing(tasks: HomeDay.forToday(open), energy: energy) {
             HStack(spacing: 12) {
                 Image(systemName: "scope").font(.title2).foregroundStyle(DS.Palette.accent)
                 VStack(alignment: .leading, spacing: 2) {

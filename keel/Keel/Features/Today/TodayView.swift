@@ -77,7 +77,7 @@ struct TodayView: View {
     @AppStorage(DailyAffirmation.toggleKey) private var showAffirmation = true
 
     private var energy: EnergyLevel { EnergyLevel(rawValue: energyRaw) ?? .medium }
-    private var nextThing: TaskItem? { ADHDCoach.nextThing(tasks: tasks, energy: energy) }
+    private var nextThing: TaskItem? { ADHDCoach.nextThing(tasks: HomeDay.forToday(tasks), energy: energy) }
     private var events: [EKEvent] { CalendarService.shared.todaysEvents().filter { $0.endDate > Date() && CalendarRoles.shows($0) } }
     /// "Up next" skips all-day events (holidays, birthdays): they have no start to count down to.
     private var upNextEvents: [EKEvent] { events.filter { !$0.isAllDay } }
@@ -681,7 +681,7 @@ struct TodayView: View {
             now: Date().formatted(date: .abbreviated, time: .shortened),
             events: events.map { "\($0.startDate.formatted(date: .omitted, time: .shortened))-\($0.endDate.formatted(date: .omitted, time: .shortened)) \($0.title ?? "")" },
             // A list used as a routine is planned as that one routine, not item by item (like the Voyage).
-            tasks: tasks.filter { !RoutineLists.linkedNames.contains($0.listName) }.prefix(20)
+            tasks: HomeDay.forToday(tasks).filter { !RoutineLists.linkedNames.contains($0.listName) }.prefix(20)
                 .map { "\($0.title) [~\(ADHDCoach.calibratedMinutes($0))m, energy \($0.energy.label)]" }
                 + RoutineProgress.shared.todays.filter { $0.sourceList != nil && !RoutineProgress.shared.isComplete($0) }
                 .map { "\($0.name) routine [~\(RoutineProgress.shared.minutesLeft($0))m]" },

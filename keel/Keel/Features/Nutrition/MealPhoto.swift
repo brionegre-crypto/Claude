@@ -34,6 +34,24 @@ enum PhotoFood {
         return !w.isEmpty && w.allSatisfy { l.contains($0) }
     }
 
+    /// The weight a portion states outright: "6 oz", "1 cup (195 g)", "12 fl oz". Nil when it only says "1 bowl".
+    static func stated(_ portion: String) -> Double? {
+        let units: [(String, Double)] = [("g|grams?", 1), ("kg", 1000), ("ml", 1), ("fl\\.?\\s*oz", 29.57), ("oz|ounces?", 28.35), ("lbs?|pounds?", 453.6)]
+        for (unit, grams) in units {
+            guard let re = try? NSRegularExpression(pattern: "([0-9]+(?:\\.[0-9]+)?)\\s*(?:" + unit + ")\\b", options: .caseInsensitive),
+                  let m = re.firstMatch(in: portion, range: NSRange(portion.startIndex..., in: portion)), let r = Range(m.range(at: 1), in: portion),
+                  let v = Double(portion[r]), v > 0 else { continue }
+            return v * grams
+        }
+        return nil
+    }
+
+    /// No food holds more than 9 kcal a gram, or more protein, carbs and fat than it weighs. Numbers that do are wrong somewhere.
+    static func possible(_ f: NutritionFacts, grams: Double) -> Bool {
+        guard grams > 0 else { return true }
+        return (f.calories ?? 0) <= grams * 9.1 + 5 && (f.protein ?? 0) + (f.carbs ?? 0) + (f.fat ?? 0) <= grams * 1.05 + 1
+    }
+
     /// Which lab entry fits: the same food whose calories per 100 g sit closest to what the photo reader judged, and
     /// never further than 30% away. Raw entries only when nothing cooked fits (dry rice has three times the calories).
     static func closest(_ options: [(name: String, per100: Double)], to per100: Double) -> Int? {

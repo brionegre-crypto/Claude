@@ -4,6 +4,43 @@ import Foundation
 // which gap, and the sentences Plain words writes. Plain Foundation, so it's tested on its own.
 
 enum ChartMath {
+    /// What the label between the arrows says: Today, Tomorrow, Next week, In 3 months. `unit` is .day, .weekOfYear or .month.
+    static func away(_ date: Date, unit: Calendar.Component, now: Date, cal: Calendar = .current) -> String {
+        let name = unit == .day ? "day" : unit == .month ? "month" : "week"
+        guard let a = cal.dateInterval(of: unit, for: now)?.start, let b = cal.dateInterval(of: unit, for: date)?.start else { return "Today" }
+        // Counted in whole days, so a clock change can't make a week one short.
+        let n = unit == .month ? cal.dateComponents([.month], from: a, to: b).month ?? 0
+            : (cal.dateComponents([.day], from: a, to: b).day ?? 0) / (unit == .day ? 1 : 7)
+        switch n {
+        case 0: return unit == .day ? "Today" : "This \(name)"
+        case 1: return unit == .day ? "Tomorrow" : "Next \(name)"
+        case -1: return unit == .day ? "Yesterday" : "Last \(name)"
+        default: return n > 0 ? "In \(n) \(name)s" : "\(-n) \(name)s ago"
+        }
+    }
+
+    /// One day, week or month on. A month opens on its first day, or on today when it's this month.
+    static func step(_ date: Date, by dir: Int, unit: Calendar.Component, now: Date, cal: Calendar = .current) -> Date {
+        guard unit == .month else { return cal.date(byAdding: unit, value: dir, to: date) ?? date }
+        guard let first = cal.dateInterval(of: .month, for: date)?.start, let to = cal.date(byAdding: .month, value: dir, to: first) else { return date }
+        return cal.isDate(to, equalTo: now, toGranularity: .month) ? cal.startOfDay(for: now) : to
+    }
+
+    static func start(of unit: Calendar.Component, at date: Date, cal: Calendar = .current) -> Date { cal.dateInterval(of: unit, for: date)?.start ?? date }
+
+    /// Every day in the day, week or month `date` is in.
+    static func dates(of unit: Calendar.Component, at date: Date, cal: Calendar = .current) -> [Date] {
+        guard unit != .day, let i = cal.dateInterval(of: unit, for: date) else { return [cal.startOfDay(for: date)] }
+        let n = cal.dateComponents([.day], from: i.start, to: i.end).day ?? 7
+        return (0..<n).compactMap { cal.date(byAdding: .day, value: $0, to: i.start) }
+    }
+
+    /// What you can scroll through: about two years of days, or ten of weeks or months, either side.
+    static func pages(around date: Date, unit: Calendar.Component, cal: Calendar = .current) -> [Date] {
+        let n = unit == .day ? 730 : unit == .month ? 120 : 520
+        return (-n...n).compactMap { cal.date(byAdding: unit, value: $0, to: date) }.map { start(of: unit, at: $0, cal: cal) }
+    }
+
     /// Minutes taken between `from` and `to`. Things on top of each other count once.
     static func busy(_ spans: [DaySpan], from: Int, to: Int) -> Int {
         var total = 0, cursor = from

@@ -49,6 +49,21 @@ struct PageCard: Identifiable, Hashable {
         return out
     }
     /// A page's own parts first, then everything else, each listed once.
+    /// The ones most people want, with what each does, above everything else. Each is listed once.
+    @MainActor static func popularFirst(_ own: [CardGallery.Item]) -> [CardGallery.Group] {
+        let why: [(String, String)] = [
+            ("care", "Tap for a glass of water or a dose"), ("card:needsYou", "Mail waiting on a reply from you"),
+            ("doneToday", "What you've finished"), ("card:weekGoals", "The few things this week is for"),
+            ("card:pinnedTasks", "Today's tasks you pinned"), ("card:checkIn", "How you feel, in one tap"),
+            ("card:body", "Sleep, strain and energy"), ("card:tomorrow", "What's first tomorrow"),
+        ]
+        let all = own + groups.flatMap(\.items)
+        let top = why.compactMap { id, note in all.first { $0.id == id }.map { CardGallery.Item(id: $0.id, title: $0.title, icon: $0.icon, note: note) } }
+        let used = Set(top.map(\.id))
+        return [CardGallery.Group("Most people start with", items: top)]
+            + ([CardGallery.Group("Today blocks", items: own)] + groups).map { g in CardGallery.Group(g.title, items: g.items.filter { !used.contains($0.id) }) }
+    }
+
     @MainActor static func gallery(_ title: String, _ own: [CardGallery.Item]) -> [CardGallery.Group] {
         let mine = Set(own.map(\.id))
         return [CardGallery.Group(title, items: own)] + groups.map { g in CardGallery.Group(g.title, items: g.items.filter { !mine.contains($0.id) }) }
@@ -124,7 +139,7 @@ private struct PageBodyCard: View {
 
 /// Add cards: pick as many as you like, search them, and they go where you asked.
 struct CardGallery: View {
-    struct Item: Identifiable, Hashable { let id: String; let title: String; let icon: String }
+    struct Item: Identifiable, Hashable { let id: String; let title: String; let icon: String; var note: String? = nil }
     struct Group: Identifiable {
         let title: String
         let items: [Item]
@@ -153,13 +168,22 @@ struct CardGallery: View {
 
     @ViewBuilder private func section(_ g: Group) -> some View {
         let free = g.items.filter { i in !used.contains(i.id) && (search.isEmpty || i.title.localizedCaseInsensitiveContains(search)) }
-        if !free.isEmpty { Section(g.title) { ForEach(free) { i in row(i) } } }
+        if !free.isEmpty {
+            Section { ForEach(free) { i in row(i) } } header: { Text(g.title) } footer: {
+                if g.id == groups.first?.id { Text("A card stays out of the way until it has something to show.") }
+            }
+        }
     }
     private func row(_ i: Item) -> some View {
         let chosen = picked.contains(i.id)
         return Button { if chosen { picked.removeAll { $0 == i.id } } else { picked.append(i.id) }; Haptics.tap() } label: {
             HStack {
-                Label(i.title, systemImage: i.icon).foregroundStyle(DS.Palette.ink)
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i.title)
+                        if let note = i.note { Text(note).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft) }
+                    }
+                } icon: { Image(systemName: i.icon) }.foregroundStyle(DS.Palette.ink)
                 Spacer()
                 Image(systemName: chosen ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(chosen ? DS.Palette.calm : DS.Palette.accent)
             }

@@ -18,7 +18,9 @@ struct OnboardingFlow: View {
     @State private var showHabits = false
     @State private var calendarAllowed = false
     @State private var notificationsAllowed = false
-    @State private var todayStyle = "balanced"
+    @State private var start = StarterHome.simple
+    /// Someone who has used Keel before keeps the Today they have.
+    @State private var isNew = StarterHome.isNew(existingAccount: KeelAccount.shared.hasExistingSetup)
     @State private var name = ""
     @State private var focusTime = ""
     @State private var aboutMe = ""
@@ -361,23 +363,19 @@ struct OnboardingFlow: View {
         }
     }
 
-    private let todayStyles: [(id: String, title: String, what: String)] = [
-        ("minimal", "Minimal", "Just your next step and who needs you."),
-        ("balanced", "Balanced", "Plus your plan, meds and check-in."),
-        ("everything", "Everything", "Every card Keel has."),
-    ]
-
     private var you: some View {
         VStack(spacing: DS.Space.l) {
             hero("person.crop.circle.fill", .pink, "Make it yours", "All optional. Stays on this device.")
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
-                Text("Today shows").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
-                Picker("Today shows", selection: $todayStyle) {
-                    ForEach(todayStyles, id: \.0) { Text($0.1).tag($0.0) }
+                if isNew {
+                    Text("Today shows").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
+                    Picker("Today shows", selection: $start) {
+                        ForEach(StarterHome.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(start.what).font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft).fixedSize(horizontal: false, vertical: true)
                 }
-                .pickerStyle(.segmented)
-                Text(todayStyles.first { $0.id == todayStyle }?.what ?? "").font(DS.Font.caption).foregroundStyle(DS.Palette.inkSoft)
                 Text("I focus best in the").font(DS.Font.caption.weight(.semibold)).foregroundStyle(DS.Palette.inkSoft).padding(.top, 6)
                 Picker("I focus best in the", selection: $focusTime) {
                     Text("Not sure").tag(""); Text("Morning").tag("morning"); Text("Afternoon").tag("afternoon"); Text("Evening").tag("evening")
@@ -458,6 +456,7 @@ struct OnboardingFlow: View {
         VStack(spacing: DS.Space.l) {
             hero("checkmark.seal.fill", DS.Palette.calm, "You're all set", "Try these first:")
             VStack(alignment: .leading, spacing: DS.Space.m) {
+                bullet("plus.circle", "Make Today yours", "Tap Add to Today at the bottom of it.")
                 bullet("lifepreserver", "Too much?", "Tap the lifebuoy on Today.")
                 bullet("brain.head.profile", "Brain dump", "Say it all; Keel sorts it.")
                 bullet("square.grid.2x2", "Everything else", "Behind ⊞ on Today.")
@@ -466,7 +465,7 @@ struct OnboardingFlow: View {
     }
 
     private func next() {
-        if step == 4 { applyTodayStyle(); saveAboutMe() }
+        if step == 4 { saveAboutMe() }
         guard step < steps - 1 else { finish(); return }
         var to = step + 1
         // No calendar access: nothing to pick, so that step is skipped for you.
@@ -474,16 +473,6 @@ struct OnboardingFlow: View {
         // Claude already working: nothing to do there either.
         if to == 5 && (keyOK || KeelServer.serverClaude) { to += 1 }
         withAnimation(DS.spring) { step = to }
-    }
-
-    private func applyTodayStyle() {
-        let keep: Set<TodayCard>
-        switch todayStyle {
-        case "minimal": keep = [.oneThing, .upNext, .needsYou, .meds]
-        case "everything": keep = Set(TodayCard.allCases)
-        default: keep = [.autopilot, .meds, .planRitual, .checkIn, .energy, .oneThing, .aiPlan, .upNext, .needsYou, .pinned, .dayReview, .weeklyReview]
-        }
-        UserDefaults.standard.set(TodayCard.allCases.filter { !keep.contains($0) }.map(\.rawValue).joined(separator: ","), forKey: TodayCard.hiddenKey)
     }
 
     private func saveAboutMe() {
@@ -495,7 +484,8 @@ struct OnboardingFlow: View {
     }
 
     private func finish() {
-        applyTodayStyle()
+        if isNew && !account.hasExistingSetup { start.apply() }      // before Today is on screen
+        MorningPlan.markShown()                                      // the first morning is for looking around, not a planner
         done = true
         UserDefaults.standard.set(Discover.version, forKey: Discover.seenKey)   // they just saw it in the tour
         Haptics.success()

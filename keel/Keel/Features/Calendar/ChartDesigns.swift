@@ -89,6 +89,17 @@ enum ChartSpan: String, CaseIterable, Identifiable {
     case day, week, month
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    var unit: Calendar.Component { switch self { case .day: .day; case .week: .weekOfYear; case .month: .month } }
+}
+
+/// Shown only when you've moved away from today.
+struct BackToToday: View {
+    let go: () -> Void
+    var body: some View {
+        Button { withAnimation(DS.spring) { go() }; Haptics.tap() } label: { Text("Today").font(.subheadline.weight(.semibold)).padding(.horizontal, 4).frame(minHeight: 30) }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).fixedSize()
+            .accessibilityLabel("Back to today").accessibilityIdentifier("calendar.today")
+    }
 }
 
 /// What you've changed about the calendar's designs. All optional, so what's saved today still opens later.
@@ -242,7 +253,7 @@ struct ChartDay: Identifiable {
 
 /// Taps, drops and moves, the same on every design.
 @MainActor struct ChartActions {
-    let events: [EKEvent]
+    let events: () -> [EKEvent]
     let act: TaskDo
     let openEvent: (EKEvent) -> Void
     let new: (Date) -> Void
@@ -258,7 +269,7 @@ struct ChartDay: Identifiable {
     /// An event or task dropped on a day, at a time or (nil) keeping the one it had.
     func drop(_ ids: [String], on day: Date, at minute: Int?) -> Bool {
         if let id = ids.first, id.hasPrefix("event:") {
-            guard let e = events.first(where: { "event:" + $0.stableId == id }) else { return false }
+            guard let e = events().first(where: { "event:" + $0.stableId == id }) else { return false }
             let to = ChartDay.date(day, minute ?? DayLine.minute(e.startDate))
             if to != e.startDate { moveEvent(e, to) }
             return true
@@ -290,30 +301,38 @@ struct ChartHost: View {
     let setSpan: (ChartSpan) -> Void
     let step: (Int) -> Void
     let go: (Date) -> Void
-    let more: () -> Void
+    let store: ChartEvents
+    let revision: Int                    // goes up when events change, so the pages draw again
+    let jump: Int
     let actions: ChartActions
 
     @Environment(\.colorScheme) private var scheme
     @State private var now = Date()
     @State private var filling: ChartFill?
+    /// The day you picked in each month. Closing one month's plan when you pick in another would pull the page from under you.
+    @State private var picks: [Date: Date] = [:]
 
     private let cal = Calendar.current
 
     var body: some View {
         let look = layout.look(prefs, system: scheme == .dark, now: now)
-        let days = ChartDay.build(dates, events: events, tasks: tasks, prefs: prefs, now: now)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                header(days, look)
-                page(days)
+        Group {
+            if endless { endlessPage(look) } else {
+                let days = loadedDays
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        header(anchor, days, look)
+                        page(days)
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 110)
+                    .frame(maxWidth: span == .day || layout == .plainWords ? 820 : 1200)
+                    .frame(maxWidth: .infinity)
+                }
             }
-            .padding(.horizontal, 16).padding(.bottom, 110)
-            .frame(maxWidth: span == .day || layout == .plainWords ? 820 : 1200)
-            .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if layout == .dropIn, span != .month, prefs.hideTray != true {
-                ChartTray(tasks: ChartFill.waiting(tasks), week: span == .week, actions: actions) { filling = fill(days) }
+                ChartTray(tasks: ChartFill.waiting(tasks), week: span == .week, actions: actions) { filling = fill(loadedDays) }
             }
         }
         .background(look.page.ignoresSafeArea())
@@ -328,26 +347,67 @@ struct ChartHost: View {
             }
         }
         .onAppear { now = Date() }
+        .onChange(of: anchor, initial: true) { picks[ChartMath.start(of: .month, at: anchor)] = anchor }
     }
 
     private func fill(_ days: [ChartDay]) -> ChartFill {
-        ChartFill(days: (span == .week ? week(days) : [picked(days)]).filter { !$0.past }, tasks: ChartFill.waiting(tasks), perDay: span == .week ? 2 : 12)
+        ChartFill(days: (span == .week ? week(days, anchor) : [picked(days, anchor)]).filter { !$0.past }, tasks: ChartFill.waiting(tasks), perDay: span == .week ? 2 : 12)
     }
 
-    private func picked(_ days: [ChartDay]) -> ChartDay {
-        days.first(where: { cal.isDate($0.date, inSameDayAs: anchor) }) ?? days.first
-            ?? ChartDay(date: anchor, items: [], allDay: [], anytime: [], gaps: [], now: nil, past: false, load: 0)
+    private var loadedDays: [ChartDay] { ChartDay.build(dates, events: events, tasks: tasks, prefs: prefs, now: now) }
+
+    /// Pages that carry on into the next day, week or month as you scroll. The others are one whole picture of a day or week.
+    private var endless: Bool {
+        switch layout {
+        case .timeLeft, .plainWords, .dayRing: span == .month
+        case .dropIn: span != .day
+        default: true
+        }
     }
-    private func week(_ days: [ChartDay]) -> [ChartDay] {
-        let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
+
+    private func endlessPage(_ look: DesignLook) -> some View {
+        let source = ChartSource(store: store, tasks: ChartSource.byDay(tasks), prefs: prefs, now: now)
+        return ChartEndless(unit: span.unit, anchor: anchor, jump: jump, store: store, settle: { d in
+            // The day or week you scrolled to is the one you're on. In a month, the day you picked stays picked.
+            if span != .month, !cal.isDate(d, equalTo: anchor, toGranularity: span.unit) { go(d) }
+        }, top: { d in
+            let week = source.days(of: .weekOfYear, at: d)
+            VStack(alignment: .leading, spacing: 8) {
+                header(d, week, look)
+                if span == .month { ChartMonthTop(week: week) }
+                if span == .day, prefs.hideStrip != true { ChartStrip(days: week, anchor: d, go: go, actions: actions) }
+            }
+        }, part: { d in
+            switch span {
+            case .day: ClearDay(day: source.days([d])[0], showFree: prefs.hideFree != true, actions: actions)
+            case .week:
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(ChartHost.weekTitle(d)).font(look.font(.title3, .bold)).foregroundStyle(look.ink).accessibilityAddTraits(.isHeader)
+                    weekPage(source.days(of: .weekOfYear, at: d))
+                }
+            case .month:
+                let next = cal.dateInterval(of: .weekOfYear, for: now)?.end ?? now
+                ChartMonth(days: source.days(of: .month, at: d), nextWeek: cal.isDate(next, equalTo: d, toGranularity: .month) ? source.days(of: .weekOfYear, at: next) : [],
+                           picked: cal.isDate(anchor, equalTo: d, toGranularity: .month) ? anchor : picks[d], prefs: prefs, go: go, actions: actions)
+            }
+        })
+        .id(span)                        // each view starts on the day you're on
+    }
+
+    private func picked(_ days: [ChartDay], _ at: Date) -> ChartDay {
+        days.first(where: { cal.isDate($0.date, inSameDayAs: at) }) ?? days.first
+            ?? ChartDay(date: at, items: [], allDay: [], anytime: [], gaps: [], now: nil, past: false, load: 0)
+    }
+    private func week(_ days: [ChartDay], _ at: Date) -> [ChartDay] {
+        let start = cal.dateInterval(of: .weekOfYear, for: at)?.start ?? at
         return Array(days.filter { $0.date >= start }.prefix(7))
     }
 
     @ViewBuilder private func page(_ days: [ChartDay]) -> some View {
         switch span {
-        case .day: dayPage(days, picked(days))
-        case .week: weekPage(week(days))
-        case .month: ChartMonth(days: days, anchor: anchor, prefs: prefs, go: go, actions: actions)
+        case .day: dayPage(days, picked(days, anchor))
+        case .week: weekPage(week(days, anchor))
+        case .month: EmptyView()          // always an endless page
         }
     }
 
@@ -359,9 +419,7 @@ struct ChartHost: View {
             ChartAllDay(day: d, actions: actions)
             ChartColumns(days: [d], prefs: prefs, actions: actions)
         case .dayRing: RingDay(day: d, prefs: prefs, actions: actions)
-        default:
-            if prefs.hideStrip != true { ChartStrip(days: week(days), anchor: anchor, go: go, actions: actions) }
-            ClearDays(days: days.filter { $0.date >= anchor }, prefs: prefs, actions: actions, more: more)
+        default: EmptyView()              // an endless page
         }
     }
 
@@ -378,16 +436,21 @@ struct ChartHost: View {
 
     // MARK: The top
 
-    private func header(_ days: [ChartDay], _ look: DesignLook) -> some View {
+    private func header(_ at: Date, _ days: [ChartDay], _ look: DesignLook) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(look.font(.largeTitle, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                if prefs.hideSummary != true, let s = summary(days) { Text(s).font(look.font(.subheadline)).foregroundStyle(look.soft) }
+                HStack(spacing: 8) {
+                    Text(title(at)).font(look.font(.largeTitle, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if !cal.isDateInToday(anchor) || !cal.isDate(at, equalTo: now, toGranularity: span.unit) { BackToToday { go(cal.startOfDay(for: Date())) }.tint(look.accent) }
+                }
+                if prefs.hideSummary != true, let s = summary(at, days) { Text(s).font(look.font(.subheadline)).foregroundStyle(look.soft) }
             }
             HStack(spacing: 2) {
                 arrow("chevron.left", "Previous") { step(-1) }
-                Button("Today") { go(cal.startOfDay(for: Date())); Haptics.tap() }.font(look.font(.subheadline, .semibold)).frame(minHeight: 44)
-                    .disabled(cal.isDateInToday(anchor))
+                Text(ChartMath.away(at, unit: span.unit, now: now)).font(look.font(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .frame(width: 94)          // the same width for every word, so the arrows don't move under your finger
+                    .contentTransition(.opacity).accessibilityIdentifier("calendar.where")
                 arrow("chevron.right", "Next") { step(1) }
                 Spacer(minLength: 8)
                 Picker("View", selection: Binding(get: { span }, set: { setSpan($0) })) { ForEach(ChartSpan.allCases) { Text($0.title).tag($0) } }
@@ -402,28 +465,30 @@ struct ChartHost: View {
             .buttonStyle(.plain).accessibilityLabel(label)
     }
 
-    private var title: String {
+    private func title(_ at: Date) -> String {
         switch span {
-        case .day: return anchor.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-        case .month: return anchor.formatted(cal.isDate(anchor, equalTo: now, toGranularity: .year) ? .dateTime.month(.wide) : .dateTime.month(.wide).year())
+        case .day: return at.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+        case .month: return at.formatted(cal.isDate(at, equalTo: now, toGranularity: .year) ? .dateTime.month(.wide) : .dateTime.month(.wide).year())
         case .week:
-            if cal.isDate(anchor, equalTo: now, toGranularity: .weekOfYear) { return "This week" }
-            let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
-            return "Week of " + start.formatted(.dateTime.day().month(.abbreviated))
+            return ChartHost.weekTitle(at)
         }
     }
 
-    private func summary(_ days: [ChartDay]) -> String? {
+    private static func weekTitle(_ d: Date) -> String {
+        "Week of " + ChartMath.start(of: .weekOfYear, at: d).formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    private func summary(_ at: Date, _ days: [ChartDay]) -> String? {
         switch span {
-        case .month: return "The darker the day, the fuller it is"
+        case .month: return nil            // the key under it says it
         case .day:
             if layout == .plainWords || layout == .timeLeft { return nil }          // both open with it
-            let d = picked(days)
+            let d = picked(days, at)
             if d.past { return d.items.isEmpty ? "Nothing was planned" : "\(d.items.count) on this day" }
             return d.free > 0 ? "\(DayMath.length(d.free)) free before \(DayLine.clock(prefs.end))" : "No free time left"
         case .week:
             if layout == .timeLeft || layout == .plainWords { return nil }
-            guard let best = week(days).filter({ !$0.past }).max(by: { $0.free < $1.free }), best.free > 0 else { return nil }
+            guard let best = week(days, at).filter({ !$0.past }).max(by: { $0.free < $1.free }), best.free > 0 else { return nil }
             return "\(best.name) has the most room"
         }
     }

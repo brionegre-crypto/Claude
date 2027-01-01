@@ -83,6 +83,7 @@ struct FoodResultView: View {
     @State private var meal = FoodEntry.mealNow()
     @State private var logged = false
     @State private var showIngredients = false
+    @State private var editing = false
 
     private var result: DietResult? { product.result }
     private var swaps: [GuideEntry] {
@@ -121,10 +122,14 @@ struct FoodResultView: View {
                 } header: { Text("Grab this instead") } footer: { Text("From your diet guide, same kind of food.") }
             }
 
-            Section("Nutrition") { FactsGrid(facts: product.facts) }
+            Section("Nutrition") {
+                TrustLine(product: product) { editing = true }
+                FactsGrid(facts: product.facts)
+            }
 
             Section {
-                Stepper(value: $servings, in: 0.25...10, step: 0.25) {
+                if let g = product.weighs { GramsRow(grams: g, servings: $servings) }
+                Stepper(value: $servings, in: 0.05...20, step: 0.25) {
                     Text("\(servings.formatted(.number.precision(.fractionLength(0...2)))) serving\(servings == 1 ? "" : "s")")
                 }
                 Picker("Meal", selection: $meal) {
@@ -136,7 +141,7 @@ struct FoodResultView: View {
                 } label: {
                     Label(logged ? "Logged" : "Log it", systemImage: logged ? "checkmark.circle.fill" : "plus.circle.fill")
                 }
-                .disabled(logged)
+                .disabled(logged || product.facts.calories == nil)
             } footer: {
                 Text(NutritionHealth.isOn ? "Also saved to Apple Health." : "Turn on Apple Health in Health & Nutrition settings to share meals.")
             }
@@ -160,6 +165,7 @@ struct FoodResultView: View {
                 Text("Product data: \(product.source). Scanned \(product.scanCount)×. Keel checks ingredients against your guide; when a label is unclear, trust the label.")
             }
         }
+        .sheet(isPresented: $editing) { NavigationStack { ProductNumbersEditor(product: product) } }
         .navigationTitle("Check")
         .navigationBarTitleDisplayMode(.inline)
     }

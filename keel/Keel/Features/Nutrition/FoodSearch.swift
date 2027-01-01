@@ -308,7 +308,7 @@ enum FoodWebSearch {
             }.first ?? ""
         }
         if let full = food(from: item) { return full }
-        let name = [p["product_name_en"], p["product_name"]].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+        let name = OFFNumbers.name(main: p["product_name"] as? String, english: p["product_name_en"] as? String, code: p["code"] as? String ?? "")
         guard !name.isEmpty, let code = p["code"] as? String, !code.isEmpty else { return nil }
         var f = NutritionFacts(); f.servingLabel = "1 serving"
         return CatalogFood(id: "w:" + code, emoji: FoodCatalog.emoji(for: name), name: name, serving: "Tap for details",
@@ -330,26 +330,18 @@ enum FoodWebSearch {
     }
 
     static func food(from p: [String: Any]) -> CatalogFood? {
-        let name = [p["product_name_en"], p["product_name"]].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+        let name = OFFNumbers.name(main: p["product_name"] as? String, english: p["product_name_en"] as? String, code: p["code"] as? String ?? "")
         guard !name.isEmpty else { return nil }
         let n = p["nutriments"] as? [String: Any] ?? [:]
-        let perServing = num(n["energy-kcal_serving"]) != nil && (num(p["serving_quantity"]) ?? 0) > 0
-        let suffix = perServing ? "_serving" : "_100g"
-        func v(_ k: String) -> Double? { num(n[k + suffix]) }
-        guard let kcal = v("energy-kcal") else { return nil }
-        var f = NutritionFacts()
-        f.calories = kcal; f.protein = v("proteins"); f.carbs = v("carbohydrates"); f.fat = v("fat")
-        f.fiber = v("fiber"); f.sugar = v("sugars"); f.addedSugar = v("added-sugars")
-        f.sodiumMg = v("sodium").map { $0 * 1000 }; f.caffeineMg = v("caffeine").map { $0 * 1000 }
-        f.magnesiumMg = v("magnesium").map { $0 * 1000 }; f.zincMg = v("zinc").map { $0 * 1000 }; f.ironMg = v("iron").map { $0 * 1000 }
-        let label = MicroNutrient.fromLabel(v)                 // every vitamin and mineral printed on the label
-        if !label.isEmpty { f.micros = label }
-        let serving = perServing ? ((p["serving_size"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving") : "100 g"
+        let read = OFFNumbers.facts(n.compactMapValues { num($0) }, serving: p["serving_size"] as? String, quantity: num(p["serving_quantity"]))
+        var f = read.facts
+        guard f.calories != nil else { return nil }
+        let serving = read.isServing ? ((p["serving_size"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving") : "100 g"
         f.servingLabel = serving
         let brand = ((p["brands"] as? String) ?? "").components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
         let code = (p["code"] as? String) ?? ""
         return CatalogFood(id: "w:" + (code.isEmpty ? name.lowercased() : code), emoji: FoodCatalog.emoji(for: name), name: name, serving: serving,
-                           grams: perServing ? num(p["serving_quantity"]) : 100, facts: f,
+                           grams: read.grams, facts: f,
                            imageURL: p["image_front_small_url"] as? String, barcode: code.isEmpty ? nil : code, brand: brand,
                            ingredients: (p["ingredients_text"] as? String) ?? "", source: .web)
     }
@@ -1037,14 +1029,21 @@ enum MealVision {
     static func detected(name: String, portion: String, grams: Double, facts: NutritionFacts, confidence: Double, emoji: String? = nil,
                          ingredients: String = "") -> DetectedFood {
         var f = facts
+        var sure = min(1, max(0, confidence)), grams = grams
         let label = portion.isEmpty ? "1 serving" : portion
+        // "6 oz" and "80 g" can't both be right: the portion in words is what you see and check, so its weight is used.
+        if let said = PhotoFood.stated(portion), grams <= 0 || abs(said - grams) / said > 0.2 {
+            if grams > 0 { sure = min(sure, 0.5) }
+            grams = said
+        }
         let clean = name.trimmingCharacters(in: .whitespaces)
         // Only the very same food ("pumpkin" once got pumpkin seeds' numbers), and only when it roughly agrees with what
         // was seen on the plate: a creamy version of the same dish keeps its own numbers.
         if grams > 0, let known = catalog(clean, grams: grams) {
             let seen = facts.calories ?? 0, k = known.calories ?? 0
-            if seen <= 0 || abs(k - seen) / max(seen, 1) <= 0.35 { f = known }
-        }
+            if seen <= 0 || abs(k - seen) / max(seen, 1) <= 0.35 || !PhotoFood.possible(facts, grams: grams) { f = known }
+            else { sure = min(sure, 0.5) }                       // the same food, far apart: one to check, not a sure thing
+        } else if !PhotoFood.possible(facts, grams: grams) { sure = min(sure, 0.3) }
         if let c = f.calories {
             f.calories = PhotoFood.calories(c, name: clean, protein: f.protein ?? 0, carbs: f.carbs ?? 0, fat: f.fat ?? 0, fiber: f.fiber ?? 0)
         }
@@ -1052,7 +1051,7 @@ enum MealVision {
         let food = CatalogFood(id: "p:" + UUID().uuidString, emoji: emoji ?? FoodCatalog.emoji(for: clean),
                                name: clean.prefix(1).uppercased() + clean.dropFirst(), serving: label,
                                grams: grams > 0 ? grams : nil, facts: f, ingredients: ingredients, source: .photo)
-        return DetectedFood(food: food, confidence: min(1, max(0, confidence)))
+        return DetectedFood(food: food, confidence: sure)
     }
 
     /// Keel's own numbers for exactly this food, for this many grams.
@@ -1744,6 +1743,8 @@ enum FoodUSDA {
         return "DEMO_KEY"
     }
 
+    static var hasOwnKey: Bool { key != "DEMO_KEY" }
+
     static func search(_ q: String) async -> [CatalogFood] {
         if let c = cache[q] { return c }
         var comps = URLComponents(string: "https://api.nal.usda.gov/fdc/v1/foods/search")!
@@ -1769,7 +1770,7 @@ enum FoodUSDA {
         if let c = brandedCache[q] { return c }
         let foods = await brandedRaw(query: q, pageSize: pageSize)
         let out = foods.compactMap { food(from: $0, branded: true) }
-        brandedCache[q] = out
+        if !out.isEmpty { brandedCache[q] = out }                // an empty answer may only mean the hour's allowance ran out
         return out
     }
 
@@ -1788,9 +1789,8 @@ enum FoodUSDA {
     static func product(barcode code: String) async -> (food: CatalogFood, ingredients: String)? {
         let digits = code.filter(\.isNumber)
         guard digits.count >= 8 else { return nil }
-        func norm(_ s: String) -> String { String(s.filter(\.isNumber).drop { $0 == "0" }) }
         let raw = await brandedRaw(query: digits, pageSize: 5)
-        guard let hit = raw.first(where: { norm(($0["gtinUpc"] as? String) ?? "") == norm(digits) }),
+        guard let hit = raw.first(where: { ProductCode.same(($0["gtinUpc"] as? String) ?? "", digits) }),
               var f = food(from: hit, branded: true) else { return nil }
         f.barcode = digits
         return (f, (hit["ingredients"] as? String) ?? "")
@@ -1869,15 +1869,20 @@ enum FullNutrients {
         return out
     }()
 
+    private static let lock = NSLock()              // lookups run side by side
+
     static func remember(number: Int, name: String, unit: String) {
-        guard names[number] == nil else { return }
-        names[number] = (name, unit.lowercased() == "ug" ? "µg" : unit.lowercased())
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: names.map { ("\($0.key)", [$0.value.0, $0.value.1]) }), forKey: key)
+        lock.withLock {
+            guard names[number] == nil else { return }
+            names[number] = (name, unit.lowercased() == "ug" ? "µg" : unit.lowercased())
+            UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: names.map { ("\($0.key)", [$0.value.0, $0.value.1]) }), forKey: key)
+        }
     }
 
     /// Today's totals of every nutrient, by name, for foods that carry the USDA breakdown.
     static func rows(_ facts: NutritionFacts) -> [(name: String, value: Double, unit: String)] {
-        (facts.micros ?? [:]).compactMap { k, v -> (String, Double, String)? in
+        let names = lock.withLock { self.names }
+        return (facts.micros ?? [:]).compactMap { k, v -> (String, Double, String)? in
             guard k.hasPrefix("usda:"), let i = Int(k.dropFirst(5)), let n = names[i] else { return nil }
             return (n.0, v, n.1)
         }

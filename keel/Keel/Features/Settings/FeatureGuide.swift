@@ -162,7 +162,7 @@ enum Guide {
                             "People you've written back to are never treated as a pitch."]),
         GuideSection(icon: "slider.horizontal.3", color: .gray, title: "Make Today yours",
                      summary: "Your cards, your order.",
-                     tips: ["Scroll to the bottom of Today → Customize Today. Turn off cards you don't need, or switch off Automatic order and drag cards into your own order.",
+                     tips: ["Tap Add to Today at the bottom of the page to put anything on it, or Edit page to move and remove. Turn off cards you don't need, or switch off Automatic order and drag cards into your own order.",
                             "The ⊞ button opens the Compass. Tap how your brain is right now (scattered, stuck, overwhelmed, ready or low) and it suggests three tools, each with the reason. With nothing picked, it suggests tools for the time of day.",
                             "Below, every tool is grouped by what you want to do: Get going, Calm down, Stay on top, Look back, Think ahead, Your people, and Ask & capture. Tiles show live numbers, like bills due this week, people waiting on you or your focus window.",
                             "Search the Compass in your own words, like “anxious” or “where was I”. Tools you use often appear under Lately.",

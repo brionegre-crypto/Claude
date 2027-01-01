@@ -138,9 +138,10 @@ struct AchievementsView: View {
 
 /// Pinned tasks at the top of Today.
 struct PinnedTasksCard: View {
-    @Query(filter: #Predicate<TaskItem> { $0.isPinned && !$0.isDone }) private var pinned: [TaskItem]
+    @Query(filter: #Predicate<TaskItem> { $0.isPinned && !$0.isDone }) private var allPinned: [TaskItem]
 
     var body: some View {
+        let pinned = HomeDay.forToday(allPinned)
         if !pinned.isEmpty {
             GlassCard {
                 VStack(alignment: .leading, spacing: DS.Space.s) {

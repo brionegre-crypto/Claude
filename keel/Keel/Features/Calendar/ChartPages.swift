@@ -4,25 +4,8 @@ import EventKit
 
 // MARK: - Clear week
 
-/// One day under another, each in blocks with its free time between.
-struct ClearDays: View {
-    let days: [ChartDay]
-    let prefs: ChartPrefs
-    let actions: ChartActions
-    let more: () -> Void
-    @Environment(\.designLook) private var look
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: 16) {
-            ForEach(days) { d in
-                ClearDay(day: d, showFree: prefs.hideFree != true, actions: actions)
-                    .onAppear { if d.id == days.last?.id { more() } }
-            }
-        }
-    }
-}
-
-private struct ClearDay: View {
+/// A day in blocks with its free time between. Days follow one another as you scroll.
+struct ClearDay: View {
     let day: ChartDay
     let showFree: Bool
     let actions: ChartActions
@@ -458,9 +441,33 @@ struct PlainDay: View {
 
 // MARK: - Month map
 
+/// Free to full, and how tall the days are. Stays at the top over the months.
+struct ChartMonthTop: View {
+    let week: [ChartDay]
+    @AppStorage("calendar.design.monthopen") private var tall = false
+    @Environment(\.designLook) private var look
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Text("Free")
+                ForEach(0..<5, id: \.self) { n in RoundedRectangle(cornerRadius: 4).fill(ChartMonth.shade(n, look)).frame(width: 18, height: 14) }
+                Text("Full")
+                Spacer()
+                Button { withAnimation(DS.spring) { tall.toggle() }; Haptics.tap() } label: { Label(tall ? "Shorter" : "Taller", systemImage: tall ? "chevron.up" : "chevron.down").frame(minHeight: 36) }
+                    .font(look.font(.footnote, .semibold))
+            }
+            .font(look.font(.footnote))
+            HStack(spacing: 5) { ForEach(week) { d in Text(d.date.formatted(.dateTime.weekday(.narrow))).font(look.font(.caption)).frame(maxWidth: .infinity).accessibilityHidden(true) } }
+        }
+        .foregroundStyle(look.soft)
+    }
+}
+
+/// One month, with the day you picked under it. The months before and after are a scroll away.
 struct ChartMonth: View {
-    let days: [ChartDay]
-    let anchor: Date
+    let days: [ChartDay]                  // the month's own
+    let nextWeek: [ChartDay]              // next week, if it starts in this month
+    let picked: Date?                     // the day whose plan is open under it
     let prefs: ChartPrefs
     let go: (Date) -> Void
     let actions: ChartActions
@@ -470,68 +477,66 @@ struct ChartMonth: View {
     private let cal = Calendar.current
 
     var body: some View {
-        // The last row can be all next month: leave it out.
-        let rows = days.count > 35 && !cal.isDate(days[35].date, equalTo: anchor, toGranularity: .month) ? Array(days.prefix(35)) : days
+        let first = days.first?.date ?? Date()
+        let blanks = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
-                ForEach(Array(rows.prefix(7).enumerated()), id: \.offset) { _, d in Text(d.date.formatted(.dateTime.weekday(.narrow))).font(look.font(.caption)).foregroundStyle(look.soft).accessibilityHidden(true) }
-                ForEach(rows) { d in cell(d) }
+            Text(first.formatted(cal.isDate(first, equalTo: Date(), toGranularity: .year) ? .dateTime.month(.wide) : .dateTime.month(.wide).year()))
+                .font(look.font(.title3, .bold)).foregroundStyle(look.ink).accessibilityAddTraits(.isHeader)
+            // Not lazy: a month is small, and knowing its height keeps the scrolling steady.
+            Grid(horizontalSpacing: 5, verticalSpacing: 5) {
+                ForEach(0..<((blanks + days.count + 6) / 7), id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<7, id: \.self) { col in
+                            let n = row * 7 + col - blanks
+                            if days.indices.contains(n) { cell(days[n]) } else { Color.clear.frame(height: tall ? 80 : 46).accessibilityHidden(true) }
+                        }
+                    }
+                }
             }
-            HStack(spacing: 6) {
-                Text("Free")
-                ForEach(0..<5, id: \.self) { n in RoundedRectangle(cornerRadius: 4).fill(shade(n)).frame(width: 18, height: 14) }
-                Text("Full")
-                Spacer()
-                Button { withAnimation(DS.spring) { tall.toggle() }; Haptics.tap() } label: { Label(tall ? "Shorter" : "Taller", systemImage: tall ? "chevron.up" : "chevron.down").frame(minHeight: 44) }
-                    .font(look.font(.footnote, .semibold))
-            }
-            .font(look.font(.footnote)).foregroundStyle(look.soft)
             if prefs.hideTips != true, let h = heavy { Label(h, systemImage: "scalemass").font(look.font(.subheadline)).foregroundStyle(look.ink).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(look.pale, in: .rect(cornerRadius: 14)) }
-            if let d = days.first(where: { cal.isDate($0.date, inSameDayAs: anchor) }) {
-                ClearDays(days: [d], prefs: prefs, actions: actions, more: {})
+            if let picked, let d = days.first(where: { cal.isDate($0.date, inSameDayAs: picked) }) {
+                ClearDay(day: d, showFree: prefs.hideFree != true, actions: actions).id(d.date.timeIntervalSince1970)
                     .padding(14).background(look.card, in: .rect(cornerRadius: 22))
             }
         }
     }
 
-    private func shade(_ n: Int) -> Color { look.page.mix(with: look.accent, by: [0.07, 0.2, 0.4, 0.68, 1][n]) }
+    static func shade(_ n: Int, _ look: DesignLook) -> Color { look.page.mix(with: look.accent, by: [0.07, 0.2, 0.4, 0.68, 1][n]) }
+    private func shade(_ n: Int) -> Color { Self.shade(n, look) }
 
-    @ViewBuilder private func cell(_ d: ChartDay) -> some View {
-        if cal.isDate(d.date, equalTo: anchor, toGranularity: .month) {
-            let n = ChartMath.level(d.load), on = cal.isDate(d.date, inSameDayAs: anchor), strong = n >= 3
-            Button { withAnimation(DS.spring) { go(d.date) }; Haptics.tap() } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 2) {
-                        Text(d.date.formatted(.dateTime.day())).font(look.font(.subheadline, on || d.now != nil ? .heavy : .semibold))
-                        Spacer(minLength: 0)
-                        if d.now != nil { Circle().fill(strong ? look.onAccent : look.accent).frame(width: 6, height: 6) }
-                    }
-                    if tall { ForEach(Array((d.allDay.compactMap(\.title) + d.items.map(\.title)).prefix(3).enumerated()), id: \.offset) { _, t in Text(t).font(.system(size: 10, weight: .semibold, design: look.face)).lineLimit(1) } }
+    private func cell(_ d: ChartDay) -> some View {
+        let n = ChartMath.level(d.load), on = picked.map { cal.isDate(d.date, inSameDayAs: $0) } ?? false, strong = n >= 3
+        return Button { withAnimation(DS.spring) { go(d.date) }; Haptics.tap() } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 2) {
+                    Text(d.date.formatted(.dateTime.day())).font(look.font(.subheadline, on || d.now != nil ? .heavy : .semibold))
                     Spacer(minLength: 0)
+                    if d.now != nil { Circle().fill(strong ? look.onAccent : look.accent).frame(width: 6, height: 6) }
                 }
-                .foregroundStyle(strong ? look.onAccent : look.ink)
-                .padding(6).frame(maxWidth: .infinity).frame(height: tall ? 80 : 46)
-                .background(shade(n), in: .rect(cornerRadius: 12))
-                .overlay { if on || over == d.date { RoundedRectangle(cornerRadius: 13).strokeBorder(look.ink, lineWidth: 2.5) } }
-                .contentShape(Rectangle())
+                if tall { ForEach(Array((d.allDay.compactMap(\.title) + d.items.map(\.title)).prefix(3).enumerated()), id: \.offset) { _, t in Text(t).font(.system(size: 10, weight: .semibold, design: look.face)).lineLimit(1) } }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .contextMenu {
-                Button { actions.openDay(d.date) } label: { Label("Open the day", systemImage: "arrow.up.right") }
-                Button { actions.new(d.date(at: 9 * 60)) } label: { Label("New event", systemImage: "calendar.badge.plus") }
-            }
-            .accessibilityLabel("\(d.date.formatted(.dateTime.weekday(.wide).day().month())), \(d.items.count + d.allDay.count) planned, \(["free", "light", "some", "busy", "full"][n])")
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .dropDestination(for: String.self) { ids, _ in actions.drop(ids, on: d.date, at: nil) } isTargeted: { t in over = t ? d.date : (over == d.date ? nil : over) }
-        } else { Color.clear.frame(height: tall ? 80 : 46).accessibilityHidden(true) }
+            .foregroundStyle(strong ? look.onAccent : look.ink)
+            .padding(6).frame(maxWidth: .infinity).frame(height: tall ? 80 : 46)
+            .background(shade(n), in: .rect(cornerRadius: 12))
+            .overlay { if on || over == d.date { RoundedRectangle(cornerRadius: 13).strokeBorder(look.ink, lineWidth: 2.5) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button { actions.openDay(d.date) } label: { Label("Open the day", systemImage: "arrow.up.right") }
+            Button { actions.new(d.date(at: 9 * 60)) } label: { Label("New event", systemImage: "calendar.badge.plus") }
+        }
+        .accessibilityLabel("\(d.date.formatted(.dateTime.weekday(.wide).day().month())), \(d.items.count + d.allDay.count) planned, \(["free", "light", "some", "busy", "full"][n])")
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .dropDestination(for: String.self) { ids, _ in actions.drop(ids, on: d.date, at: nil) } isTargeted: { t in over = t ? d.date : (over == d.date ? nil : over) }
     }
 
     /// Next week, when two or more of its days are busy.
     private var heavy: String? {
-        guard let start = cal.dateInterval(of: .weekOfYear, for: Date())?.end, let end = cal.date(byAdding: .day, value: 7, to: start) else { return nil }
-        let busy = days.filter { $0.date >= start && $0.date < end && ChartMath.level($0.load) >= 3 }
-        guard busy.count >= 2 else { return nil }
-        return "Next week looks heavy: " + busy.map { $0.date.formatted(.dateTime.weekday(.wide)) }.formatted(.list(type: .and)) + "."
+        let busy = nextWeek.filter { ChartMath.level($0.load) >= 3 }
+        guard busy.count >= 2, let a = nextWeek.first?.date, let b = nextWeek.last?.date else { return nil }
+        return "Next week (\((a..<b).formatted(.interval.month(.abbreviated).day()))) looks heavy: " + busy.map { $0.date.formatted(.dateTime.weekday(.wide)) }.formatted(.list(type: .and)) + "."
     }
 }
 

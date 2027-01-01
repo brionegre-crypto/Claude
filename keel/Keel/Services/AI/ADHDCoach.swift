@@ -14,7 +14,7 @@ enum ADHDCoach {
 
     static func nextThing(tasks: [TaskItem], energy: EnergyLevel) -> TaskItem? {
         let stamp = tasks.reduce(0.0) { max($0, $1.updatedAt.timeIntervalSince1970) }
-        let key = "\(tasks.count)|\(stamp)|\(energy.rawValue)|\(Int(Date().timeIntervalSince1970 / 300))"
+        let key = "\(tasks.reduce(tasks.count) { $0 ^ $1.id.hashValue })|\(stamp)|\(energy.rawValue)|\(Int(Date().timeIntervalSince1970 / 300))"
         if let p = lastPick, p.key == key { return p.id.flatMap { id in tasks.first { $0.id == id } } }
         let pick = rankNext(tasks: tasks, energy: energy)
         lastPick = (key, pick?.id)

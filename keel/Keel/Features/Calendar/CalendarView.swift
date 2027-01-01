@@ -30,6 +30,7 @@ struct CalendarView: View {
     @State private var chartRoom = false
     @AppStorage("calendar.hidden") private var hiddenRaw = ""
     @State private var anchor = Calendar.current.startOfDay(for: Date())
+    @State private var dayOpened = Calendar.current.startOfDay(for: Date())
     @AppStorage(Custom.calendarDensityKey) private var density = 1.0      // hour height; pinch to change
     @State private var pinchStart: Double?
     @State private var events: [EKEvent] = []
@@ -49,7 +50,9 @@ struct CalendarView: View {
     @AppStorage(ScreenDesign.calendar.layoutKey) private var layoutRaw = CalendarLayout.standard.rawValue
     @AppStorage(ChartPrefs.key) private var prefsRaw = ""
     @AppStorage(ChartPrefs.spansKey) private var spansRaw = ""
-    @State private var ahead = 14                 // how many days Clear week has loaded; it grows as you scroll
+    @State private var store = ChartEvents()      // every month you've scrolled to
+    @State private var revision = 0
+    @State private var jump = 0
     @State private var filling: FillGap?
     @Environment(\.colorScheme) private var scheme
 
@@ -89,8 +92,7 @@ struct CalendarView: View {
             return (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
         case .day:
             let into = cal.dateComponents([.day], from: week, to: anchor).day ?? 0
-            let after = layout == .clearDay || layout == .monthMap ? ahead : 5
-            return (0..<max(7, into + after)).compactMap { cal.date(byAdding: .day, value: $0, to: week) }
+            return (0..<max(7, into + 5)).compactMap { cal.date(byAdding: .day, value: $0, to: week) }
         }
     }
 
@@ -119,7 +121,7 @@ struct CalendarView: View {
             .sheet(isPresented: $showCalendars) { CalendarPicker(hiddenRaw: $hiddenRaw) }
             .sheet(isPresented: $chartRoom) {
                 ChartRoomSheet(showTasks: $showTasks,
-                               goToday: { withAnimation(DS.spring) { anchor = cal.startOfDay(for: Date()) } },
+                               goToday: { withAnimation(DS.spring) { show(Date()) } },
                                chooseCalendars: { showCalendars = true },
                                planDay: { planning = true },
                                planWeek: { planningWeek = true })
@@ -190,9 +192,8 @@ struct CalendarView: View {
     private var designedPage: some View {
         ChartHost(layout: layout, prefs: ChartPrefs.decode(prefsRaw), span: span, dates: visibleDays, anchor: anchor, events: events, tasks: showTasks ? tasks : [],
                   setSpan: setSpan, step: step,
-                  go: { anchor = cal.startOfDay(for: $0) },
-                  more: { if ahead < 84 { ahead += 14; load() } },
-                  actions: ChartActions(events: events, act: taskDo,
+                  go: show, store: store, revision: revision, jump: jump,
+                  actions: ChartActions(events: { events + store.loaded }, act: taskDo,
                                         openEvent: { viewing = EventRef(event: $0) },
                                         new: { draft = EventDraft(event: nil, start: $0) },
                                         openDay: { d in setSpan(.day); anchor = cal.startOfDay(for: d) },
@@ -260,12 +261,14 @@ struct CalendarView: View {
             // The week at a glance becomes the calendar's home view once; your own choice is kept after that.
             if !glanceIntroduced { glanceIntroduced = true; modeRaw = CalendarMode.glance.rawValue }
         }
-        .onChange(of: anchor) { ahead = 14; load() }
-        .onChange(of: layoutRaw) { ahead = 14; load() }
+        .onChange(of: anchor) { loadVisible() }
+        .onChange(of: layoutRaw) { load() }
         .onChange(of: spansRaw) { load() }
         .onChange(of: modeRaw) { load() }
         .onChange(of: hiddenRaw) { load() }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in load() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in newDay() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in newDay() }
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
@@ -302,8 +305,12 @@ struct CalendarView: View {
     private var header: some View {
         HStack(spacing: DS.Space.s) {
             Button { step(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous")
-            Button("Today") { withAnimation(DS.spring) { anchor = cal.startOfDay(for: Date()) } }.font(DS.Font.caption)
+            Text(ChartMath.away(anchor, unit: stepUnit, now: Date())).font(DS.Font.caption).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("calendar.where")
             Button { step(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next")
+            if !cal.isDateInToday(anchor) {
+                Button { withAnimation(DS.spring) { anchor = cal.startOfDay(for: Date()) }; Haptics.tap() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .accessibilityLabel("Back to today").accessibilityIdentifier("calendar.today")
+            }
             Spacer()
             Picker("View", selection: $modeRaw) {
                 ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
@@ -313,12 +320,25 @@ struct CalendarView: View {
         .padding(.horizontal).padding(.vertical, DS.Space.s)
     }
 
+    /// What one tap on an arrow moves by.
+    private var stepUnit: Calendar.Component {
+        if designed { return span.unit }
+        switch mode { case .day: return .day; case .week, .glance: return .weekOfYear; case .month: return .month }
+    }
     private func step(_ dir: Int) {
-        let original: Calendar.Component = switch mode { case .day: .day; case .week, .glance: .weekOfYear; case .month: .month }
-        let own: Calendar.Component = switch span { case .day: .day; case .week: .weekOfYear; case .month: .month }
-        let component = designed ? own : original
-        withAnimation(DS.spring) { anchor = cal.date(byAdding: component, value: dir, to: anchor) ?? anchor }
+        // From the month you've scrolled to, which may not be the one with the day you picked.
+        let from = designed && span == .month ? store.shown ?? anchor : anchor
+        withAnimation(DS.spring) { show(ChartMath.step(from, by: dir, unit: stepUnit, now: Date())) }
         Haptics.tap()
+    }
+    private func show(_ day: Date) { anchor = cal.startOfDay(for: day); jump += 1 }
+
+    /// Left open overnight, the calendar was still on yesterday. If you were on today, it moves on with the day.
+    private func newDay() {
+        let today = cal.startOfDay(for: Date())
+        guard today != dayOpened else { return }
+        if anchor == dayOpened { anchor = today }
+        dayOpened = today
     }
 
     private func defaultNewStart() -> Date {
@@ -327,14 +347,22 @@ struct CalendarView: View {
         return cal.date(byAdding: .minute, value: (30 - minute % 30) % 30, to: base) ?? base
     }
 
+    /// Something changed: read everything again.
     private func load() {
+        CalendarService.shared.invalidateEvents()
+        store.forget()
+        ChartLinks.forget()
+        revision += 1
+        loadVisible()
+    }
+
+    private func loadVisible() {
         guard let first = visibleDays.first, let last = visibleDays.last,
               let end = cal.date(byAdding: .day, value: 1, to: last) else { return }
         let hiddenIds = hidden
         let fresh = CalendarService.shared.events(from: first, to: end)
             .filter { $0.calendar != nil && !hiddenIds.contains($0.calendar.calendarIdentifier) }
         loadedAt = Date()
-        ChartLinks.forget()
         events = fresh
     }
 
@@ -372,6 +400,8 @@ private struct ChartBackdrop: ViewModifier {
         if let look {
             content.background(look.page.ignoresSafeArea())
                 .toolbarBackground(look.page, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)       // solid, or the days show through the title and buttons
+                .scrollEdgeEffectStyle(.hard, for: .top)
                 .toolbarColorScheme(look.dark ? .dark : .light, for: .navigationBar)
         } else { content.premiumBackground(DS.Palette.meeting) }
     }

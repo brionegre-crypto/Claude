@@ -281,6 +281,35 @@ final class KeelTourUITests: XCTestCase {
     }
 
     /// Typing a meal as fast as the keys can go loses nothing, even while suggestions come and go underneath.
+    /// Scan by number: a wrong digit is refused, a real product shows how far to trust it, and a typed weight counts.
+    func testScanChecksWhatItReads() {
+        XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
+        app.open(URL(string: "com.keel.app://tool/body")!)
+        let food = app.buttons.matching(NSPredicate(format: "label == 'Food'")).firstMatch
+        XCTAssertTrue(food.waitForExistence(timeout: 15)); food.tap()
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'barcode'")).firstMatch)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label == 'Allow'")).firstMatch
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        let number = app.textFields["Barcode number"]
+        XCTAssertTrue(number.waitForExistence(timeout: 8), "no place to type a barcode")
+        number.tap(); number.typeText("044000032028")
+        app.buttons["Look up"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'a digit is off'")).firstMatch.waitForExistence(timeout: 3), "a wrong digit was looked up")
+        checkpoint("scan-1-wrong-digit")
+        number.tap(); number.typeText(XCUIKeyboardKey.delete.rawValue + "9")
+        app.buttons["Look up"].tap()
+        let grams = app.textFields["scan.grams"]
+        guard grams.waitForExistence(timeout: 20) else { return }              // the food database didn't answer
+        checkpoint("scan-2-result")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard covers the result")
+        grams.tap(); Thread.sleep(forTimeInterval: 0.6); grams.typeText("34")
+        checkpoint("scan-3-grams")
+        XCTAssertEqual(grams.value as? String, "34")
+        app.buttons["scan.fix"].tap()
+        XCTAssertTrue(app.navigationBars["Fix the numbers"].waitForExistence(timeout: 5))
+        checkpoint("scan-4-fix")
+    }
+
     func testMealBoxKeepsEveryLetter() {
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 20), "tab bar never appeared")
         app.open(URL(string: "com.keel.app://tool/body")!)
@@ -338,6 +367,54 @@ final class KeelTourUITests: XCTestCase {
         checkpoint("meeting-screen")
         tap(app.navigationBars["AI Meeting Notes"].buttons.element(boundBy: 0))
         XCTAssertTrue(barButton("log").waitForExistence(timeout: 3), "the bar didn't come back")
+    }
+
+    /// The calendar: the label follows the arrows, and every view scrolls to earlier and later.
+    func testCalendarScrollsBothWays() {
+        app.terminate(); app.launchArguments += ["-calendar.design.layout.phone", "clearDay"]; app.launch()
+        tap(tab("calendar"))
+        let place = app.staticTexts["calendar.where"], back = app.buttons["calendar.today"], list = app.scrollViews["calendar.scroll"]
+        func says(_ text: String, _ line: UInt = #line) {
+            let ok = expectation(for: NSPredicate(format: "label == %@", text), evaluatedWith: place)
+            XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: 5), .completed, "says \(place.label), not \(text)", line: line)
+        }
+        for (view, here, next, last) in [("Day", "Today", "Tomorrow", "Yesterday"), ("Week", "This week", "Next week", "Last week"), ("Month", "This month", "Next month", "Last month")] {
+            tap(app.buttons.matching(NSPredicate(format: "label == %@", view)).firstMatch)
+            says(here); checkpoint("cal-\(view)-1")
+            XCTAssertFalse(back.exists)
+            tap(app.buttons["Next"]); says(next); checkpoint("cal-\(view)-2")
+            tap(back); says(here)
+            tap(app.buttons["Previous"]); says(last)
+            tap(back); says(here)
+            list.swipeDown(velocity: .fast); list.swipeDown(velocity: .fast)
+            XCTAssertTrue(place.label.hasSuffix("ago") || place.label == last, "scrolling up stayed on \(place.label)")
+            checkpoint("cal-\(view)-3")
+            tap(back); says(here)
+            for _ in 0..<3 { list.swipeUp(velocity: .fast) }
+            XCTAssertTrue(place.label.hasPrefix("In ") || place.label == next, "scrolling down stayed on \(place.label)")
+            checkpoint("cal-\(view)-4")
+            tap(back); says(here)
+        }
+        // A short scroll in the month, as in the picture that showed days through the title.
+        list.swipeUp(velocity: .slow); checkpoint("cal-Month-5")
+    }
+
+    /// Tapping a day after scrolling away from the picked one: its month stays put and its plan opens under it.
+    func testCalendarDayAfterScrolling() {
+        app.terminate(); app.launchArguments += ["-calendar.design.layout.phone", "clearDay"]; app.launch()
+        tap(tab("calendar"))
+        tap(app.buttons.matching(NSPredicate(format: "label == 'Month'")).firstMatch)
+        let list = app.scrollViews["calendar.scroll"], place = app.staticTexts["calendar.where"]
+        for _ in 0..<2 { list.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1.5)
+        let day = app.buttons.matching(NSPredicate(format: "label CONTAINS ' planned, '")).allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 420 && $0.frame.maxY < 700 }
+        guard let day else { return XCTFail("no day on screen") }
+        let name = day.label, was = place.label
+        day.tap(); Thread.sleep(forTimeInterval: 1.5)
+        let same = app.buttons[name]
+        XCTAssertTrue(same.isHittable && same.isSelected, "\(name) went off screen")
+        checkpoint("cal-tap-" + was.replacingOccurrences(of: " ", with: "-"))
+        for t in ["tasks", "inbox", "notes"] { tap(tab(t)); Thread.sleep(forTimeInterval: 1); app.swipeUp(velocity: .slow); checkpoint("cal-bar-" + t) }
     }
 
     /// Home: the Compass button is in the top bar, and Edit Home changes the top part (wave chart off, 3 waypoints).
@@ -764,6 +841,31 @@ final class KeelTourUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 8), "no last step")
         tap(open)
         XCTAssertTrue(tab("inbox").waitForExistence(timeout: 15), "the tour didn't finish into the app")
+    }
+
+    /// Someone new who sets up later gets a simple Today, and can add to it from a button on the page.
+    func testNewUserStartsSimple() {
+        app.terminate()
+        app.launchArguments += ["-KeelDemoOnboarding", "YES", "-KeelDemoDesign", "clearDay"]
+        app.launch()
+        let skip = app.buttons["Skip the tour"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 30), "the welcome tour didn't show")
+        skip.tap()
+        tap(app.buttons["Set up later"])
+        let add = app.buttons["today.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15), "no Add to Today")
+        Thread.sleep(forTimeInterval: 1.5)
+        checkpoint("new-1-today")
+        XCTAssertFalse(app.buttons["Your cards"].exists, "a new Today shows the folded cards")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Water,'")).firstMatch.exists, "a new Today shows water")
+        for _ in 0..<8 where !add.isHittable || add.frame.maxY > barButton("log").frame.minY - 10 { app.swipeUp() }      // clear of the wheel
+        add.tap()
+        XCTAssertTrue(app.staticTexts["Most people start with"].waitForExistence(timeout: 5))
+        checkpoint("new-2-add")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Look after yourself'")).firstMatch.tap()
+        app.buttons["Add 1"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Water,'")).firstMatch.waitForExistence(timeout: 5), "the block wasn't added")
+        checkpoint("new-3-added")
     }
 
     /// Sync while Notes is open (launched with -KeelDemoBigNotes and -KeelDemoSyncStorm by the profiling script):

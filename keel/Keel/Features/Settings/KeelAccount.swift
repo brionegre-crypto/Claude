@@ -55,7 +55,10 @@ final class KeelAccount {
 
     /// Your account was found in iCloud on this device: Keel already has setup done somewhere else.
     var hasExistingSetup: Bool {
-        NSUbiquitousKeyValueStore.default.object(forKey: SettingsSync.prefix + "onboarding.done") as? Bool == true
+        #if DEBUG
+        if DemoData.isOn { return false }          // the simulator remembers setups from other runs
+        #endif
+        return NSUbiquitousKeyValueStore.default.object(forKey: SettingsSync.prefix + "onboarding.done") as? Bool == true
     }
 
     private init() {
